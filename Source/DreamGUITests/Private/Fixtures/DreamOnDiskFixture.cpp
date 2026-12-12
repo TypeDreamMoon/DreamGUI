@@ -107,8 +107,10 @@ namespace DreamOnDiskFixture
 		Package = nullptr;
 		Vacated->RemoveFromRoot();
 		Vacated->ClearFlags(RF_Standalone);
-		const FString AwayName = PackageName + TEXT("_BeforeReload");
-		Vacated->Rename(*AwayName, nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
+		// Unique, so a test can reload the same package more than once: the copy a previous reload moved out of the way
+		// can still be in memory under the plain away name, and renaming onto it is fatal.
+		const FName AwayName = MakeUniqueObjectName(nullptr, UPackage::StaticClass(), FName(*(PackageName + TEXT("_BeforeReload"))));
+		Vacated->Rename(*AwayName.ToString(), nullptr, REN_DontCreateRedirectors | REN_NonTransactional);
 		// Not a tidiness pass: whatever survives here stays reachable by name lookups, and a test
 		// comparing "the loaded one" against "the built one" wants them to be different objects.
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);

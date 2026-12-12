@@ -63,6 +63,15 @@ struct FDreamUILocalization
 struct DREAMGUI_API FDreamUITextBuilder
 {
 	/**
+	 * What Build makes of a given text, as a number. A widget Blueprint remembers the fingerprint of the text its saved
+	 * tree was built from, with this number in it, and the compile that runs as the Blueprint loads keeps that tree
+	 * instead of building again when the fingerprint still matches (UDreamWidgetBlueprint::TextSourceFingerprint).
+	 * Raise it whenever a change here, or in what the widget compiler does with the tree, makes the same text build a
+	 * different tree: every saved tree is then built again on its next load.
+	 */
+	static constexpr int32 OutputVersion = 1;
+
+	/**
 	 * Build InAst into a tree owned by InOuter, reporting into OutDiagnostics and appending every
 	 * `<-` binding to OutBindings.
 	 *
