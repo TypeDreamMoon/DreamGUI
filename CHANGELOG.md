@@ -457,6 +457,15 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Changed
 
+- **Loading a `.dui`-backed Blueprint keeps its saved hierarchy while the file is unchanged.** The compile the engine
+  runs as a Blueprint loads used to build the tree from the `.dui` again, and that build loaded every texture and asset
+  the file names synchronously from inside the Blueprint's own package load -- in a cook, a recursive sync load and a
+  partially loaded package for each, on every `.dui` widget. A clean build now records a fingerprint of what it was
+  built from (the file, every file it `use`s, the *Source File* path, the builder, plugin and engine versions) on the
+  asset, and a load whose files still match keeps the saved tree. A changed file, a build that reported anything, and
+  every compile somebody asks for (the Compile button, the source watcher, `DreamUICompileWidgets`) build from the file
+  as before. See [`.dui`: a Blueprint's source file](Docs/concepts/widget-blueprints.md#dui-a-blueprints-source-file).
+
 - **`.dui` sources live in `DreamSource/UI/`.** A project's files go in `<Project>/DreamSource/UI/` by default, a folder
   set in *Project Settings ▸ Dream Source ▸ UI* (`SourceDirectory` in `Config/DefaultDreamSource.ini`); a plugin's go in
   `<Plugin>/DreamSource/UI/`, and DreamGUI's presets are now in `DreamSource/UI/Presets/`. An older project's `DUI/`

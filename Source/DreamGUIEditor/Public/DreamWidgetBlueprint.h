@@ -183,6 +183,19 @@ public:
 	TArray<FName> LastGoodHiddenWidgetNames;
 
 	/**
+	 * The fingerprint of the text the saved hierarchy was built from: the .dui, every file it `use`s, the source path as
+	 * written, the builder's FDreamUITextBuilder::OutputVersion, and the plugin and engine versions. Written by a compile
+	 * that built the tree with no diagnostic at all, and emptied by one that built it with any.
+	 *
+	 * The compile that runs while the Blueprint loads compares it with the files on disk. When they match, the tree
+	 * saved with the asset is the tree the build would make, so it is kept instead of built again -- which also keeps
+	 * that compile from loading every texture and asset the file names while the Blueprint's own package is still
+	 * creating its exports. Any other compile builds from the file. Empty for an asset that names no .dui.
+	 */
+	UPROPERTY()
+	FString TextSourceFingerprint;
+
+	/**
 	 * Create the tree if this asset has none yet, so a fresh asset is editable.
 	 *
 	 * bEnsureRootWidget also puts a bare root in an empty tree, which is what makes a NEW asset

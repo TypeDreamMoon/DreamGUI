@@ -53,8 +53,52 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "DreamGUIEngineCompat.h"
+#include "DreamGUIEditorModule.h"
+#include "Interfaces/IPluginManager.h"
+#include "Misc/EngineVersion.h"
+#include "Text/DreamUIDocument.h"
 
 #define LOCTEXT_NAMESPACE "DreamWidgetBlueprintCompiler"
+
+namespace DreamWidgetTextFingerprintLocal
+{
+	/** The text as hashed: line endings are a checkout's choice, not the author's, and must not decide a rebuild. */
+	FString NormalizeLineEndings(const FString& InText)
+	{
+		return InText.Replace(TEXT("\r"), TEXT(""));
+	}
+
+	/**
+	 * Everything a tree built from InSourceText depends on that is not saved with the tree: the file, every file it
+	 * `use`s, how the class names it, and the code that builds it. Empty when an import cannot be read, so nothing is
+	 * recorded or matched for a file whose inputs are not all known.
+	 *
+	 * Machine-independent on purpose -- no absolute path, no file time -- so a tree saved on one machine is kept by the
+	 * cook of the same files on another.
+	 */
+	FString Compute(const FString& InAuthoredPath, const FString& InSourceText, const TArray<FString>& InImports)
+	{
+		FString PluginVersion;
+		if (const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamGUI")))
+		{
+			PluginVersion = Plugin->GetDescriptor().VersionName;
+		}
+		FString Input = FString::Printf(TEXT("builder=%d\nplugin=%s\nengine=%s\nsource=%s\n"),
+			FDreamUITextBuilder::OutputVersion, *PluginVersion, *FEngineVersion::Current().ToString(), *InAuthoredPath);
+		Input += NormalizeLineEndings(InSourceText);
+		for (const FString& Import : InImports)
+		{
+			FString ImportText;
+			if (!FFileHelper::LoadFileToString(ImportText, *Import))
+			{
+				return FString();
+			}
+			Input += TEXT("\n// use\n");
+			Input += NormalizeLineEndings(ImportText);
+		}
+		return UDreamUIDocument::ComputeContentHash(Input);
+	}
+}
 
 FDreamWidgetBlueprintCompilerContext::FDreamWidgetBlueprintCompilerContext(
 	UDreamWidgetBlueprint* InBlueprint, FCompilerResultsLog& InMessageLog, const FKismetCompilerOptions& InCompileOptions)
@@ -1089,6 +1133,10 @@ void FDreamWidgetBlueprintCompilerContext::BuildWidgetTreeFromTextSource(FDreamU
 	{
 		return;
 	}
+	// What this read adds to the message log, besides the bag: a tree is only recorded as the file's (its fingerprint
+	// kept, below) when building it said nothing at all, so keeping it on a later load loses no message either.
+	const int32 MessageLogErrorsBefore = MessageLog.NumErrors;
+	const int32 MessageLogWarningsBefore = MessageLog.NumWarnings;
 
 	// Edits mirrored into the template but not yet flushed into the .dui die here otherwise: this
 	// function reads the FILE and rebuilds the tree from it, and the designer triggers a skeleton
@@ -1287,6 +1335,39 @@ void FDreamWidgetBlueprintCompilerContext::BuildWidgetTreeFromTextSource(FDreamU
 	// all the builder needs to record it as an ordinary route -- and given their bodies after the build, below.
 	TArray<DreamUIExpressionThunks::FEmitRoute> EmitRoutes;
 	DreamUIExpressionThunks::Generate(DreamBlueprint, Ast, OutDiagnostics, &EmitRoutes, &RefusedEventNames);
+
+	// The hierarchy, the bindings and the routes are all saved with the asset, so the compile that runs as it loads can
+	// keep them when they are what this text builds: the fingerprint the last clean build recorded still matches the
+	// files. Building anyway resolved every texture, font and data asset the file names with a synchronous load from
+	// inside the Blueprint package's own export creation (the engine compiles a loading Blueprint there), which the
+	// loader logs as recursive sync loads and partially loaded packages, and which made every cook build every .dui
+	// again. Only that compile: one the author or a tool asks for always builds, and so does a load whose files changed.
+	// The members the file declares, the thunks and the emit handlers are made again as every compile makes them.
+	const FString Fingerprint = DreamWidgetTextFingerprintLocal::Compute(AuthoredPath, SourceText, Ast.Imports);
+	if (DreamBlueprint->bIsRegeneratingOnLoad
+		&& !Fingerprint.IsEmpty()
+		&& Fingerprint == DreamBlueprint->TextSourceFingerprint
+		&& OutDiagnostics.Diagnostics.Num() == 0
+		&& MessageLog.NumErrors == MessageLogErrorsBefore
+		&& MessageLog.NumWarnings == MessageLogWarningsBefore
+		&& IsValid(DreamBlueprint->WidgetTree)
+		&& IsValid(DreamBlueprint->WidgetTree->RootWidget))
+	{
+		// The localization manifest is a side effect of the build that tools read from Intermediate/, which a fresh
+		// checkout does not have: without it, this load builds once more and writes it.
+		FString ManifestPath, ManifestSource, ManifestRootToken;
+		const bool bManifestPresent = !DreamUILocalizationManifest::GetPaths(ResolvedPath, ManifestPath, ManifestSource, ManifestRootToken)
+			|| IFileManager::Get().FileExists(*ManifestPath);
+		if (bManifestPresent)
+		{
+			UE_LOG(DreamGUIEditor, Verbose, TEXT("%s: kept the saved hierarchy of '%s'; the file and its imports have not changed since it was built."),
+				*GetNameSafe(DreamBlueprint), *ResolvedPath);
+			DreamUIExpressionThunks::GenerateEmitHandlers(DreamBlueprint, Ast, EmitRoutes, DreamBlueprint->WidgetTree,
+				DreamBlueprint->EventBindings, OutDiagnostics);
+			InstallTextResults(Ast);
+			return;
+		}
+	}
 
 	FDreamUILocalization Localization;
 	UDreamWidgetTree* NewTree = FDreamUITextBuilder::Build(Ast, DreamBlueprint, OutDiagnostics, Bindings, &EventBindings, &EachBindings,
@@ -1540,6 +1621,32 @@ void FDreamWidgetBlueprintCompilerContext::BuildWidgetTreeFromTextSource(FDreamU
 	// tree nobody used any more. Without marking the package: outside a transaction this is a compile, not an edit.
 	DreamBlueprint->Modify(/*bAlwaysMarkDirty*/ false);
 	DreamBlueprint->WidgetTree = NewTree;
+	// The resources, the hidden widget names and the canvas size, which a kept tree gets too.
+	InstallTextResults(Ast);
+	// And the bindings alongside the tree -- `<-` lines live in the same file. These
+	// are the AUTHORED list; CompilePropertyBindings resolves them onto the class at the end of the
+	// compile and reports the ones that cannot be honoured, which is how a .dui naming a function the
+	// Blueprint does not declare becomes an error here rather than a null at run time.
+	DreamBlueprint->PropertyBindings = MoveTemp(Bindings);
+	DreamBlueprint->EventBindings = MoveTemp(EventBindings);
+	DreamBlueprint->EachBindings = MoveTemp(EachBindings);
+
+	// Last, with the new hierarchy in place: `(was: OldId)` moves what the OLD name still owns onto
+	// the new one. See MigrateRenamedWidgets for why after the install and not before.
+	MigrateRenamedWidgets(Ast, ResolvedPath, OutDiagnostics);
+
+	// What the saved tree was built from, for the load that may keep it. Only a build that said nothing -- no
+	// diagnostic of any severity, nothing in the message log -- is recorded: a kept tree reports nothing, so keeping
+	// one that came with a warning would hide that warning from every later load. After the Modify above, so undoing
+	// this compile puts back the fingerprint of the tree it puts back.
+	const bool bBuiltSilently = OutDiagnostics.Diagnostics.Num() == 0
+		&& MessageLog.NumErrors == MessageLogErrorsBefore
+		&& MessageLog.NumWarnings == MessageLogWarningsBefore;
+	DreamBlueprint->TextSourceFingerprint = bBuiltSilently ? Fingerprint : FString();
+}
+
+void FDreamWidgetBlueprintCompilerContext::InstallTextResults(const FDreamUIAst& Ast)
+{
 	// And the resources ride along for PopulateBlueprintGeneratedVariables, which declares one class
 	// variable per entry a few lines after this function returns.
 	// The file's own entries, and then the ones a `use` brought in.
@@ -1568,7 +1675,7 @@ void FDreamWidgetBlueprintCompilerContext::BuildWidgetTreeFromTextSource(FDreamU
 	// The designer's canvas, when nobody has picked one, follows the size of the root the file just built. Here rather
 	// than when the designer opens so that a class made and compiled by a script already has it before any window does,
 	// and ahead of UpdateGeneratedClassWidgetTree, which copies the canvas size onto the class.
-	DreamBlueprint->AdoptRootSizeAsDefaultCanvas();
+	DreamWidgetBlueprint()->AdoptRootSizeAsDefaultCanvas();
 	// The widgets the author did not name, whose variables the declarations further down hide: read off the AST, which
 	// is the only place that knows a node's id was made up rather than written, and only now that the tree built from
 	// it is the one the class keeps.
@@ -1580,17 +1687,6 @@ void FDreamWidgetBlueprintCompilerContext::BuildWidgetTreeFromTextSource(FDreamU
 			HiddenWidgetVariableNames.Add(FName(*UDreamWidgetTree::SanitizeIdentifier(InNode.Id)));
 		}
 	});
-	// And the bindings alongside it, for the same reason -- `<-` lines live in the same file. These
-	// are the AUTHORED list; CompilePropertyBindings resolves them onto the class at the end of the
-	// compile and reports the ones that cannot be honoured, which is how a .dui naming a function the
-	// Blueprint does not declare becomes an error here rather than a null at run time.
-	DreamBlueprint->PropertyBindings = MoveTemp(Bindings);
-	DreamBlueprint->EventBindings = MoveTemp(EventBindings);
-	DreamBlueprint->EachBindings = MoveTemp(EachBindings);
-
-	// Last, with the new hierarchy in place: `(was: OldId)` moves what the OLD name still owns onto
-	// the new one. See MigrateRenamedWidgets for why after the install and not before.
-	MigrateRenamedWidgets(Ast, ResolvedPath, OutDiagnostics);
 }
 
 namespace DreamWidgetDiagnosticLinkLocal
