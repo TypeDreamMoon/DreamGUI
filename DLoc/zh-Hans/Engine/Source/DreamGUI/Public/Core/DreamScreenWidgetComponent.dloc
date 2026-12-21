@@ -1,0 +1,198 @@
+dloc 1
+culture zh-Hans
+namespace UObjectDisplayNames
+
+DreamScreenWidgetComponent {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent
+    src   "DreamUI Screen Widget"
+    text  "DreamUI屏幕控件"
+    state machine
+}
+
+DreamScreenWidgetComponent:WidgetClass {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:WidgetClass
+    src   "Widget Class"
+    text  "控件类"
+    state draft
+}
+
+DreamScreenWidgetComponent:SortOrder {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:SortOrder
+    src   "Sort Order"
+    // from the engine's zh-Hans
+    text  "排序顺序"
+    state draft
+}
+
+DreamScreenWidgetComponent:bFollowTarget {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:bFollowTarget
+    src   "Follow Target"
+    text  "跟随目标"
+    state machine
+}
+
+DreamScreenWidgetComponent:bHideWhenProjectionFails {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:bHideWhenProjectionFails
+    src   "Hide When Projection Fails"
+    text  "投影失败时隐藏"
+    state machine
+}
+
+DreamScreenWidgetComponent:PlayerIndex {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:PlayerIndex
+    src   "Player Index"
+    text  "玩家索引"
+    state machine
+}
+
+DreamScreenWidgetComponent:ViewModelName {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:ViewModelName
+    src   "View Model Name"
+    text  "视图模型名称"
+    state machine
+}
+
+DreamScreenWidgetComponent:TargetSetterFunctionName {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:TargetSetterFunctionName
+    src   "Target Setter Function Name"
+    text  "目标设置函数名"
+    state machine
+}
+
+DreamScreenWidgetComponent:LoadedWidget {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:LoadedWidget
+    src   "Loaded Widget"
+    text  "已加载控件"
+    state machine
+}
+
+DreamScreenWidgetComponent:RefreshScreenPosition {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:RefreshScreenPosition
+    src   "Refresh Screen Position"
+    text  "刷新屏幕位置"
+    state machine
+}
+
+DreamScreenWidgetComponent:GetLoadedWidget {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:GetLoadedWidget
+    src   "Get Loaded Widget"
+    text  "获取已加载控件"
+    state machine
+}
+
+DreamScreenWidgetComponent:GetLoadedWidget:ReturnValue {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:GetLoadedWidget:ReturnValue
+    src   "Return Value"
+    // from the engine's zh-Hans
+    text  "返回值"
+    state draft
+}
+
+namespace UObjectToolTips
+
+DreamScreenWidgetComponent {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent
+    src   "Screen-space marker presenter: hosts a DreamUI hierarchy on the screen that tracks a world\nposition every frame -- the \"marker over a target\" / nameplate pattern.\n\nWhere the world widget component draws INTO the world, this component draws ON the screen: it\nprojects its own world location through the root canvas each frame and writes the anchored\nposition, so the widget keeps a fixed screen size and always faces the camera regardless of\ndistance -- exactly what a marker, a nameplate or a waypoint indicator needs.\n\nIf WidgetClass declares a viewmodel entry named ViewModelName with a SetTarget(SceneComponent)\nfunction, this component hands itself to it once on BeginPlay, so a distance text bound through\nthat viewmodel never reads an unset target. The binding is best-effort and reflection-based: a\nhierarchy with no such viewmodel simply skips it and works as a plain marker."
+    text  "屏幕空间标记呈现器：在屏幕上承载一个DreamUI层级，每帧跟踪一个世界\n位置——即\"目标上方标记\"／名牌模式。\n\n世界控件组件是绘制到世界中，而本组件是绘制到屏幕上：它每帧把自身的\n世界位置通过根画布投影并写入锚定位置，因此控件始终保持固定的屏幕尺寸，\n且无论距离多远都朝向相机——这正是标记、名牌或路径点指示器所需要的。\n\n如果控件类声明了一个名为ViewModelName的视图模型条目，且带有\nSetTarget(SceneComponent)函数，本组件会在BeginPlay时把自身交给它，\n使通过该视图模型绑定的距离文本永远不会读取到未设置的目标。该绑定是\n尽力而为且基于反射的：没有该视图模型的层级会直接跳过，作为普通标记工作。"
+    state machine
+}
+
+DreamScreenWidgetComponent:WidgetClass {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:WidgetClass
+    src   "The DreamUI hierarchy class to present on the screen. Changing it only takes effect on a rebuild."
+    text  "要在屏幕上呈现的DreamUI层级类。更改它仅在重建时生效。"
+    state machine
+}
+
+DreamScreenWidgetComponent:SortOrder {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:SortOrder
+    src   "Draw order among screen pages; mirrors AddWidgetOfClassToScreen's SortOrder."
+    text  "屏幕页面之间的绘制顺序；与AddWidgetOfClassToScreen的排序顺序一致。"
+    state machine
+}
+
+DreamScreenWidgetComponent:bFollowTarget {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:bFollowTarget
+    src   "When true (default) the anchored position is refreshed every frame from the component's world location."
+    text  "为true（默认）时，每帧从该组件的世界位置刷新锚定位置。"
+    state machine
+}
+
+DreamScreenWidgetComponent:bHideWhenProjectionFails {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:bHideWhenProjectionFails
+    src   "Collapse the widget when the target is behind the camera or outside the canvas, instead of leaving a stale marker at the edge."
+    text  "当目标位于相机背后或画布之外时隐藏控件，而不是在边缘留下一个过时的标记。"
+    state machine
+}
+
+DreamScreenWidgetComponent:PlayerIndex {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:PlayerIndex
+    src   "Which local player's camera defines the projection (0 = first local player)."
+    text  "由哪个本地玩家的相机定义投影（0 = 第一个本地玩家）。"
+    state machine
+}
+
+DreamScreenWidgetComponent:ViewModelName {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:ViewModelName
+    src   "Name of the viewmodel entry on WidgetClass that should receive this component as its target.\nThe component calls SetTarget(SceneComponent) on it once on BeginPlay, if present. Leave as\n\"TargetVM\" for the ScreenSpaceIndicator example; set to None to disable the binding."
+    text  "控件类上应接收本组件作为其目标的视图模型条目的名称。\n如果存在，本组件会在BeginPlay时对其调用一次SetTarget(SceneComponent)。\n对于ScreenSpaceIndicator示例保持为\"TargetVM\"；设为None可禁用该绑定。"
+    state machine
+}
+
+DreamScreenWidgetComponent:TargetSetterFunctionName {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:TargetSetterFunctionName
+    src   "Name of the function called on that viewmodel to hand it this component.\nMatches the VM_IndicatorTarget.SetTarget(SceneComponent) helper; set to None to disable the call."
+    text  "在该视图模型上调用、用于把本组件交给它的函数名。\n与VM_IndicatorTarget.SetTarget(SceneComponent)辅助函数匹配；设为None可禁用该调用。"
+    state machine
+}
+
+DreamScreenWidgetComponent:LoadedWidget {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:LoadedWidget
+    src   "The created screen page, valid between BeginPlay and EndPlay."
+    text  "已创建的屏幕页面，在BeginPlay与EndPlay之间有效。"
+    state machine
+}
+
+DreamScreenWidgetComponent:RefreshScreenPosition {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:RefreshScreenPosition
+    src   "Recompute the anchored position once. Tick calls this; exposed for manual refreshes."
+    text  "重新计算一次锚定位置。Tick会调用它；此处公开以供手动刷新。"
+    state machine
+}
+
+DreamScreenWidgetComponent:GetLoadedWidget {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:GetLoadedWidget
+    src   "Convenience accessor for the live page."
+    text  "获取当前活动页面的便捷访问器。"
+    state machine
+}
+
+namespace UObjectCategory
+
+"DreamGUI|Screen" {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:WidgetClass
+    src   "DreamGUI|Screen"
+    text  "DreamGUI|屏幕"
+    state machine
+}
+
+"DreamGUI|Screen|Tracking" {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:bFollowTarget
+    src   "DreamGUI|Screen|Tracking"
+    text  "DreamGUI|屏幕|跟踪"
+    state machine
+}
+
+"DreamGUI|Screen|Data Binding" {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:ViewModelName
+    src   "DreamGUI|Screen|Data Binding"
+    text  "DreamGUI|屏幕|数据绑定"
+    state machine
+}
+
+"DreamGUI|Screen|Runtime" {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:LoadedWidget
+    src   "DreamGUI|Screen|Runtime"
+    text  "DreamGUI|屏幕|运行时"
+    state machine
+}

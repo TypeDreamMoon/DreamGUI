@@ -34,6 +34,11 @@ void UDreamScreenWidgetComponent::BeginPlay()
 	// is a genuine root canvas, which is what ProjectWorldToAnchoredPosition requires.
 	LoadedWidget = UDreamUIBPLibrary::AddWidgetOfClassToScreen(this, WidgetClass, FDreamUIWidgetCreatedCallback(), SortOrder);
 
+	// Hand this component to the hierarchy's viewmodel (if it declares one) so any binding that
+	// reads a target -- e.g. the example's distance text -- never sees an unset Target. This must
+	// happen before the first RefreshScreenPosition so the first binding evaluation is valid.
+	BindTargetToViewModel();
+
 	SetComponentTickEnabled(bFollowTarget && LoadedWidget != nullptr);
 	RefreshScreenPosition();
 }
@@ -59,6 +64,52 @@ void UDreamScreenWidgetComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	{
 		RefreshScreenPosition();
 	}
+}
+
+void UDreamScreenWidgetComponent::BindTargetToViewModel()
+{
+	if (LoadedWidget == nullptr || ViewModelName == NAME_None || TargetSetterFunctionName == NAME_None)
+	{
+		return;
+	}
+
+	// A screen page created from a UDreamUserWidget class is a UDreamUserWidget on C++ side.
+	UDreamUserWidget* UserWidget = Cast<UDreamUserWidget>(LoadedWidget);
+	if (UserWidget == nullptr)
+	{
+		return;
+	}
+
+	// "= new" viewmodels are created by the widget on Construct, so the entry is live by BeginPlay.
+	UObject* ViewModel = UserWidget->GetViewModel(ViewModelName);
+	if (ViewModel == nullptr)
+	{
+		// A binding was requested (name is set) but the entry is missing. Warn so a mistyped name
+		// is diagnosable instead of silently surfacing later as an unset-target error in the VM.
+		UE_LOG(LogTemp, Warning,
+			TEXT("DreamScreenWidgetComponent: viewmodel '%s' not found on widget '%s'; target binding skipped."),
+			*ViewModelName.ToString(), *GetNameSafe(WidgetClass));
+		return;
+	}
+
+	// Reflection keeps this decoupled from any concrete VM blueprint class. The expected function
+	// is SetTarget(SceneComponent) -- the helper the ScreenSpaceIndicator VM exposes.
+	UFunction* Setter = ViewModel->FindFunction(TargetSetterFunctionName);
+	if (Setter == nullptr)
+	{
+		UE_LOG(LogTemp, Warning,
+			TEXT("DreamScreenWidgetComponent: viewmodel '%s' has no function '%s'; target binding skipped."),
+			*ViewModelName.ToString(), *TargetSetterFunctionName.ToString());
+		return;
+	}
+
+	// One object parameter, passed by pointer in the ProcessEvent parameter buffer.
+	struct FSetTargetParams
+	{
+		USceneComponent* TargetComp;
+	} Params;
+	Params.TargetComp = this;
+	ViewModel->ProcessEvent(Setter, &Params);
 }
 
 void UDreamScreenWidgetComponent::RefreshScreenPosition()
