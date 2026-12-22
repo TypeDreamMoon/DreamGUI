@@ -664,6 +664,8 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Fixed
 
+- **Packaged UI presets.** BuildPlugin includes the four libraries under `DreamSource/UI/Presets` after the move from `DUI/`.
+
 - **A packaged Development game no longer stops at its first garbage collection.** The plugin's white solid sprite is
   loaded by class-default-object constructors, so in a packaged game it sits in the disregard-for-GC pool; once it was
   drawn it referenced the atlas page it was packed into -- a transient texture nothing roots -- and the first collection,

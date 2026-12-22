@@ -188,7 +188,8 @@ Since 1.0.0 the plugin ships no CoreRedirects; how an asset saved under an old n
   be called `Game.ini` to be layered into the Game branch.
 - **`FilterPlugin.ini`** — BuildPlugin packages only `/Source`, `/Content`, `/Resources`, `/Shaders` and
   `/Binaries/ThirdParty` by default; this lists everything else that has to travel with the plugin: `Game.ini` above,
-  the README, the CHANGELOG, the documents and reference under `Docs/`, and msdfgen's source and licence.
+  the UI presets under `DreamSource/UI/Presets`, the README, the CHANGELOG, the documents and reference under
+  `Docs/`, and msdfgen's source and licence.
 
 ### Content
 
