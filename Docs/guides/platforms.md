@@ -30,7 +30,7 @@ Two things stand between "compiles" and "works" on 5.5 to 5.7:
 
 - **The content is saved by 5.8.** The default fonts, the materials, the Niagara systems and the Blueprints under the
   plugin's `Content` are packages an older engine refuses to load, so the plugin starts there without them. They have
-  to be made again in the oldest supported engine -- the materials and the systems from their `DShader` and `DFX`
+  to be made again in the oldest supported engine -- the materials and the systems from their `DreamSource/Shader` and `DreamSource/FX`
   sources -- and that has not been done.
 - **Nothing has been run.** The automation suite needs that content, so it has not been run on those engines either.
 

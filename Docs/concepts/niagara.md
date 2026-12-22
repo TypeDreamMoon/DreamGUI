@@ -145,7 +145,7 @@ A system that declares one of these user parameters is given it every frame, bef
   the system's. A widget that only flies needs no `System`.
 - `OnBurstFinished(BurstId)` says when a burst's particles are all gone.
 
-The template's source is `DFX/Niagara/NS_DreamUI_FlyTo.dfs`: a handful of tokens that scatter, then sweep in an arc to the
+The template's source is `DreamSource/FX/Niagara/NS_DreamUI_FlyTo.dfs`: a handful of tokens that scatter, then sweep in an arc to the
 target and shrink into it. Copy it to make your own flight; keep the parameter's name and the world space.
 
 ## The trigger

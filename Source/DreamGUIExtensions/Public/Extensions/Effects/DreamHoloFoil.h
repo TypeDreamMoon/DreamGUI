@@ -29,7 +29,7 @@ enum class EDreamHoloFoilView : uint8
  * changes, a glare across the card and sparkles that twinkle as it turns, where the foil mask says. The angle of view is the
  * pointer's offset from the centre, a tilt card's tilt, or set by hand.
  *
- * Drawn by a material of its own (DreamUI_HoloFoil, made by DreamShader from DShader/DreamUI_HoloFoil.dsm), which the element
+ * Drawn by a material of its own (DreamUI_HoloFoil, made by DreamShader from DreamSource/Shader/DreamUI_HoloFoil.dsm), which the element
  * draws with while the foil is on; the material shades the element as the default one does and adds the foil. A material is
  * a draw call of its own, which a few cards on screen can afford.
  */

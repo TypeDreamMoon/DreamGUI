@@ -457,6 +457,8 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Changed
 
+- Shader and Niagara definitions moved to `DreamSource/Shader` and `DreamSource/FX`. The generated assets keep their paths.
+
 - **Loading a `.dui`-backed Blueprint keeps its saved hierarchy while the file is unchanged.** The compile the engine
   runs as a Blueprint loads used to build the tree from the `.dui` again, and that build loaded every texture and asset
   the file names synchronously from inside the Blueprint's own package load -- in a cook, a recursive sync load and a

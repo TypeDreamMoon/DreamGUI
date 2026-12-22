@@ -14,10 +14,10 @@ modules, and everything works. [DreamFX](https://github.com/TypeDreamMoon/DreamF
 
 ## Rebuilding
 
-With DreamFX installed in the project, `Plugins/DreamGUI/DFX` is a source root. Build one file:
+With DreamFX installed in the project, `Plugins/DreamGUI/DreamSource/FX` is a source root. Build one file:
 
 ```bash
-pwsh -File Plugins/DreamFX/.skill/dfx.ps1 build Plugins/DreamGUI/DFX/Samples/NS_Sample_ClickSparks.dfs -Force
+pwsh -File Plugins/DreamFX/.skill/dfx.ps1 build Plugins/DreamGUI/DreamSource/FX/Samples/NS_Sample_ClickSparks.dfs -Force
 ```
 
 `-All` builds every DreamFX source in the project, not just this plugin's.

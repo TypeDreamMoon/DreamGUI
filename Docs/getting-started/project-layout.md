@@ -164,7 +164,10 @@ DreamGUI/
     Game.ini
     FilterPlugin.ini
   Content/
-  DShader/
+  DreamSource/
+    Shader/
+    FX/
+    UI/
   Docs/
   Resources/
   Shaders/
@@ -199,7 +202,7 @@ system actors under `Blueprints/`, the control Blueprints under `Controls/` (`BP
 ...), the input actions and mapping context under `EnhancedInput/` (`IA_*`, `IMC_DreamUIInputContext`), and
 `Samples/HelloDreamGUI.dui`.
 
-### DShader
+### DreamSource/Shader
 
 The sources (`.dsm` / `.dsf`) of `Content/Materials`. The `.uasset` files are build output committed alongside them, so
 **DreamGUI has no dependency on DreamShader**: without it the materials are ordinary `UMaterial` and

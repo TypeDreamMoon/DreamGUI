@@ -436,7 +436,7 @@ namespace DreamPaintRows
 	constexpr int32 GetSlotTransformPixel(int32 InSlot) { return TextSlotTransformPixel + InSlot; }
 }
 
-/** Names a material that shades through MF_DreamUI_Shade (DShader/MF_DreamUI_Shade.dsf) carries, as the canvas and the text read them. */
+/** Names a material that shades through MF_DreamUI_Shade (DreamSource/Shader/MF_DreamUI_Shade.dsf) carries, as the canvas and the text read them. */
 namespace DreamUIShadeMaterial
 {
 	/** Texture parameter: the world's paint rows, which every material section of a canvas is given. */

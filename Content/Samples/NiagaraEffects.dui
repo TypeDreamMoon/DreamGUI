@@ -1,6 +1,6 @@
 // Niagara in DreamGUI: five small effects, each a Niagara system drawn by a NiagaraSystem visual and played by a
 // DreamNiagaraTrigger on the widget that takes the pointer. The systems are in /DreamGUI/Samples/Niagara, made from the text
-// under the plugin's DFX/Samples.
+// under the plugin's DreamSource/FX/Samples.
 //
 // WHAT TO DO WITH IT
 //   As with HelloDreamGUI.dui: a DreamUI Widget Blueprint whose class is the `class` line below, Set Source File... to this
