@@ -28,6 +28,26 @@ Who draws a tree is decided by its root canvas's render mode (see [Canvas](canva
 Choosing between the two world-space backends is on [World-space UI](world-space.md). The renderers cannot
 share render data: a canvas attached under another whose render mode is not compatible has its render data made again.
 
+### Flicker with FSR frame generation
+
+If a `ScreenSpaceOverlay` canvas disappears on alternate frames while UMG stays visible, try
+`r.FidelityFX.FI.Enabled 0` in a standalone game. Leave upscaling enabled. If the flicker stops, turn frame generation
+back on and try `r.FidelityFX.FI.CaptureDebugUI 1`. Test in a game window outside PIE. The FSR 4.1.2 plugin skips frame
+interpolation in the editor viewport.
+
+On UE 5.8 with FSR 4.1.2, DX12, `r.FidelityFX.FI.OverrideSwapChainDX12=0` and Slate Redraw
+(`r.FidelityFX.FI.UIMode=0`), FSR draws Slate twice per game frame. The second draw includes UMG but does not rerun
+DreamGUI's scene view extension. Despite its name, `CaptureDebugUI` lets FSR copy the overlay drawn only on the first
+pass to the second frame. FSR 4.1.2 defaults this setting to off in Shipping and on in development builds.
+
+If that fixes the flicker, add the setting under `[ConsoleVariables]` in the project's `Config/DefaultEngine.ini` and
+check a packaged build with moving content behind the UI.
+
+```ini
+[ConsoleVariables]
+r.FidelityFX.FI.CaptureDebugUI=1
+```
+
 ## Batching
 
 A canvas collects its elements in hierarchy order and merges neighbours that can be merged — same material and texture,
