@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/Texture.h"
+#include "RHIResources.h"
 #include "DreamUIDataTexture.generated.h"
 
 /** A run of pixels on one row of a data texture, or the same run on each of Rows rows, for UDreamUIDataTexture::Upload. */
@@ -23,8 +24,8 @@ struct FDreamUIDataTextureUpdate
  * Load, one row -- or one block of pixels on a row -- per widget, clip or rect block.
  *
  * What it has that the UTexture2DDynamic before it did not is that it grows in place. A texture that has run out of
- * rows is replaced on the render thread by a taller one holding the same rows, and the texture's reference -- what a
- * material, a material instance and the built-in shader all bind -- is pointed at the new one in the same command.
+ * rows is replaced on the render thread by a taller one holding the same rows. In that command the texture reference
+ * follows the new allocation, and the next built-in paint draw can take a strong reference to the allocation itself.
  * Everything that samples this texture follows it without being told: no parameter to set again, no draw call to
  * rebuild, no flush of the RHI. The UTexture2DDynamic was swapped for a new object instead, so every material instance,
  * pooled or not, and every render-thread copy of its resource had to hear of it, and one that did not drew through a
@@ -50,6 +51,9 @@ public:
 	/** Write InUpdates, in the order given. */
 	void Upload(TArray<FDreamUIDataTextureUpdate>&& InUpdates);
 
+	/** Carry this handle across threads, but only read its contents on the render thread, at batch collection. */
+	TSharedPtr<const FTextureRHIRef, ESPMode::ThreadSafe> GetTextureForDraws() const { return TextureForDraws; }
+
 	int32 GetWidth() const { return Width; }
 	int32 GetHeight() const { return Height; }
 	EPixelFormat GetDataFormat() const { return DataFormat; }
@@ -66,6 +70,7 @@ public:
 	//~ End UTexture
 
 private:
+	TSharedPtr<FTextureRHIRef, ESPMode::ThreadSafe> TextureForDraws;
 	int32 Width = 0;
 	int32 Height = 0;
 	int32 BytesPerPixel = 0;

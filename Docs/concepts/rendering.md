@@ -74,6 +74,10 @@ An update walks only the widgets that asked to change, patches in place the sect
 widgets only moved keeps its draw calls and hands them the moved vertices and bounds. `DreamUI.Stats` counts which of
 these each frame did (see [Canvas](canvas.md)).
 
+Built-in draws keep the paint texture that held their gradient rows when the renderer collected the batch. If the
+world adds enough rows to grow the texture, the next draw uses the taller allocation even on a canvas with its draw
+list frozen. An earlier draw keeps its original allocation until its render pass is finished.
+
 ## Render layers
 
 A widget whose render transform keeps changing becomes a **render layer** of its canvas: the canvas keeps the geometry

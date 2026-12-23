@@ -85,6 +85,8 @@ struct FDreamUIBuiltInDrawParams
 	FTextureReferenceRHIRef RenderLayerTableRHI;
 	FTextureReferenceRHIRef RectBlockDataRHI;
 	FTextureReferenceRHIRef PaintDataRHI;
+	/** Built-in paint rows. Read on the render thread when collecting a batch, never on the RDG recording task. */
+	TSharedPtr<const FTextureRHIRef, ESPMode::ThreadSafe> PaintDataSource;
 	FTextureReferenceRHIRef MaskTexture0RHI;
 	FSamplerStateRHIRef MaskSampler0RHI;
 	FTextureReferenceRHIRef MaskTexture1RHI;

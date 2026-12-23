@@ -24,6 +24,8 @@
 #include "Core/Components/DreamCanvas.h"
 #include "Core/DreamGUISettings.h"
 #include "Core/DreamUIDataTexture.h"
+#include "Core/DreamUIManager.h"
+#include "Core/Components/DreamRectBlock.h"
 #include "Core/DreamUISettings.h"
 #include "DreamUIRender/DreamUIMaterialProxy.h"
 #include "DreamUIRender/DreamUIRenderStats.h"
@@ -771,6 +773,73 @@ bool FDreamRhiTextureRebuiltUnderASuspendedCanvasTest::RunTest(const FString& Pa
 		Stage->GetCanvas()->SetDrawCallRebuildSuspended(false);
 	});
 	EnqueueDo([BuiltIn, KeepTexture]() { KeepTexture->Reset(); });
+	EnqueueTearDown(Stage);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRhiPaintRowsGrowUnderARetainedBatchTest,
+	"DreamGUI.RHI.ARetainedBatchReadsGradientRowsBeyondTheOldPaintTexture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamRhiPaintRowsGrowUnderARetainedBatchTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRenderStabilityTestLocal;
+
+	FStageRef Stage = BeginStage(*this);
+	if (!Stage->IsUsable())
+	{
+		Stage->TearDown();
+		return false;
+	}
+	const TSharedRef<FBuiltInShaderScope> BuiltIn = MakeShared<FBuiltInShaderScope>();
+	UDreamWidget* Panel = Stage->AddWidget(TEXT("Paint"), FVector2D(100, 100), FVector2D::ZeroVector);
+	UDreamRectBlock* Block = Panel->CreateNewVisual<UDreamRectBlock>();
+	UDreamUIManagerWorldSubsystem* Manager = UDreamUIManagerWorldSubsystem::GetInstance(Panel->GetWorld());
+	UDreamUIDataTexture* Texture = Manager ? Cast<UDreamUIDataTexture>(Manager->GetPaintRowsTexture()) : nullptr;
+	FDreamGradient Before, After;
+	if (!TestNotNull(TEXT("a rectangle"), Block) || !TestNotNull(TEXT("the world's paint rows"), Texture)
+		|| !TestTrue(TEXT("the first gradient"), FDreamGradient::ParseCss(TEXT("linear-gradient(to bottom, #FF0000, #FF0000)"), Before))
+		|| !TestTrue(TEXT("the replacement gradient"), FDreamGradient::ParseCss(TEXT("linear-gradient(to bottom, #00FF00, #00FF00)"), After)))
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Block->SetBodyColor(Blue);
+	Block->SetBodyGradient(Before);
+	Block->SetEnableBodyGradient(true);
+	const FIntPoint Centre = Stage->PixelOf(Panel, FVector2D::ZeroVector);
+	const TSharedRef<TArray<int32>> Reserved = MakeShared<TArray<int32>>();
+	const int32 OldHeight = Texture->GetHeight();
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([this, Stage, Centre, Manager, Texture, OldHeight, Reserved, Block, After]()
+	{
+		CheckPixel(Stage, Centre, Red, TEXT("before the paint rows grow"));
+		Stage->GetCanvas()->SetDrawCallRebuildSuspended(true);
+		// Hold the old rows so the new colour cannot be sampled from the old allocation, even by accident.
+		while (Texture->GetHeight() == OldHeight && Reserved->Num() < OldHeight)
+		{
+			const int32 Row = Manager->AcquirePaintTextRow();
+			if (Row == INDEX_NONE)
+			{
+				break;
+			}
+			Reserved->Add(Row);
+		}
+		TestTrue(TEXT("the paint allocation grew"), Texture->GetHeight() > OldHeight);
+		Block->SetBodyGradient(After);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([this, Stage, BuiltIn, Centre, Manager, Reserved, Block, OldHeight]()
+	{
+		TestTrue(TEXT("the replacement uses a row absent from the old texture"), Block->GetBodyGradientRow() >= OldHeight);
+		CheckPixel(Stage, Centre, Green, TEXT("the retained batch binds the taller paint texture"));
+		for (int32 Row : *Reserved)
+		{
+			Manager->ReleasePaintTextRow(Row);
+		}
+		Stage->GetCanvas()->SetDrawCallRebuildSuspended(false);
+	});
 	EnqueueTearDown(Stage);
 	return true;
 }
