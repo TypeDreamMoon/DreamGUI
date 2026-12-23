@@ -790,7 +790,7 @@ bool FDreamGalleryBuiltInAgainstMaterialTest::RunTest(const FString& Parameters)
 			const UMaterialInterface* DefaultMaterial = Stage->GetCanvas() != nullptr ? Stage->GetCanvas()->GetDefaultMaterial() : nullptr;
 			if (DefaultMaterial != nullptr && !GalleryMaterialShadesThroughDreamGUI(DefaultMaterial))
 			{
-				AddWarning(FString::Printf(TEXT("Gallery_BuiltInAgainstMaterial is not compared: the default UI material %s has no %s parameter, so it predates MF_DreamUI_Shade with the paint rows. Regenerate MF_DreamUI_Shade and DreamUI_ImageAndFont from DShader/ and run this test again."),
+				AddWarning(FString::Printf(TEXT("Gallery_BuiltInAgainstMaterial is not compared: the default UI material %s has no %s parameter, so it predates MF_DreamUI_Shade with the paint rows. Regenerate MF_DreamUI_Shade and DreamUI_ImageAndFont from DreamSource/Shader/ and run this test again."),
 					*DefaultMaterial->GetPathName(), *DreamUIShadeMaterial::ShadeMarkerParameter.ToString()));
 				return;
 			}

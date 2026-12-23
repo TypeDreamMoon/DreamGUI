@@ -11,7 +11,7 @@
 #include "DreamGUIEngineCompat.h"
 
 /*
- * The plugin's Niagara systems are generated from the text under DFX/ by DreamFX, which stamps each asset's package with
+ * The plugin's Niagara systems are generated from the text under DreamSource/FX/ by DreamFX, which stamps each asset's package with
  * where its source was: relative to the source root, and as the full path on the machine that built it. The full path has
  * no place in a repository others check out, so it is taken off before the assets are committed:
  *

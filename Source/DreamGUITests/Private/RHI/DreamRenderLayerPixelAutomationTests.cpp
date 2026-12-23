@@ -628,7 +628,7 @@ bool FDreamRhiRenderLayerPaintedTextMaterialTest::RunTest(const FString& Paramet
 	if (DefaultMaterial != nullptr
 		&& !(DefaultMaterial->GetScalarParameterDefaultValue(FHashedMaterialParameterInfo(DreamUIShadeMaterial::ShadeMarkerParameter), Marker) && Marker > 0.5f))
 	{
-		AddInfo(FString::Printf(TEXT("RenderLayer_PaintedTextMaterial: the default UI material %s has no %s parameter, so the label's paint is in its vertex colours on both paths, not read from the paint rows; regenerate MF_DreamUI_Shade and DreamUI_ImageAndFont from DShader/ to test those."),
+		AddInfo(FString::Printf(TEXT("RenderLayer_PaintedTextMaterial: the default UI material %s has no %s parameter, so the label's paint is in its vertex colours on both paths, not read from the paint rows; regenerate MF_DreamUI_Shade and DreamUI_ImageAndFont from DreamSource/Shader/ to test those."),
 			*DefaultMaterial->GetPathName(), *DreamUIShadeMaterial::ShadeMarkerParameter.ToString()));
 	}
 	EnqueueComparison(this, Stage, TEXT("RenderLayer_PaintedTextMaterial"), &MakeCardALayer, 1);

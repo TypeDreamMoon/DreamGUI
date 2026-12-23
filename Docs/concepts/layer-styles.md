@@ -112,7 +112,7 @@ takes its shape from a group this way (`UDreamGlass`, `Shape` `ShapeBlend`; see 
   trading card's foil: rainbow bands that slide as the angle of view changes, a glare across the card and sparkles that
   twinkle as it turns, where its mask says. The angle of view is the pointer's offset from the centre, a tilt card's tilt
   on the same widget, or set by hand. The materials (`DreamUI_HoloFoil`, `DreamUI_HoloFoilRect`) are made by DreamShader
-  from `DShader/`; a material is a draw call of its own.
+  from `DreamSource/Shader/`; a material is a draw call of its own.
 
 Each of the three has a `bEnabled` switch: off, the light lights nothing, the card lies flat and the element draws with its
 own material, every other setting kept. A layer style's switch is its style's own `bEnabled`, a shape blend group's its

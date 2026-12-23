@@ -78,7 +78,7 @@ The built-in shader draws most things; a visual can carry a material of its own 
 image's `SetBrushFromMaterial`). The default materials are project settings (`DefaultUIMaterial`,
 `DefaultRectBlockMaterial`), overridable by `DefaultMaterial` on a canvas, and *Use Built-in UI Shader*
 (`bUseBuiltInUIShader`) decides whether elements with no material of their own go through the built-in shader. DreamGUI's
-own materials are DreamShader output, built from the sources under the plugin's `DShader/`.
+own materials are DreamShader output, built from the sources under the plugin's `DreamSource/Shader/`.
 
 ### A canvas answers parameters through render-thread proxies
 

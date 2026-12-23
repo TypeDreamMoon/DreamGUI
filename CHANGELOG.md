@@ -464,6 +464,8 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Changed
 
+- Shader and Niagara definitions moved to `DreamSource/Shader` and `DreamSource/FX`. The generated assets keep their paths.
+
 - **Loading a `.dui`-backed Blueprint keeps its saved hierarchy while the file is unchanged.** The compile the engine
   runs as a Blueprint loads used to build the tree from the `.dui` again, and that build loaded every texture and asset
   the file names synchronously from inside the Blueprint's own package load -- in a cook, a recursive sync load and a
@@ -677,6 +679,8 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
   about a minute in, failed `Encountered 1 object(s) breaking Disregard for GC assumptions`. Shipping and the editor do
   not run that check. The sprite's page reference no longer counts for the collector (the atlas owns the page, below),
   and a test pins it.
+
+- **Packaged UI presets.** BuildPlugin includes the four libraries under `DreamSource/UI/Presets` after the move from `DUI/`.
 
 - **A test run or a commandlet no longer writes the diagnostics VS Code shows.** The compiler's diagnostics are now
   written only by the editor the author works in -- the process that owns the bridge. A test suite's deferred write could

@@ -8,7 +8,7 @@ text.
 
 ## Rebuilding
 
-With [DreamShader](https://github.com/TypeDreamMoon/DreamShader) installed, `Plugins/DreamGUI/DShader`
+With [DreamShader](https://github.com/TypeDreamMoon/DreamShader) installed, `Plugins/DreamGUI/DreamSource/Shader`
 is picked up automatically as a source root (*Project Settings ▸ DreamShader ▸ Scan Plugin Source
 Directories*, on by default). Build one file at a time, functions before the materials that call
 them:

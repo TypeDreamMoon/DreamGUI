@@ -427,7 +427,7 @@ bool FDreamGalleryMaskMaterialPathTest::RunTest(const FString& Parameters)
 		UTexture* Unused = nullptr;
 		if (DefaultMaterial != nullptr && !DefaultMaterial->GetTextureParameterValue(FHashedMaterialParameterInfo(UDreamCanvas::DreamUI_ClipMaskTexture0_MaterialParameterName), Unused))
 		{
-			AddWarning(FString::Printf(TEXT("Gallery_Mask_BuiltInAgainstMaterial is not compared: the default UI material %s has no %s parameter, so it predates mask textures. Regenerate MF_DreamUI_Shade from DShader/ and run this test again."),
+			AddWarning(FString::Printf(TEXT("Gallery_Mask_BuiltInAgainstMaterial is not compared: the default UI material %s has no %s parameter, so it predates mask textures. Regenerate MF_DreamUI_Shade from DreamSource/Shader/ and run this test again."),
 				*DefaultMaterial->GetPathName(), *UDreamCanvas::DreamUI_ClipMaskTexture0_MaterialParameterName.ToString()));
 			return;
 		}

@@ -33,7 +33,7 @@
 #include "DreamGUIEngineCompat.h"
 
 /*
- * Niagara particles drawn: the test system (DFX/Tests/NS_DreamUITest_Particles.dfs) stepped a fixed number of times and
+ * Niagara particles drawn: the test system (DreamSource/FX/Tests/NS_DreamUITest_Particles.dfs) stepped a fixed number of times and
  * paused, so that each picture is one moment of it -- sprites of a sheet's four frames, blended half way, a ribbon cut into a
  * curve, sprites thrown and falling -- held to its golden image; under DreamGUI's clip masks; in layer groups and blend modes;
  * and through a converted particle material, which draws what the built-in shader does.

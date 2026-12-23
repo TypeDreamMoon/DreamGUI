@@ -32,7 +32,7 @@
  * A Niagara system on a widget: its renderers become the widget's segments, its particles are read after each step and placed
  * where the widget is, it is told what DreamGUI knows (the widget's size, the pointer), its bursts come and go, and its
  * simulation lives exactly as long as the widget is registered. The system is the plugin's test system
- * (DFX/Tests/NS_DreamUITest_Particles.dfs), whose particles are all placed by their index; its time only moves when a test
+ * (DreamSource/FX/Tests/NS_DreamUITest_Particles.dfs), whose particles are all placed by their index; its time only moves when a test
  * says so (a fixed step, and Advance), so every number below is the same on every run.
  */
 namespace DreamNiagaraSystemTestLocal
