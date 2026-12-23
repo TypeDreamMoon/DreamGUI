@@ -1,0 +1,49 @@
+dloc 1
+culture zh-Hans
+namespace UObjectDisplayNames
+
+DreamScreenWidgetActor {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetActor.h#DreamScreenWidgetActor
+    src   "DreamUI Screen Widget Actor"
+    text  "DreamUI屏幕控件 实体"
+    state machine
+}
+
+DreamScreenWidgetActor:GetWidgetComponent {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetActor.h#DreamScreenWidgetActor:GetWidgetComponent
+    src   "Get Widget Component"
+    text  "获取控件组件"
+    state machine
+}
+
+DreamScreenWidgetActor:GetWidgetComponent:ReturnValue {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetActor.h#DreamScreenWidgetActor:GetWidgetComponent:ReturnValue
+    src   "Return Value"
+    // from the engine's zh-Hans
+    text  "返回值"
+    state draft
+}
+
+DreamScreenWidgetActor:WidgetComponent {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetActor.h#DreamScreenWidgetActor:WidgetComponent
+    src   "Widget Component"
+    // from the engine's zh-Hans
+    text  "控件组件"
+    state draft
+}
+
+namespace UObjectToolTips
+
+DreamScreenWidgetActor {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetActor.h#DreamScreenWidgetActor
+    src   "An actor that is nothing but a screen-space DreamUI marker: what dragging a marker class into a\nlevel produces. The screen-space counterpart of the world widget actor.\n\nThe actor's location is the world point the marker tracks -- move the actor and the on-screen\nmarker follows it, kept at a fixed screen size and always facing the camera. Everything the\nmarker needs lives on the root screen widget component, so there is no tick and no logic on the\nactor itself; the usual actor categories are hidden to keep the details panel focused on the UI."
+    text  "一个仅由屏幕空间DreamUI标记构成的Actor：将标记类拖入\n关卡后生成的就是它。这是世界控件Actor的屏幕空间对应版本。\n\n该Actor的位置就是标记所跟踪的世界点——移动Actor，屏幕上的\n标记就会跟随它，始终保持固定的屏幕尺寸并朝向相机。标记所需的\n一切都在根屏幕控件组件上，因此Actor本身没有Tick、也没有任何\n逻辑；常见的Actor分类被隐藏，使细节面板专注于UI。"
+    state machine
+}
+
+DreamScreenWidgetActor:WidgetComponent {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetActor.h#DreamScreenWidgetActor:WidgetComponent
+    src   "The root component: everything this actor is."
+    text  "根组件：该实体包含的所有内容。"
+    state machine
+}

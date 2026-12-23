@@ -163,3 +163,6 @@ The world-space root Blueprints of before 2.0 (`WorldSpaceRoot_DreamRenderer`, `
 `UDreamWorldSpaceRaycasterBase` / `ForWorldTrigger` / `Source` family (absorbed by `UDreamWorldSpaceRaycaster`) are gone,
 with no redirect. A level that still places one of those Blueprints drops that actor on load and logs a warning naming it;
 drag the widget Blueprint into the level again. See [Migration](../guides/migration.md).
+
+For a small UI that stays on the screen and tracks a world point — a marker, nameplate or waypoint
+indicator — see [Screen-space markers](screen-space-markers.md).
