@@ -97,7 +97,7 @@ public:
 
 	/**
 	 * Name of the function called on that viewmodel to hand it this component. The function is
-	 * verified to take exactly one USceneComponent-derived object parameter and no return value
+	 * verified to take one compatible scene component object by value and return nothing
 	 * before it is called; defaults to "SetTarget", matching VM_IndicatorTarget.SetTarget.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Data Binding")

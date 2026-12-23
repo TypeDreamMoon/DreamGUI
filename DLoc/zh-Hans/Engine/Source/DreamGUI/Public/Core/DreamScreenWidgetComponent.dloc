@@ -155,8 +155,8 @@ DreamScreenWidgetComponent:ViewModelName {
 
 DreamScreenWidgetComponent:TargetSetterFunctionName {
     at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:TargetSetterFunctionName
-    src   "Name of the function called on that viewmodel to hand it this component. The function is\nverified to take exactly one USceneComponent-derived object parameter and no return value\nbefore it is called; defaults to \"SetTarget\", matching VM_IndicatorTarget.SetTarget."
-    text  "在该视图模型上调用、用于把本组件交给它的函数名。调用前会校验该函数\n恰好接受一个 USceneComponent 派生对象参数且无返回值；默认为\"SetTarget\"，\n与 VM_IndicatorTarget.SetTarget 匹配。"
+    src   "Name of the function called on that viewmodel to hand it this component. The function is\nverified to take one compatible scene component object by value and return nothing\nbefore it is called; defaults to \"SetTarget\", matching VM_IndicatorTarget.SetTarget."
+    text  "在该视图模型上调用、用于把本组件交给它的函数名。调用前会校验该函数\n接受一个能容纳本组件的按值场景组件对象参数且无返回值；默认为\"SetTarget\"，\n与 VM_IndicatorTarget.SetTarget 匹配。"
     state machine
 }
 

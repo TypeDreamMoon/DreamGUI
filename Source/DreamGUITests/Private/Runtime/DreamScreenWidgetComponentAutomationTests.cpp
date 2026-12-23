@@ -342,10 +342,9 @@ bool FDreamScreenWidgetSetterSignatureGuardTest::RunTest(const FString& Paramete
 
 	// Each mismatched signature must be rejected WITHOUT calling it (no bad ProcessEvent frame).
 	const TArray<FName> BadSetters = {
-		TEXT("WrongArity"), TEXT("WrongReturn"), TEXT("WrongType"), TEXT("NoSuchFunction")
+		TEXT("WrongArity"), TEXT("WrongReturn"), TEXT("WrongType"), TEXT("WrongComponent"), TEXT("NoSuchFunction")
 	};
-	// Each attempted binding with an explicitly named viewmodel whose setter is absent or bad must
-	// log "target binding skipped" (at Verbose, so normal widgets never spam the log) and skip it.
+	// A named but incompatible setter leaves the marker usable without a target.
 	for (const FName& BadSetter : BadSetters)
 	{
 		UDreamScreenWidgetComponent* Component = MakeComponent(TestWorld.World, Class, 0);

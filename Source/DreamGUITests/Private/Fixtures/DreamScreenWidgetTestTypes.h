@@ -8,6 +8,7 @@
 #include "DreamScreenWidgetTestTypes.generated.h"
 
 class USceneComponent;
+class UCameraComponent;
 
 /**
  * Native stand-in for the ScreenSpaceIndicator example's VM_IndicatorTarget: exposes the
@@ -48,6 +49,13 @@ public:
 		Target = InTarget;
 		++SetTargetCallCount;
 		return 1;
+	}
+
+	/** A camera is a scene component, but cannot receive the marker. */
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void WrongComponent(UCameraComponent* InCamera)
+	{
+		++SetTargetCallCount;
 	}
 
 	/** Wrong parameter type: not a SceneComponent. */
