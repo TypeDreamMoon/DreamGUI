@@ -8,6 +8,8 @@
 #include "Core/DreamUISpriteData.h"
 #include "Engine/Texture2D.h"
 #include "Misc/Guid.h"
+#include "Misc/ScopeExit.h"
+#include "UObject/GarbageCollection.h"
 #include "PixelFormat.h"
 #include "RenderingThread.h"
 #include "TextureResource.h"
@@ -84,6 +86,73 @@ bool FDreamCompressedSpriteAtlasFallbackTest::RunTest(const FString& Parameters)
 	FlushRenderingCommands();
 	TestTrue(TEXT("The fallback still samples the original compressed RHI texture"),
 		Sprite->GetAtlasTexture()->GetResource()->TextureRHI == OriginalResource->TextureRHI);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamPackedSpriteHoldsNoReferenceToItsAtlasPageTest,
+	"DreamGUI.RHI.APackedSpriteDoesNotReferenceItsAtlasPageForTheGarbageCollector",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamPackedSpriteHoldsNoReferenceToItsAtlasPageTest::RunTest(const FString& Parameters)
+{
+	// The plugin's white solid sprite is loaded by class-default-object constructors, so in a packaged game it is in
+	// the disregard-for-GC pool, and the first collection of a Development build checks that nothing in that pool
+	// references an object outside it that is not rooted. The page a sprite is packed into is such an object: a
+	// transient texture the atlas manager owns. A sprite that referenced its page through a property the collector
+	// follows stopped every packaged Development game about a minute after it started.
+	TArray<FColor> Pixels;
+	Pixels.Init(FColor::White, 8 * 8);
+	TStrongObjectPtr<UTexture2D> Texture(UTexture2D::CreateTransient(8, 8, PF_B8G8R8A8, NAME_None,
+		TConstArrayView64<uint8>(reinterpret_cast<const uint8*>(Pixels.GetData()), Pixels.Num() * sizeof(FColor))));
+	if (!TestNotNull(TEXT("The BGRA8 texture was created"), Texture.Get()))
+	{
+		return false;
+	}
+	// Already what a sprite texture needs, so the factory does not rebuild a resource that has no source to rebuild from.
+	Texture->CompressionSettings = TextureCompressionSettings::TC_EditorIcon;
+	Texture->LODGroup = TextureGroup::TEXTUREGROUP_UI;
+	Texture->SRGB = true;
+	FlushRenderingCommands();
+	if (!TestNotNull(TEXT("The source has a live texture resource"), Texture->GetResource()))
+	{
+		return false;
+	}
+
+	const FName PackingTag(*FString::Printf(TEXT("DreamGUITest_AtlasReference_%s"), *FGuid::NewGuid().ToString()));
+	TStrongObjectPtr<UDreamUISpriteData> Sprite(UDreamUISpriteData::CreateDreamUISpriteData(
+		GetTransientPackage(), Texture.Get(), FMargin(0.0f), PackingTag));
+	if (!TestNotNull(TEXT("The public runtime factory creates a sprite"), Sprite.Get()))
+	{
+		return false;
+	}
+	ON_SCOPE_EXIT
+	{
+		UDreamUIDynamicSpriteAtlasManager::DisposeAtlasByPackingTag(PackingTag);
+	};
+
+	UTexture2D* const Page = Sprite->GetAtlasTexture();
+	FDreamUIDynamicSpriteAtlasData* const Atlas = UDreamUIDynamicSpriteAtlasManager::Find(PackingTag);
+	if (!TestNotNull(TEXT("Drawing the sprite made an atlas for its tag"), Atlas)
+		|| !TestNotNull(TEXT("The sprite has a page to draw from"), Page))
+	{
+		return false;
+	}
+	TestTrue(TEXT("The sprite was packed rather than drawn individually"), Page != Texture.Get());
+	TestTrue(TEXT("The page is one the atlas owns"), Atlas->AtlasTextureArray.Contains(Page));
+
+	// What the collector follows from the sprite: its reflected properties as the GC schema has them, and its
+	// AddReferencedObjects. The source texture is an asset the sprite does own; the page is the atlas's.
+	TArray<UObject*> Referenced;
+	FReferenceFinder Finder(Referenced, /*InOuter*/ nullptr, /*bInRequireDirectOuter*/ false, /*bInShouldIgnoreArchetype*/ true,
+		/*bInSerializeRecursively*/ false, /*bInShouldIgnoreTransient*/ false);
+	Finder.FindReferences(Sprite.Get());
+	TestTrue(TEXT("The sprite references its source texture"), Referenced.Contains(Texture.Get()));
+	TestFalse(TEXT("The sprite holds no reference the collector follows to the atlas page it was packed into"), Referenced.Contains(Page));
+
+	// And the cache still answers: the page stays the sprite's for as long as the atlas keeps it.
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+	TestTrue(TEXT("A collection does not take the page from a sprite whose atlas still owns it"), Sprite->GetAtlasTexture() == Page);
 	return true;
 }
 

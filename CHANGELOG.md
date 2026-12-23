@@ -14,16 +14,11 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 ### New
 
 - **A screen-space marker component that follows a world position.** `UDreamScreenWidgetComponent`
-  (and `ADreamScreenWidgetActor`, its actor wrapper) hosts a DreamUI hierarchy on the owning
-  player's screen root and projects its own `GetComponentLocation()` through that player's canvas
-  every frame with `ProjectWorldToAnchoredPosition`, keeping a fixed screen size and no 3D transform
-  — a marker, nameplate or waypoint indicator without per-frame Blueprint work. The page is
-  hand-placed (point anchors, centred pivot, explicit `MarkerSize`, `SetPageHasCustomPlacement`) so
-  the screen stack's full-bleed refresh never resets it, and `PlayerIndex` owns both the page and the
-  projection camera for split-screen. Optionally, `ViewModelName` hands the component to a viewmodel
-  `SetTarget(SceneComponent)` in the creation callback before the hierarchy's first binding
-  evaluation, with the setter's full signature validated; it defaults to `None` so ordinary widgets
-  emit no warning. See [Screen-space markers](Docs/concepts/screen-space-markers.md).
+  and `ADreamScreenWidgetActor` host a DreamUI hierarchy on the owning player's screen root and
+  project the component location through that player's canvas every frame. The page uses a centred
+  point anchor, explicit `MarkerSize` and validated optional ViewModel binding so split-screen
+  markers remain on the correct player and survive screen-stack refreshes. See
+  [Screen-space markers](Docs/concepts/screen-space-markers.md).
 
 - **Android arm64 builds, cooks and runs on a handset.** A UE 5.8.4 Development game built with Android clang, its content
   cooked to ETC2 for OpenGL ES 3.1 and Vulkan ES 3.1 with no errors or warnings, and the signed gallery ran on one
@@ -469,6 +464,15 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Changed
 
+- **Loading a `.dui`-backed Blueprint keeps its saved hierarchy while the file is unchanged.** The compile the engine
+  runs as a Blueprint loads used to build the tree from the `.dui` again, and that build loaded every texture and asset
+  the file names synchronously from inside the Blueprint's own package load -- in a cook, a recursive sync load and a
+  partially loaded package for each, on every `.dui` widget. A clean build now records a fingerprint of what it was
+  built from (the file, every file it `use`s, the *Source File* path, the builder, plugin and engine versions) on the
+  asset, and a load whose files still match keeps the saved tree. A changed file, a build that reported anything, and
+  every compile somebody asks for (the Compile button, the source watcher, `DreamUICompileWidgets`) build from the file
+  as before. See [`.dui`: a Blueprint's source file](Docs/concepts/widget-blueprints.md#dui-a-blueprints-source-file).
+
 - **`.dui` sources live in `DreamSource/UI/`.** A project's files go in `<Project>/DreamSource/UI/` by default, a folder
   set in *Project Settings ▸ Dream Source ▸ UI* (`SourceDirectory` in `Config/DefaultDreamSource.ini`); a plugin's go in
   `<Plugin>/DreamSource/UI/`, and DreamGUI's presets are now in `DreamSource/UI/Presets/`. An older project's `DUI/`
@@ -666,6 +670,13 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
   [DreamRingMenu](Docs/Reference/DreamRingMenu.md).
 
 ### Fixed
+
+- **A packaged Development game no longer stops at its first garbage collection.** The plugin's white solid sprite is
+  loaded by class-default-object constructors, so in a packaged game it sits in the disregard-for-GC pool; once it was
+  drawn it referenced the atlas page it was packed into -- a transient texture nothing roots -- and the first collection,
+  about a minute in, failed `Encountered 1 object(s) breaking Disregard for GC assumptions`. Shipping and the editor do
+  not run that check. The sprite's page reference no longer counts for the collector (the atlas owns the page, below),
+  and a test pins it.
 
 - **A test run or a commandlet no longer writes the diagnostics VS Code shows.** The compiler's diagnostics are now
   written only by the editor the author works in -- the process that owns the bridge. A test suite's deferred write could

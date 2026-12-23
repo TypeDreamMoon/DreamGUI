@@ -205,6 +205,13 @@ protected:
 	ETextSourceOutcome TextSourceOutcome = ETextSourceOutcome::NoSource;
 
 	/**
+	 * What a tree that is the file's hands on to the rest of the compile, whether it was built just now or kept from the
+	 * saved asset: the resources, the widget names the file left anonymous, the designer's default canvas size, and
+	 * TextSourceOutcome = Built.
+	 */
+	void InstallTextResults(const FDreamUIAst& Ast);
+
+	/**
 	 * Every DUInnnn this compile raised about the .dui, from the parse through to the last check.
 	 *
 	 * A member rather than a local because the file is judged in TWO stages that are half a compile

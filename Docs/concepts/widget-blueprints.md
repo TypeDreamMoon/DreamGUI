@@ -252,6 +252,12 @@ property bindings, the same designer.
   compile time, the only moment that can declare a member variable per widget, resolve bindings, check them, and hand the
   designer a hierarchy to draw.
 - It is editor-only data, stripped at cook; relative paths are rooted at a source folder (`DreamSource/UI/`).
+- Loading the Blueprint keeps the hierarchy saved with it while nothing it was built from has changed. A build that
+  reports no diagnostic records a fingerprint of the `.dui`, every file it `use`s, the *Source File* path and the
+  builder, plugin and engine versions (`UDreamWidgetBlueprint::TextSourceFingerprint`); the compile the engine runs as
+  the asset loads compares it with the files and keeps the saved tree when they match, so a load -- and a cook -- does
+  not build every `.dui` again and load what it names from inside the Blueprint's own package load. A changed file
+  builds on load. A compile somebody asks for always builds.
 - *Set Source File...* in the designer toolbar points a class at a file, and edits made in the designer are written back
   to the line in the file that holds the value.
 
