@@ -75,11 +75,13 @@ void UDreamScreenWidgetComponent::BeginPlay()
 		return;
 	}
 
-	// CreateDreamWidget's callback runs after Initialize (viewmodels already resolved) but before
-	// RegisterDreamWidgetHierarchy (Awake and the first binding evaluation). Binding the target
-	// here means a distance readout never reads an unset Target on the very first evaluation.
-	UDreamUserWidget* UserWidget = CreateDreamWidget(World, WidgetClass, ScreenRoot,
-		[this](UDreamUserWidget* Created) { BindTargetToViewModel(Created); });
+	// The ordinary before-alive callback is too late for the first property binding.
+	UDreamUserWidget* UserWidget = CreateDreamWidget(World, WidgetClass, ScreenRoot, nullptr,
+		[this, OwningPlayer](UDreamUserWidget* Created)
+		{
+			Created->SetOwningPlayer(OwningPlayer);
+			BindTargetToViewModel(Created);
+		});
 	if (UserWidget == nullptr)
 	{
 		return;
