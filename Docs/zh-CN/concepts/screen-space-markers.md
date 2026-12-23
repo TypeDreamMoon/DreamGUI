@@ -58,21 +58,21 @@ description: UDreamScreenWidgetComponent 和 ADreamScreenWidgetActor —— 一�
 
 ## 绑定 ViewModel 目标
 
-标记自身的世界位置是层级所声明的任何数据绑定的天然“目标”——例如距离读数。如果 `WidgetClass` 声明了一个名为 `ViewModelName` 的 viewmodel 条目，并带有一个函数 `TargetSetterFunctionName`（默认为 `SetTarget`），该函数接收一个 `USceneComponent` 派生类型的对象参数且无返回值，那么组件会在 `CreateDreamWidget` 的**创建回调中**将自身传递给它——在 `Initialize` 之后（此时 viewmodel 已解析）但在 `RegisterDreamWidgetHierarchy` 之前，因此也在任何行为的 `Awake` 或首次绑定求值之前。读取目标的绑定永远不会看到未设置的值。
+要显示标记到目标的距离，可以让页面的视图模型提供 `SetTarget(USceneComponent*)`，并将组件的 `ViewModelName` 设为对应的条目名，例如 `TargetVM`。标记组件会把自身传给这个函数。要使用其他函数名，请设置 `TargetSetterFunctionName`。
 
-该绑定是尽力而为且基于反射的：
+启用绑定时请注意以下几点。
 
-- `ViewModelName` 默认为 `None`——普通控件会跳过该绑定，且不会产生日志噪音。将其设置为条目名称（例如 `ScreenSpaceIndicator` 示例中的 `"TargetVM"`）即可选择启用。
-- 在 `ProcessEvent` 之前会检查 setter 的**完整参数签名**（无返回值、恰好一个按值传递的 `USceneComponent` 派生类对象参数、无输出或引用参数），因此配置错误的 `TargetSetterFunctionName` 无法破坏参数帧。
-- 缺少 viewmodel 时记录 `Verbose`；viewmodel 存在但 setter 缺失或不匹配时记录 `Warning` 并跳过绑定。无论哪种情况，组件都能作为普通标记继续工作。
+- `ViewModelName` 默认为 `None`。普通控件会跳过绑定。
+- setter 应为实例函数，只接收一个按值传递的场景组件对象指针，没有输出参数、引用参数或返回值。参数类型必须能接收当前标记组件。例如 `UCameraComponent*` 无法接收屏幕标记组件。
+- 缺少视图模型时记录 `Verbose`。找不到 setter 或签名不匹配时，组件记录 `Warning` 并跳过调用。标记仍可正常显示。
 
-由于绑定取决于 setter 的签名，绑定到 viewmodel 字段的层级仍应对其 getter 做空目标防护（例如 `IsValid` + 一个安全的默认值）——`ScreenSpaceIndicator` 示例中的 `VM_IndicatorTarget.GetTargetLocation` 就是这样做的，因此 CDO 以及组件回调之前求值的任何绑定也都是安全的。
+`CreateDreamWidget` 的常规注册前回调在 `Initialize()` 返回后执行，此时页面的属性绑定可能已经求过一次值。若要让页面第一次读取时就拿到目标，必须在视图模型解析后、首次属性绑定求值前注入。请在 getter 中用 `IsValid` 检查目标，为空时返回安全的默认值。类默认对象、设计器预览和未绑定的页面也需要这项保护。
 
 <a id="projection-failure-and-off-screen-targets"></a>
 
 ## 投影失败与屏幕外目标
 
-当 `ProjectWorldToAnchoredPosition` 返回 `false` 时（目标位于相机后方或世界到屏幕的转换失败），如果 `bHideWhenProjectionFails` 处于开启状态，`SetShown(false)` 会折叠该控件。对于位于相机前方的点，即使它投影到视口矩形之外，API 仍返回 `true`，因此**该标志不会剔除屏幕外的目标**；针对刚刚离开边缘的目标的标记仍会显示在其投影位置。如果需要边缘钳制或屏幕外剔除，请在控件中或 `RefreshScreenPosition()` 的子类中实现。
+当 `ProjectWorldToAnchoredPosition` 返回 `false` 时（目标位于相机后方或世界到屏幕的转换失败），如果 `bHideWhenProjectionFails` 处于开启状态，`SetShown(false)` 会折叠该控件。对于位于相机前方的点，即使它投影到视口矩形之外，API 仍返回 `true`，因此**该标志不会剔除屏幕外的目标**；针对刚刚离开边缘的目标的标记仍会显示在其投影位置。如果需要边缘钳制或屏幕外剔除，请在控件中实现相应逻辑。
 
 <a id="automated-verification"></a>
 
