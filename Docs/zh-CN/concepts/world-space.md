@@ -129,3 +129,5 @@ UDreamUIBPLibrary::AttachWidgetToSceneComponent(Panel, GetRootComponent());
 ## 已不存在的内容
 
 2.0 之前的世界空间根蓝图（`WorldSpaceRoot_DreamRenderer`、`WorldSpaceRoot_UERenderer`、`DreamWorldSpaceRaycasterSource_Mouse`）、`UDreamWidgetPresenterComponent`（抽象基类 `UDreamWidgetPresenterComponentBase` 仍在；要放置的是 `UDreamWorldWidgetComponent`），以及 `UDreamWorldSpaceRaycasterBase` / `ForWorldTrigger` / `Source` 一族（被 `UDreamWorldSpaceRaycaster` 吸收）都已删除，且没有重定向。仍放置了这些蓝图的关卡会在加载时丢弃该 Actor 并记录一条点名它的警告；把控件蓝图重新拖进关卡即可。见[迁移](../guides/migration.md)。
+
+对于停留在屏幕上并跟踪世界坐标点的小型 UI（如标记、名牌或路径点指示器），请参见[屏幕空间标记](screen-space-markers.md)。
