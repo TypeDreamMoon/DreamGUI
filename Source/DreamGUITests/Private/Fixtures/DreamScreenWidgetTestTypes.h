@@ -8,6 +8,7 @@
 #include "DreamScreenWidgetTestTypes.generated.h"
 
 class USceneComponent;
+class UCameraComponent;
 
 /**
  * Native stand-in for the ScreenSpaceIndicator example's VM_IndicatorTarget: exposes the
@@ -33,6 +34,16 @@ public:
 		++SetTargetCallCount;
 	}
 
+	mutable int32 ReadCount = 0;
+	mutable bool bBoundOnFirstRead = false;
+
+	UFUNCTION(BlueprintPure, Category = "Test")
+	bool HasMarkerTarget() const
+	{
+		if (ReadCount++ == 0) { bBoundOnFirstRead = Target != nullptr; }
+		return Target != nullptr;
+	}
+
 	/** Wrong arity: two object parameters instead of one. */
 	UFUNCTION(BlueprintCallable, Category = "Test")
 	void WrongArity(USceneComponent* InTarget, USceneComponent* InOther)
@@ -50,6 +61,13 @@ public:
 		return 1;
 	}
 
+	/** A camera is a scene component, but cannot receive the marker. */
+	UFUNCTION(BlueprintCallable, Category = "Test")
+	void WrongComponent(UCameraComponent* InCamera)
+	{
+		++SetTargetCallCount;
+	}
+
 	/** Wrong parameter type: not a SceneComponent. */
 	UFUNCTION(BlueprintCallable, Category = "Test")
 	void WrongType(UObject* InTarget)
@@ -60,9 +78,7 @@ public:
 
 /**
  * A behaviour that records, at hierarchy registration (OnRegister) and again at Awake, whether
- * the viewmodel target was already bound. CreateDreamWidget's callback runs before
- * RegisterDreamWidgetHierarchy, so the target must already be set on the very first OnRegister
- * -- and therefore before any behaviour's Awake or first binding evaluation.
+ * the viewmodel target was already bound. The getter above records the earlier binding evaluation.
  */
 UCLASS(BlueprintType, Transient)
 class UDreamScreenWidgetTestRegisterBehaviour : public UDreamUIBehaviour

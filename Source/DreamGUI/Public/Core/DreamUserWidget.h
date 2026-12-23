@@ -260,10 +260,11 @@ public:
 	 * Like Initialize, it runs once and does nothing on a class template.
 	 */
 	void InitializeFromArchetype(UDreamWidgetTree* InArchetype);
+	void InitializeFromArchetype(UDreamWidgetTree* InArchetype, const TFunction<void(UDreamUserWidget*)>& InViewModelsReady);
 private:
 	friend class UDreamScreenCreationRequest;
 	bool BeginTreeInitialization();
-	void FinishTreeCallbacks();
+	void FinishTreeCallbacks(const TFunction<void(UDreamUserWidget*)>& InViewModelsReady = nullptr);
 	void FinishTreeSlots();
 	void FinishTreeBindings();
 public:
@@ -1595,6 +1596,9 @@ DREAMGUI_API UDreamWidget* DuplicateDreamWidgetHierarchy(UObject* InOuter, UDrea
  * somewhere or destroyed. Pass InParent to put the widget into an existing hierarchy instead, in which
  * case it joins that hierarchy's tree.
  *
+ * InViewModelsReady runs during initialization, after resolving this widget's view models and
+ * before OnInitialized and the first evaluation of this widget's bindings.
+ *
  * InCallbackBeforeAlive runs after the hierarchy exists and is parented, but before it is registered
  * and before any behaviour's Awake. It is the counterpart of the prefab loader's CallbackBeforeAwake
  * and exists for the same reason: a caller that has to reshape what was built -- swapping the root
@@ -1604,6 +1608,9 @@ DREAMGUI_API UDreamWidget* DuplicateDreamWidgetHierarchy(UObject* InOuter, UDrea
  */
 DREAMGUI_API UDreamUserWidget* CreateDreamWidget(UWorld* InWorld, TSubclassOf<UDreamUserWidget> InClass, UDreamWidget* InParent = nullptr,
 	const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive = nullptr);
+DREAMGUI_API UDreamUserWidget* CreateDreamWidget(UWorld* InWorld, TSubclassOf<UDreamUserWidget> InClass, UDreamWidget* InParent,
+	const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive,
+	const TFunction<void(UDreamUserWidget*)>& InViewModelsReady);
 
 /**
  * CreateDreamWidget for a host (IDreamWidgetTreeHost): the new tree is outered to InHost, which holds it

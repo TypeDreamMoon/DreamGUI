@@ -7,6 +7,7 @@
 #include "Misc/AutomationTest.h"
 
 #include "DreamScreenWidgetTestTypes.h"
+#include "DreamViewModelRuntimeTestTypes.h"
 #include "DreamScopedGameInstanceWorld.h"
 #include "DreamScopedWorld.h"
 #include "DreamWidgetBlueprint.h"
@@ -125,7 +126,8 @@ namespace DreamScreenWidgetTestLocal
 			{
 				return nullptr;
 			}
-			Blueprint = MakeUnique<FScopedBlueprint>(*Name, UDreamTextUserWidget::StaticClass());
+			// The binding calls a native getter in the editor-only test module.
+			Blueprint = MakeUnique<FScopedBlueprint>(*Name, UDreamTestViewModelWidgetBase::StaticClass());
 			UDreamTextUserWidget* Defaults = Blueprint->Blueprint != nullptr && Blueprint->Blueprint->GeneratedClass != nullptr
 				? Cast<UDreamTextUserWidget>(Blueprint->Blueprint->GeneratedClass->GetDefaultObject()) : nullptr;
 			if (!InTest.TestNotNull(*FString::Printf(TEXT("%s: Blueprint made"), *Name), Defaults))
@@ -218,6 +220,7 @@ namespace DreamScreenWidgetTestLocal
 			TEXT("    DreamScreenWidgetTestTargetVM TargetVM = new"),
 			TEXT("}"),
 			TEXT("Widget Root {"),
+			TEXT("    Widget Probe { Shown <- TargetVM.HasMarkerTarget() }"),
 			FString::Printf(TEXT("    + %s { }"), *UDreamScreenWidgetTestRegisterBehaviour::StaticClass()->GetPathName()),
 			TEXT("}"),
 		};
@@ -301,6 +304,8 @@ bool FDreamScreenWidgetSplitScreenAndPlacementTest::RunTest(const FString& Param
 		(const USceneComponent*)Component);
 	UDreamScreenWidgetTestTargetVM* VM = GetTestVM(Page);
 	if (!TestNotNull(TEXT("the viewmodel exists"), VM)) return false;
+	TestTrue(TEXT("the marker binding evaluated"), VM->ReadCount > 0);
+	TestTrue(TEXT("the very first getter saw its target"), VM->bBoundOnFirstRead);
 	TestEqual(TEXT("SetTarget was called once"), VM->SetTargetCallCount, 1);
 	TestEqual(TEXT("the viewmodel holds this component"), (const USceneComponent*)VM->Target, (const USceneComponent*)Component);
 
@@ -342,10 +347,9 @@ bool FDreamScreenWidgetSetterSignatureGuardTest::RunTest(const FString& Paramete
 
 	// Each mismatched signature must be rejected WITHOUT calling it (no bad ProcessEvent frame).
 	const TArray<FName> BadSetters = {
-		TEXT("WrongArity"), TEXT("WrongReturn"), TEXT("WrongType"), TEXT("NoSuchFunction")
+		TEXT("WrongArity"), TEXT("WrongReturn"), TEXT("WrongType"), TEXT("WrongComponent"), TEXT("NoSuchFunction")
 	};
-	// Each attempted binding with an explicitly named viewmodel whose setter is absent or bad must
-	// log "target binding skipped" (at Verbose, so normal widgets never spam the log) and skip it.
+	// A named but incompatible setter leaves the marker usable without a target.
 	for (const FName& BadSetter : BadSetters)
 	{
 		UDreamScreenWidgetComponent* Component = MakeComponent(TestWorld.World, Class, 0);

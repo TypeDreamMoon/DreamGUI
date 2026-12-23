@@ -12,40 +12,33 @@
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+#include "UObject/StructOnScope.h"
+#include "UObject/UnrealType.h"
 
 namespace DreamScreenWidgetLocal
 {
-	/**
-	 * Does InFunction take exactly one by-value object parameter of a USceneComponent-derived
-	 * class, with no other parameters and no return value? Called through ProcessEvent with a
-	 * single USceneComponent* slot, so anything looser risks an invalid parameter frame.
-	 */
-	bool HasSingleSceneComponentParameter(const UFunction* InFunction)
+	// Only a hard object input can receive the marker directly. A sibling component
+	// such as UCameraComponent is a scene component too, but cannot hold this object.
+	const FObjectProperty* FindTargetInput(const UFunction* Function, const USceneComponent* Target)
 	{
-		if (InFunction == nullptr || InFunction->GetReturnProperty() != nullptr)
+		if (!Function || Function->NumParms != 1 || Function->GetReturnProperty()
+			|| Function->HasAnyFunctionFlags(FUNC_Static | FUNC_Delegate | FUNC_MulticastDelegate))
 		{
-			return false;
+			return nullptr;
 		}
-		int32 ParamCount = 0;
-		for (TFieldIterator<FProperty> It(InFunction); It; ++It)
+		for (TFieldIterator<FProperty> It(Function, EFieldIteratorFlags::ExcludeSuper); It; ++It)
 		{
-			const FProperty* Prop = *It;
-			if (!(Prop->PropertyFlags & CPF_Parm))
+			if (!It->HasAnyPropertyFlags(CPF_Parm)) { continue; }
+			const FObjectProperty* Input = CastField<FObjectProperty>(*It);
+			if (Input && Input->ArrayDim == 1 && !Input->HasAnyPropertyFlags(CPF_OutParm | CPF_ReferenceParm | CPF_ReturnParm)
+				&& Input->PropertyClass && Input->PropertyClass->IsChildOf(USceneComponent::StaticClass())
+				&& Target->IsA(Input->PropertyClass))
 			{
-				continue;
+				return Input;
 			}
-			if (++ParamCount > 1 || (Prop->PropertyFlags & (CPF_OutParm | CPF_ReferenceParm | CPF_ReturnParm)))
-			{
-				return false;
-			}
-			const FObjectPropertyBase* ObjectProp = CastField<FObjectPropertyBase>(Prop);
-			if (ObjectProp == nullptr || ObjectProp->PropertyClass == nullptr ||
-				!ObjectProp->PropertyClass->IsChildOf(USceneComponent::StaticClass()))
-			{
-				return false;
-			}
+			return nullptr;
 		}
-		return ParamCount == 1;
+		return nullptr;
 	}
 }
 
@@ -82,11 +75,13 @@ void UDreamScreenWidgetComponent::BeginPlay()
 		return;
 	}
 
-	// CreateDreamWidget's callback runs after Initialize (viewmodels already resolved) but before
-	// RegisterDreamWidgetHierarchy (Awake and the first binding evaluation). Binding the target
-	// here means a distance readout never reads an unset Target on the very first evaluation.
-	UDreamUserWidget* UserWidget = CreateDreamWidget(World, WidgetClass, ScreenRoot,
-		[this](UDreamUserWidget* Created) { BindTargetToViewModel(Created); });
+	// The ordinary before-alive callback is too late for the first property binding.
+	UDreamUserWidget* UserWidget = CreateDreamWidget(World, WidgetClass, ScreenRoot, nullptr,
+		[this, OwningPlayer](UDreamUserWidget* Created)
+		{
+			Created->SetOwningPlayer(OwningPlayer);
+			BindTargetToViewModel(Created);
+		});
 	if (UserWidget == nullptr)
 	{
 		return;
@@ -157,7 +152,8 @@ void UDreamScreenWidgetComponent::BindTargetToViewModel(UDreamUserWidget* UserWi
 	// signature before ProcessEvent so a misconfigured TargetSetterFunctionName cannot corrupt
 	// the parameter frame.
 	UFunction* Setter = ViewModel->FindFunction(TargetSetterFunctionName);
-	if (!DreamScreenWidgetLocal::HasSingleSceneComponentParameter(Setter))
+	const FObjectProperty* Input = DreamScreenWidgetLocal::FindTargetInput(Setter, this);
+	if (!Input)
 	{
 		UE_LOG(DreamGUI, Warning,
 			TEXT("DreamScreenWidgetComponent: viewmodel '%s' has no function '%s' taking one SceneComponent parameter; target binding skipped."),
@@ -165,13 +161,9 @@ void UDreamScreenWidgetComponent::BindTargetToViewModel(UDreamUserWidget* UserWi
 		return;
 	}
 
-	// One object parameter, passed by pointer in the ProcessEvent parameter buffer.
-	struct FSetTargetParams
-	{
-		USceneComponent* TargetComp;
-	} Params;
-	Params.TargetComp = this;
-	ViewModel->ProcessEvent(Setter, &Params);
+	FStructOnScope Params(Setter);
+	Input->SetObjectPropertyValue_InContainer(Params.GetStructMemory(), this);
+	ViewModel->ProcessEvent(Setter, Params.GetStructMemory());
 }
 
 void UDreamScreenWidgetComponent::RefreshScreenPosition()

@@ -474,9 +474,14 @@ void UDreamUserWidget::Initialize()
 
 void UDreamUserWidget::InitializeFromArchetype(UDreamWidgetTree* InArchetype)
 {
+	InitializeFromArchetype(InArchetype, nullptr);
+}
+
+void UDreamUserWidget::InitializeFromArchetype(UDreamWidgetTree* InArchetype, const TFunction<void(UDreamUserWidget*)>& InViewModelsReady)
+{
 	if (!BeginTreeInitialization()) return;
 	UDreamWidgetGeneratedClass::InitializeWidgetStatic(this, GetClass(), InArchetype);
-	FinishTreeCallbacks();
+	FinishTreeCallbacks(InViewModelsReady);
 	FinishTreeSlots();
 	FinishTreeBindings();
 }
@@ -507,12 +512,16 @@ bool UDreamUserWidget::BeginTreeInitialization()
 	return true;
 }
 
-void UDreamUserWidget::FinishTreeCallbacks()
+void UDreamUserWidget::FinishTreeCallbacks(const TFunction<void(UDreamUserWidget*)>& InViewModelsReady)
 {
 	// The `viewmodels` entries nobody handed an object, filled before anything reads them: On Initialized below, and
 	// every binding's first value after it, already see the view model. The nested widgets the line above initialized
 	// have linked their `= parent` entries to this widget by now, so what is written here reaches them too.
 	ResolveViewModels(/*bInDuplicate*/ false);
+	if (InViewModelsReady)
+	{
+		InViewModelsReady(this);
+	}
 
 	// The Blueprint surface's wiring, before NativeOnInitialized so OnInitialized code can already
 	// SetWantsTick or SetAllowEventBubbleUp and have it hold. The bridge carries lifecycle, pointer,
@@ -3040,15 +3049,17 @@ namespace DreamUserWidgetCreateLocal
 	 */
 	UDreamUserWidget* MakeUnder(TSubclassOf<UDreamUserWidget> InClass, UDreamWidget* InParent, UObject* InTreeOuter,
 		UDreamWidgetTree** OutTree);
-	void BringToLife(UDreamUserWidget* InWidget, UDreamWidget* InParent, const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive);
+	void BringToLife(UDreamUserWidget* InWidget, UDreamWidget* InParent, const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive,
+		const TFunction<void(UDreamUserWidget*)>& InViewModelsReady = nullptr);
 
 	UDreamUserWidget* CreateUnder(TSubclassOf<UDreamUserWidget> InClass, UDreamWidget* InParent, UObject* InTreeOuter,
-		UDreamWidgetTree** OutTree, const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive)
+		UDreamWidgetTree** OutTree, const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive,
+		const TFunction<void(UDreamUserWidget*)>& InViewModelsReady = nullptr)
 	{
 		UDreamUserWidget* UserWidget = MakeUnder(InClass, InParent, InTreeOuter, OutTree);
 		if (UserWidget != nullptr)
 		{
-			BringToLife(UserWidget, InParent, InCallbackBeforeAlive);
+			BringToLife(UserWidget, InParent, InCallbackBeforeAlive, InViewModelsReady);
 		}
 		return UserWidget;
 	}
@@ -3073,9 +3084,16 @@ namespace DreamUserWidgetCreateLocal
 UDreamUserWidget* CreateDreamWidget(UWorld* InWorld, TSubclassOf<UDreamUserWidget> InClass, UDreamWidget* InParent,
 	const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive)
 {
+	return CreateDreamWidget(InWorld, InClass, InParent, InCallbackBeforeAlive, nullptr);
+}
+
+UDreamUserWidget* CreateDreamWidget(UWorld* InWorld, TSubclassOf<UDreamUserWidget> InClass, UDreamWidget* InParent,
+	const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive,
+	const TFunction<void(UDreamUserWidget*)>& InViewModelsReady)
+{
 	UObject* TreeOuter = DreamUserWidgetCreateLocal::FreeTreeOuter(InWorld, TEXT("CreateDreamWidget"));
 	return TreeOuter != nullptr
-		? DreamUserWidgetCreateLocal::CreateUnder(InClass, InParent, TreeOuter, nullptr, InCallbackBeforeAlive)
+		? DreamUserWidgetCreateLocal::CreateUnder(InClass, InParent, TreeOuter, nullptr, InCallbackBeforeAlive, InViewModelsReady)
 		: nullptr;
 }
 
@@ -3159,9 +3177,10 @@ UDreamUserWidget* DreamUserWidgetCreateLocal::MakeUnder(TSubclassOf<UDreamUserWi
 }
 
 void DreamUserWidgetCreateLocal::BringToLife(UDreamUserWidget* InWidget, UDreamWidget* InParent,
-	const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive)
+	const TFunction<void(UDreamUserWidget*)>& InCallbackBeforeAlive,
+	const TFunction<void(UDreamUserWidget*)>& InViewModelsReady)
 {
-	InWidget->Initialize();
+	InWidget->InitializeFromArchetype(UDreamWidgetGeneratedClass::FindWidgetTreeArchetype(InWidget->GetClass()), InViewModelsReady);
 	// Parent first, then registration: OnRegister reconciles the panel slot against the parent, so
 	// registering an orphan and attaching it afterwards produces a widget the parent never laid out.
 	if (IsValid(InParent))

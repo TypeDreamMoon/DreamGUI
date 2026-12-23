@@ -72,28 +72,20 @@ projection camera therefore always belong to the same player, even with `PlayerI
 
 ## Binding a ViewModel target
 
-A marker's own world position is the natural "target" for any data binding the hierarchy declares
-— for example a distance readout. If `WidgetClass` declares a viewmodel entry named
-`ViewModelName` with a function `TargetSetterFunctionName` (by default `SetTarget`) taking one
-`USceneComponent`-derived object parameter and no return value, the component hands itself to it
-**in the creation callback** of `CreateDreamWidget` — after `Initialize` (viewmodels already
-resolved) but before `RegisterDreamWidgetHierarchy`, so before any behaviour's `Awake` or first
-binding evaluation. A binding that reads the target never sees an unset value.
+For a distance readout, give the page a view model with a `SetTarget(USceneComponent*)`
+function. Set `ViewModelName` to the entry name (for example `TargetVM`). The default,
+`None`, leaves binding disabled. Use `TargetSetterFunctionName` to choose a different function.
 
-The binding is best-effort and reflection-based:
+During page initialization the marker passes itself to the setter after the page resolves
+its view models and before its `OnInitialized` and first property binding evaluation.
+The general before-registration callback runs later, after that evaluation.
+A view model supplied only after initialization cannot receive this one-time call.
+Guard getters with `IsValid` and a safe default for templates, previews and unbound targets.
 
-- `ViewModelName` defaults to `None` — ordinary widgets skip the binding with no log noise. Set it
-  to the entry name (e.g. `"TargetVM"` in the `ScreenSpaceIndicator` example) to opt in.
-- The setter's **full parameter signature** is checked (no return value, exactly one by-value
-  object parameter of a `USceneComponent`-derived class, no out/reference parameters) before
-  `ProcessEvent`, so a misconfigured `TargetSetterFunctionName` cannot corrupt the parameter frame.
-- A missing viewmodel logs `Verbose`; a present viewmodel with a missing or mismatched setter logs
-  a `Warning` and skips the binding. The component keeps working as a plain marker either way.
-
-Because the binding depends on the setter's signature, a hierarchy that binds to a viewmodel field
-should still guard its getter against a null target (e.g. `IsValid` + a safe default) — the
-`ScreenSpaceIndicator` example's `VM_IndicatorTarget.GetTargetLocation` does this, so the CDO and
-any binding evaluated before the component's callback are safe too.
+The setter must be an instance function with one by-value scene component object input
+that accepts this marker, no output or reference parameters, and no return value.
+For example, a camera component parameter cannot accept a screen marker. A missing entry
+logs at `Verbose`. A missing or incompatible setter logs a warning. Both leave a plain marker.
 
 ## Projection failure and off-screen targets
 
@@ -102,8 +94,7 @@ world-to-screen conversion fails), `SetShown(false)` collapses the widget if
 `bHideWhenProjectionFails` is on. The API returns `true` for a point in front of the camera even
 when it projects outside the viewport rectangle, so **this flag does not cull off-screen targets**;
 a marker for a target just off the edge stays visible at its projected position. If you need
-edge-clamping or off-screen culling, do it in the widget or a subclass of
-`RefreshScreenPosition()`.
+edge-clamping or off-screen culling, handle it in the widget.
 
 ## Automated verification
 
@@ -112,10 +103,10 @@ edge-clamping or off-screen culling, do it in the widget or a subclass of
 
 - `SplitScreenOwnershipAndHandPlacedGeometry` — `PlayerIndex=1` gives the page player 1's owning
   controller and screen root, point anchors / centred pivot / `MarkerSize` survive a stack push and
-  pop, the VM target is already bound at hierarchy registration, `SetTarget` ran once, and
+  pop, the first getter and hierarchy registration both see the target, `SetTarget` ran once, and
   `EndPlay` removes the page.
 - `SetterSignatureIsCheckedAndDefaultSkipsBinding` — the default `ViewModelName=None` makes no
-  binding call, and `WrongArity`, `WrongReturn`, `WrongType` and a missing function are all rejected
+  binding call, and `WrongArity`, `WrongReturn`, `WrongType`, `WrongComponent` and a missing function are all rejected
   without invoking them; a matching `SetTarget` is called once.
 - `ProjectionFailureRespectsHideFlagOnly` — a failed projection collapses the page when
   `bHideWhenProjectionFails` is on and leaves it shown when it is off.

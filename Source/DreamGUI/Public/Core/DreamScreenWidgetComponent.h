@@ -39,7 +39,7 @@ class APlayerController;
  * the hierarchy declares (e.g. a distance readout). If WidgetClass declares a viewmodel entry
  * named ViewModelName with a SetTarget(SceneComponent) function -- as the ScreenSpaceIndicator
  * example's VM_IndicatorTarget does -- this component hands itself to it in the creation callback,
- * before the hierarchy is registered and before any behaviour's Awake or first binding evaluation.
+ * after resolving the page's view models and before evaluating the page's property bindings.
  * The binding is best-effort, reflection-based, and verifies the setter's full parameter signature
  * before calling it, so a hierarchy with no such viewmodel (or a mismatched function) simply skips
  * it and keeps working as a plain marker. ViewModelName defaults to None: opt in by naming the
@@ -89,7 +89,7 @@ public:
 
 	/**
 	 * Name of the viewmodel entry on WidgetClass that should receive this component as its target,
-	 * bound before the hierarchy's first binding evaluation. Leave as None (default) to skip the
+	 * bound before the page's first binding evaluation. Leave as None (default) to skip the
 	 * binding for ordinary widgets; set to e.g. "TargetVM" for the ScreenSpaceIndicator example.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Data Binding")
@@ -97,7 +97,7 @@ public:
 
 	/**
 	 * Name of the function called on that viewmodel to hand it this component. The function is
-	 * verified to take exactly one USceneComponent-derived object parameter and no return value
+	 * verified to take one compatible scene component object by value and return nothing
 	 * before it is called; defaults to "SetTarget", matching VM_IndicatorTarget.SetTarget.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Data Binding")
@@ -122,7 +122,7 @@ public:
 private:
 	/**
 	 * Best-effort: hand this component to the hierarchy's viewmodel before its first binding
-	 * evaluation, so bindings that read a target never see an unset value. Reflection keeps this
+	 * evaluation when the entry exists and the setter accepts this component. Reflection keeps this
 	 * decoupled from any concrete VM class, and the setter's signature is checked before calling.
 	 */
 	void BindTargetToViewModel(UDreamUserWidget* UserWidget);
