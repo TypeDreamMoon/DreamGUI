@@ -20,6 +20,8 @@
 #include <atomic>
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
 #include "Engine/World.h"
 #include "Core/DreamUISettings.h"
 #include "Core/DreamUIFontData_FreeTypeRender.h"
@@ -101,12 +103,17 @@ void UDreamUIManagerWorldSubsystem::UpdateFSROverlayCapture()
 	}
 	static IConsoleVariable* const UIMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FI.UIMode"));
 	static IConsoleVariable* const SwapChain = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FI.OverrideSwapChainDX12"));
+	static IConsoleVariable* const AsyncWorkloads = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FI.AllowAsyncWorkloads"));
 	static IConsoleVariable* const Capture = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FI.CaptureDebugUI"));
 	// The CVar is process-wide. Two game worlds can overlap during travel. Only remove our own tagged value.
 	static int32 Users = 0;
 	static const FName Tag(TEXT("DreamGUI.ScreenSpaceOverlay"));
-	const bool bNeedsCapture = !bWorldTornDown && Enabled->GetInt() != 0 && UIMode && UIMode->GetInt() == 0
-		&& SwapChain && SwapChain->GetInt() == 0 && Capture
+	// FSR 4.1.2 selects native presentation only with its own swap chain and either UI extraction or
+	// async workloads. With the engine swap chain it redraws Slate even if the project requested extraction.
+	static const bool bForceSwapChain = FParse::Param(FCommandLine::Get(), TEXT("fsrswapchain"));
+	const bool bRedrawsSlate = SwapChain && UIMode && AsyncWorkloads && ((!bForceSwapChain && SwapChain->GetInt() == 0)
+		|| (UIMode->GetInt() == 0 && AsyncWorkloads->GetInt() == 0));
+	const bool bNeedsCapture = !bWorldTornDown && Enabled->GetInt() != 0 && bRedrawsSlate && Capture
 		&& (Users > 0 || ((Capture->GetFlags() & ECVF_SetByMask) == ECVF_SetByConstructor && Capture->GetInt() == 0))
 		// The subsystem keeps an empty root between pages. A populated root may draw entirely through
 		// its children, with no draw calls on the root canvas itself.

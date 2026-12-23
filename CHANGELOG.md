@@ -673,7 +673,7 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Fixed
 
-- On DX12 with FSR Slate Redraw and swap-chain override off, DreamGUI enables UI capture while a game
+- On DX12 when FSR redraws Slate, DreamGUI enables UI capture while a game
   overlay is active if FSR left capture off by default. An explicit project setting still wins.
   See [Rendering](Docs/concepts/rendering.md#flicker-with-fsr-frame-generation).
 

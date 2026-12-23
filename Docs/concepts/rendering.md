@@ -35,10 +35,11 @@ If a `ScreenSpaceOverlay` canvas disappears on alternate frames while UMG stays 
 back on and try `r.FidelityFX.FI.CaptureDebugUI 1`. Test in a game window outside PIE. The FSR 4.1.2 plugin skips frame
 interpolation in the editor viewport.
 
-On UE 5.8 with FSR 4.1.2, DX12, `r.FidelityFX.FI.OverrideSwapChainDX12=0` and Slate Redraw
-(`r.FidelityFX.FI.UIMode=0`), FSR draws Slate twice per game frame. The second draw includes UMG but does not rerun
-DreamGUI's scene view extension. Despite its name, `CaptureDebugUI` lets FSR copy the overlay drawn only on the first
-pass to the second frame. FSR 4.1.2 defaults this setting to off in Shipping and on in development builds.
+On UE 5.8 with FSR 4.1.2 and DX12, the engine swap chain (`r.FidelityFX.FI.OverrideSwapChainDX12=0`) redraws
+Slate twice per game frame even when UI Extraction is selected. With FSR's own swap chain, it redraws Slate when
+both UI Extraction and async workloads are off. The second draw includes UMG but does not rerun DreamGUI's scene
+view extension. `CaptureDebugUI` lets FSR copy the overlay from the first draw to the second. FSR 4.1.2 defaults this
+setting to off in Shipping and on in development builds.
 
 In a standalone DX12 game using this path, DreamGUI checks for an active screen-space root with a visual or child
 widgets. If FSR left capture off by default, DreamGUI enables it until the last such root goes away or frame
