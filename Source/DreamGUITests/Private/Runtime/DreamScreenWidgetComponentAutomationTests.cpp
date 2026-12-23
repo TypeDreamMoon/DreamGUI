@@ -259,7 +259,7 @@ bool FDreamScreenWidgetSplitScreenAndPlacementTest::RunTest(const FString& Param
 	UDreamWidget* Page = Component->GetLoadedWidget();
 	if (!TestNotNull(TEXT("the page was created"), Page)) return false;
 
-	// P1 #1: the page belongs to the SAME player that drives the projection, not player 0's root.
+	// The page belongs to the same player that drives the projection, not player 0's root.
 	UDreamUserWidget* UserWidget = Cast<UDreamUserWidget>(Page);
 	if (!TestNotNull(TEXT("the page is a UDreamUserWidget"), UserWidget)) return false;
 	TestEqual(TEXT("the page's owning player is player 1"),
@@ -268,7 +268,7 @@ bool FDreamScreenWidgetSplitScreenAndPlacementTest::RunTest(const FString& Param
 		(const UDreamWidget*)Screen->GetOrCreateScreenRootForWidget(Page),
 		(const UDreamWidget*)Screen->GetOrCreateScreenRootForUserIndex(1));
 
-	// P1 #2: hand-placed geometry, opted out of the stack's full-bleed refresh.
+	// Hand-placed geometry opts out of the stack's full-bleed refresh.
 	Component->MarkerSize = FVector2D(180.0, 120.0);
 	// Re-apply through the same path BeginPlay uses (properties are set before BeginPlay in a level).
 	Component->EndPlay(EEndPlayReason::Destroyed);
@@ -291,7 +291,7 @@ bool FDreamScreenWidgetSplitScreenAndPlacementTest::RunTest(const FString& Param
 	TestTrue(TEXT("...and so did the size"), Page->GetSizeDelta().Equals(FVector2D(180.0, 120.0), 0.0001));
 	TestTrue(TEXT("...and so did the anchors"), Page->GetAnchorMin().Equals(FVector2D(0.5, 0.5), 0.0001));
 
-	// P2 #1 + P1 #3: the target was bound BEFORE hierarchy registration (and thus before Awake),
+	// The target was bound before hierarchy registration (and thus before Awake),
 	// to the component, exactly once.
 	TestTrue(TEXT("the registration behaviour ran"), UDreamScreenWidgetTestRegisterBehaviour::RegisterCount > 0);
 	TestTrue(TEXT("the VM target was already bound at hierarchy registration"),
