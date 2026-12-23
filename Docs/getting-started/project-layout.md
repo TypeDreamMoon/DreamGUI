@@ -191,7 +191,8 @@ Since 1.0.0 the plugin ships no CoreRedirects; how an asset saved under an old n
   be called `Game.ini` to be layered into the Game branch.
 - **`FilterPlugin.ini`** — BuildPlugin packages only `/Source`, `/Content`, `/Resources`, `/Shaders` and
   `/Binaries/ThirdParty` by default; this lists everything else that has to travel with the plugin: `Game.ini` above,
-  the UI presets under `DreamSource/UI/Presets`, the README, the CHANGELOG, the documents and reference under
+  the UI presets under `DreamSource/UI/Presets`, the definitions in `DreamSource/Shader` and `DreamSource/FX`,
+  the README, the CHANGELOG, the documents and reference under
   `Docs/`, and msdfgen's source and licence.
 
 ### Content
@@ -207,6 +208,17 @@ system actors under `Blueprints/`, the control Blueprints under `Controls/` (`BP
 The sources (`.dsm` / `.dsf`) of `Content/Materials`. The `.uasset` files are build output committed alongside them, so
 **DreamGUI has no dependency on DreamShader**: without it the materials are ordinary `UMaterial` and
 `UMaterialFunction` assets. DreamShader is only needed to rebuild them from text.
+
+Existing materials can still record a source path under `DShader/`. For source navigation after
+the move, use a DreamShader build that [resolves moved plugin sources](https://github.com/TypeDreamMoon/DreamShader/pull/114).
+To check an installation, open the sources of `DreamUI_HoloFoil` and `MF_DreamUI_Shade` before
+rebuilding any assets. Both should open under `DreamSource/Shader/` with no old folder present.
+Rebuilding first can replace the original path stamp and hide a migration problem.
+
+### DreamSource/FX
+
+DreamFX reads the packaged Niagara definitions here. For example, opening the source of the
+shipped `NS_DreamUI_FlyTo` system should lead to `DreamSource/FX/Niagara/NS_DreamUI_FlyTo.dfs`.
 
 ### Docs
 

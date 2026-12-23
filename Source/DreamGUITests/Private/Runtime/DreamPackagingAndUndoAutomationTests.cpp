@@ -134,6 +134,22 @@ bool FDreamPackagedPluginCarriesItsDocumentedFilesTest::RunTest(const FString& P
 			IFileManager::Get().FileExists(*OnDisk));
 	}
 
+	// The editor can find these in a checkout even if the distribution silently omits them.
+	for (const TCHAR* Rule : { TEXT("/DreamSource/UI/..."), TEXT("/DreamSource/Shader/..."), TEXT("/DreamSource/FX/...") })
+	{
+		TestTrue(*FString::Printf(TEXT("package rule %s"), Rule), Rules.Contains(FString(Rule)));
+	}
+	for (const TCHAR* Preset : { TEXT("Default"), TEXT("Ember"), TEXT("Paper"), TEXT("Signal") })
+	{
+		const FString File = Dir / TEXT("DreamSource/UI/Presets") / (FString(Preset) + TEXT(".dui"));
+		TestTrue(*FString::Printf(TEXT("preset %s exists"), Preset), FPaths::FileExists(File));
+	}
+	for (const TCHAR* Relative : { TEXT("Shader/DreamUI_HoloFoil.dsm"), TEXT("Shader/MF_DreamUI_Shade.dsf"),
+		TEXT("FX/Niagara/NS_DreamUI_FlyTo.dfs") })
+	{
+		TestTrue(*FString::Printf(TEXT("migrated source %s exists"), Relative), FPaths::FileExists(Dir / TEXT("DreamSource") / Relative));
+	}
+
 	// The copy-me template the redirects once lived in stays retired. The engine never read it -- a plugin
 	// layers into a config branch only through a file named for the branch, and "DefaultEngine" names
 	// none -- and a stale copy of it in a project would carry redirects 1.0.0 no longer ships.
