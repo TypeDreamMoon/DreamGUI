@@ -15,6 +15,7 @@
 #include "Core/DreamUIRenderLayerTable.h"
 #include "Event/DreamBaseRaycaster.h"
 #include "RenderingThread.h"
+#include "DynamicRHI.h"
 #include "Async/ParallelFor.h"
 #include <atomic>
 #include "HAL/IConsoleManager.h"
@@ -84,6 +85,59 @@ static TAutoConsoleVariable<int32> CVarDreamUIDeferTransformNotifications(
 	TEXT("the UI manager's next flush (after the layout pass, and at the end of the frame). 0: at every write, for the moved ")
 	TEXT("widget and its whole subtree. World transforms are composed when they are read either way."),
 	ECVF_Default);
+
+void UDreamUIManagerWorldSubsystem::UpdateFSROverlayCapture()
+{
+	// FSR registers these before game worlds exist. Keep the integration optional, including on other RHIs.
+	if (!bUsesFSROverlayCapture && (bWorldTornDown || GIsEditor || GetWorld()->WorldType != EWorldType::Game
+		|| !GDynamicRHI || GDynamicRHI->GetInterfaceType() != ERHIInterfaceType::D3D12))
+	{
+		return;
+	}
+	static IConsoleVariable* const Enabled = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FI.Enabled"));
+	if (!Enabled)
+	{
+		return;
+	}
+	static IConsoleVariable* const UIMode = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FI.UIMode"));
+	static IConsoleVariable* const SwapChain = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FI.OverrideSwapChainDX12"));
+	static IConsoleVariable* const Capture = IConsoleManager::Get().FindConsoleVariable(TEXT("r.FidelityFX.FI.CaptureDebugUI"));
+	// The CVar is process-wide. Two game worlds can overlap during travel. Only remove our own tagged value.
+	static int32 Users = 0;
+	static const FName Tag(TEXT("DreamGUI.ScreenSpaceOverlay"));
+	const bool bNeedsCapture = !bWorldTornDown && Enabled->GetInt() != 0 && UIMode && UIMode->GetInt() == 0
+		&& SwapChain && SwapChain->GetInt() == 0 && Capture
+		&& (Users > 0 || ((Capture->GetFlags() & ECVF_SetByMask) == ECVF_SetByConstructor && Capture->GetInt() == 0))
+		// The subsystem keeps an empty root between pages. A populated root may draw entirely through
+		// its children, with no draw calls on the root canvas itself.
+		&& RootCanvasesByPass[0].ContainsByPredicate([this](const TWeakObjectPtr<UDreamCanvas>& Canvas)
+		{
+			if (!IsCanvasStillRegistered(Canvas) || !Canvas->IsRootCanvas()
+				|| Canvas->GetRenderMode() != EDreamRenderMode::ScreenSpaceOverlay)
+			{
+				return false;
+			}
+			const UDreamWidget* Root = Canvas->GetWidget();
+			return Root && Root->GetWidgetActiveInHierarchy() && (Root->GetVisual() || Root->GetChildrenCount() > 0);
+		});
+	if (bUsesFSROverlayCapture == bNeedsCapture)
+	{
+		return;
+	}
+	bUsesFSROverlayCapture = bNeedsCapture;
+	if (bNeedsCapture)
+	{
+		if (++Users == 1)
+		{
+			// Slate Redraw repeats UMG, but the scene view extension only draws on the first frame.
+			Capture->Set(1, ECVF_SetByPluginLowPriority, Tag);
+		}
+	}
+	else if (--Users == 0)
+	{
+		Capture->Unset(ECVF_SetByPluginLowPriority, Tag);
+	}
+}
 
 void UDreamUIManagerWorldSubsystem::Tick(float DeltaTime)
 {
@@ -341,6 +395,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 			Canvas->UpdateRootCanvas(World);
 		});
 	}
+	UpdateFSROverlayCapture();
 	UDreamUIFontData_FreeTypeRender::FlushPendingFontTextures();
 
 	// Consume render-priority sort requests at their owner. A request raised outside the owner's own

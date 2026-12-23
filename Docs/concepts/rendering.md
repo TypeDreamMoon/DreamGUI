@@ -40,8 +40,12 @@ On UE 5.8 with FSR 4.1.2, DX12, `r.FidelityFX.FI.OverrideSwapChainDX12=0` and Sl
 DreamGUI's scene view extension. Despite its name, `CaptureDebugUI` lets FSR copy the overlay drawn only on the first
 pass to the second frame. FSR 4.1.2 defaults this setting to off in Shipping and on in development builds.
 
-If that fixes the flicker, add the setting under `[ConsoleVariables]` in the project's `Config/DefaultEngine.ini` and
-check a packaged build with moving content behind the UI.
+In a standalone DX12 game using this path, DreamGUI checks for an active screen-space root with a visual or child
+widgets. If FSR left capture off by default, DreamGUI enables it until the last such root goes away or frame
+generation stops. An explicit project value, including zero, takes precedence.
+
+To keep capture enabled even without an active DreamGUI overlay, add the setting under `[ConsoleVariables]` in
+`Config/DefaultEngine.ini`. Check a packaged build with moving content behind the UI.
 
 ```ini
 [ConsoleVariables]
