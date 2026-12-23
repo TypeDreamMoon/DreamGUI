@@ -24,6 +24,13 @@ DreamScreenWidgetComponent:SortOrder {
     state draft
 }
 
+DreamScreenWidgetComponent:MarkerSize {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:MarkerSize
+    src   "Marker Size"
+    text  "标记尺寸"
+    state machine
+}
+
 DreamScreenWidgetComponent:bFollowTarget {
     at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:bFollowTarget
     src   "Follow Target"
@@ -92,8 +99,8 @@ namespace UObjectToolTips
 
 DreamScreenWidgetComponent {
     at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent
-    src   "Screen-space marker presenter: hosts a DreamUI hierarchy on the screen that tracks a world\nposition every frame -- the \"marker over a target\" / nameplate pattern.\n\nWhere the world widget component draws INTO the world, this component draws ON the screen: it\nprojects its own world location through the root canvas each frame and writes the anchored\nposition, so the widget keeps a fixed screen size and always faces the camera regardless of\ndistance -- exactly what a marker, a nameplate or a waypoint indicator needs.\n\nIf WidgetClass declares a viewmodel entry named ViewModelName with a SetTarget(SceneComponent)\nfunction, this component hands itself to it once on BeginPlay, so a distance text bound through\nthat viewmodel never reads an unset target. The binding is best-effort and reflection-based: a\nhierarchy with no such viewmodel simply skips it and works as a plain marker."
-    text  "屏幕空间标记呈现器：在屏幕上承载一个DreamUI层级，每帧跟踪一个世界\n位置——即\"目标上方标记\"／名牌模式。\n\n世界控件组件是绘制到世界中，而本组件是绘制到屏幕上：它每帧把自身的\n世界位置通过根画布投影并写入锚定位置，因此控件始终保持固定的屏幕尺寸，\n且无论距离多远都朝向相机——这正是标记、名牌或路径点指示器所需要的。\n\n如果控件类声明了一个名为ViewModelName的视图模型条目，且带有\nSetTarget(SceneComponent)函数，本组件会在BeginPlay时把自身交给它，\n使通过该视图模型绑定的距离文本永远不会读取到未设置的目标。该绑定是\n尽力而为且基于反射的：没有该视图模型的层级会直接跳过，作为普通标记工作。"
+    src   "Screen-space marker presenter: hosts a DreamUI hierarchy on the screen that tracks a world\nposition every frame -- the \"marker over a target\" / nameplate pattern (showcase video 00:36).\n\nWhere the sibling UDreamWorldWidgetComponent draws INTO the world (a panel measured in\ncentimetres, drawn by a world renderer, hit by a trace channel), this component draws ON the\nscreen. It creates its hierarchy on the owning player's screen root, then each frame projects\nGetComponentLocation() through that player's canvas with ProjectWorldToAnchoredPosition and\nwrites the result with SetPositionInViewport. The widget keeps a fixed screen size and always\nfaces the camera regardless of distance -- exactly what a marker, a nameplate or a waypoint\nindicator needs.\n\nSplit-screen: the page is created on the screen root of the player named by PlayerIndex (via\nUDreamScreenUISubsystem::GetOrCreateScreenRoot and AddToPlayerScreen), and the same player\ncontroller drives the projection. The page is explicitly hand-placed -- point anchors at the\ncentre, centred pivot, an explicit MarkerSize, and custom placement enabled -- so the screen\nstack's full-bleed refresh never resets the marker's geometry.\n\nLifecycle is owned by the screen subsystem: BeginPlay creates the page, EndPlay removes it via\nRemoveFromViewport. No IDreamWidgetTreeHost / tree-outer bookkeeping is involved, because the\ntree belongs to the screen root, not to this component.\n\nViewModel binding: the marker's own world position is the natural \"target\" for any data binding\nthe hierarchy declares (e.g. a distance readout). If WidgetClass declares a viewmodel entry\nnamed ViewModelName with a SetTarget(SceneComponent) function -- as the ScreenSpaceIndicator\nexample's VM_IndicatorTarget does -- this component hands itself to it in the creation callback,\nbefore the hierarchy is registered and before any behaviour's Awake or first binding evaluation.\nThe binding is best-effort, reflection-based, and verifies the setter's full parameter signature\nbefore calling it, so a hierarchy with no such viewmodel (or a mismatched function) simply skips\nit and keeps working as a plain marker. ViewModelName defaults to None: opt in by naming the\nentry you want bound, so ordinary widgets never emit a spurious warning."
+    text  "屏幕空间标记呈现器：在屏幕上承载一个DreamUI层级，每帧跟踪一个世界\n位置——即\"目标上方标记\"／名牌模式（演示视频 00:36）。\n\n同族的 UDreamWorldWidgetComponent 是绘制到世界中（以厘米度量的面板，由世界\n渲染器绘制、经追踪通道命中），而本组件是绘制到屏幕上：它在所属玩家的\nscreen root 上创建层级，然后每帧把 GetComponentLocation() 通过该玩家的画布以\nProjectWorldToAnchoredPosition 投影，并用 SetPositionInViewport 写入结果。控件始终\n保持固定的屏幕尺寸，且无论距离多远都朝向相机——这正是标记、名牌或路径点\n指示器所需要的。\n\n分屏：页面创建在 PlayerIndex 所指玩家的 screen root 上（经\nUDreamScreenUISubsystem::GetOrCreateScreenRoot 与 AddToPlayerScreen），并用同一\n个玩家控制器执行投影。页面显式手动定位——中心点锚点、居中枢轴、明确的\nMarkerSize，并启用 custom placement——因此屏幕堆栈的全屏刷新绝不会重置\n标记的几何。\n\n生命周期由屏幕子系统管理：BeginPlay 创建页面，EndPlay 通过 RemoveFromViewport\n移除。不涉及 IDreamWidgetTreeHost／树 outer 记账，因为树属于 screen root，\n而不属于本组件。\n\nViewModel 绑定：标记自身的世界位置，是层级声明的任何数据绑定（例如距离读数）\n天然的\"目标\"。如果 WidgetClass 声明了名为 ViewModelName 的视图模型条目，并带有\nSetTarget(SceneComponent) 函数（如 ScreenSpaceIndicator 示例的\nVM_IndicatorTarget），本组件会在创建回调中把自身交给它，时机早于层级注册、\n也早于任何行为的 Awake 与首次绑定求值。该绑定是尽力而为、基于反射的，\n调用前会校验 setter 的完整参数签名，因此没有该视图模型（或函数签名不匹配）\n的层级会直接跳过，继续作为普通标记工作。ViewModelName 默认为 None：需要\n绑定时再填入条目名，普通控件不会产生多余告警。"
     state machine
 }
 
@@ -106,8 +113,15 @@ DreamScreenWidgetComponent:WidgetClass {
 
 DreamScreenWidgetComponent:SortOrder {
     at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:SortOrder
-    src   "Draw order among screen pages; mirrors AddWidgetOfClassToScreen's SortOrder."
-    text  "屏幕页面之间的绘制顺序；与AddWidgetOfClassToScreen的排序顺序一致。"
+    src   "Draw order among screen pages; mirrors AddToPlayerScreen's SortOrder."
+    text  "屏幕页面之间的绘制顺序；与AddToPlayerScreen的排序顺序一致。"
+    state machine
+}
+
+DreamScreenWidgetComponent:MarkerSize {
+    at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:MarkerSize
+    src   "The marker's screen size in canvas units, applied with SetDesiredSizeInViewport as hand-placed geometry."
+    text  "标记的屏幕尺寸（画布单位），通过 SetDesiredSizeInViewport 作为手动定位几何应用。"
     state machine
 }
 
@@ -120,29 +134,29 @@ DreamScreenWidgetComponent:bFollowTarget {
 
 DreamScreenWidgetComponent:bHideWhenProjectionFails {
     at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:bHideWhenProjectionFails
-    src   "Collapse the widget when the target is behind the camera or outside the canvas, instead of leaving a stale marker at the edge."
-    text  "当目标位于相机背后或画布之外时隐藏控件，而不是在边缘留下一个过时的标记。"
+    src   "Collapse the widget when the target is behind the camera or world-to-screen projection fails. Does not cull targets that project outside the viewport rectangle."
+    text  "当目标位于相机背后或世界到屏幕投影失败时隐藏控件。不剔除投影到视口矩形之外的目标。"
     state machine
 }
 
 DreamScreenWidgetComponent:PlayerIndex {
     at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:PlayerIndex
-    src   "Which local player's camera defines the projection (0 = first local player)."
-    text  "由哪个本地玩家的相机定义投影（0 = 第一个本地玩家）。"
+    src   "Which local player owns the page and defines the projection camera (0 = first local player)."
+    text  "由哪个本地玩家拥有页面并定义投影相机（0 = 第一个本地玩家）。"
     state machine
 }
 
 DreamScreenWidgetComponent:ViewModelName {
     at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:ViewModelName
-    src   "Name of the viewmodel entry on WidgetClass that should receive this component as its target.\nThe component calls SetTarget(SceneComponent) on it once on BeginPlay, if present. Leave as\n\"TargetVM\" for the ScreenSpaceIndicator example; set to None to disable the binding."
-    text  "控件类上应接收本组件作为其目标的视图模型条目的名称。\n如果存在，本组件会在BeginPlay时对其调用一次SetTarget(SceneComponent)。\n对于ScreenSpaceIndicator示例保持为\"TargetVM\"；设为None可禁用该绑定。"
+    src   "Name of the viewmodel entry on WidgetClass that should receive this component as its target,\nbound before the hierarchy's first binding evaluation. Leave as None (default) to skip the\nbinding for ordinary widgets; set to e.g. \"TargetVM\" for the ScreenSpaceIndicator example."
+    text  "控件类上应接收本组件作为其目标的视图模型条目名称，\n绑定时机早于层级的首次绑定求值。普通控件保持 None（默认）以跳过绑定；\n对于 ScreenSpaceIndicator 示例可设为\"TargetVM\"。"
     state machine
 }
 
 DreamScreenWidgetComponent:TargetSetterFunctionName {
     at    Source/DreamGUI/Public/Core/DreamScreenWidgetComponent.h#DreamScreenWidgetComponent:TargetSetterFunctionName
-    src   "Name of the function called on that viewmodel to hand it this component.\nMatches the VM_IndicatorTarget.SetTarget(SceneComponent) helper; set to None to disable the call."
-    text  "在该视图模型上调用、用于把本组件交给它的函数名。\n与VM_IndicatorTarget.SetTarget(SceneComponent)辅助函数匹配；设为None可禁用该调用。"
+    src   "Name of the function called on that viewmodel to hand it this component. The function is\nverified to take exactly one USceneComponent-derived object parameter and no return value\nbefore it is called; defaults to \"SetTarget\", matching VM_IndicatorTarget.SetTarget."
+    text  "在该视图模型上调用、用于把本组件交给它的函数名。调用前会校验该函数\n恰好接受一个 USceneComponent 派生对象参数且无返回值；默认为\"SetTarget\"，\n与 VM_IndicatorTarget.SetTarget 匹配。"
     state machine
 }
 

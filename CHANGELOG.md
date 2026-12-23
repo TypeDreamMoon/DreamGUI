@@ -13,6 +13,18 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### New
 
+- **A screen-space marker component that follows a world position.** `UDreamScreenWidgetComponent`
+  (and `ADreamScreenWidgetActor`, its actor wrapper) hosts a DreamUI hierarchy on the owning
+  player's screen root and projects its own `GetComponentLocation()` through that player's canvas
+  every frame with `ProjectWorldToAnchoredPosition`, keeping a fixed screen size and no 3D transform
+  — a marker, nameplate or waypoint indicator without per-frame Blueprint work. The page is
+  hand-placed (point anchors, centred pivot, explicit `MarkerSize`, `SetPageHasCustomPlacement`) so
+  the screen stack's full-bleed refresh never resets it, and `PlayerIndex` owns both the page and the
+  projection camera for split-screen. Optionally, `ViewModelName` hands the component to a viewmodel
+  `SetTarget(SceneComponent)` in the creation callback before the hierarchy's first binding
+  evaluation, with the setter's full signature validated; it defaults to `None` so ordinary widgets
+  emit no warning. See [Screen-space markers](Docs/concepts/screen-space-markers.md).
+
 - **Android arm64 builds, cooks and runs on a handset.** A UE 5.8.4 Development game built with Android clang, its content
   cooked to ETC2 for OpenGL ES 3.1 and Vulkan ES 3.1 with no errors or warnings, and the signed gallery ran on one
   handset. Not a Shipping, Meta Quest or full-suite run; see [Platforms](Docs/guides/platforms.md).

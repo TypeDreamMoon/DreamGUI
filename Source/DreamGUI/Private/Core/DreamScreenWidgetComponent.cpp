@@ -4,13 +4,50 @@
 
 #include "Core/DreamScreenWidgetComponent.h"
 
-#include "DreamUIBPLibrary.h"
+#include "DreamGUI.h"
+#include "Core/DreamScreenUISubsystem.h"
+#include "Core/DreamUserWidget.h"
 #include "Core/Components/DreamCanvas.h"
 #include "Core/Components/DreamWidget.h"
-#include "Core/DreamUserWidget.h"
 #include "Engine/World.h"
 #include "GameFramework/PlayerController.h"
 #include "Kismet/GameplayStatics.h"
+
+namespace DreamScreenWidgetLocal
+{
+	/**
+	 * Does InFunction take exactly one by-value object parameter of a USceneComponent-derived
+	 * class, with no other parameters and no return value? Called through ProcessEvent with a
+	 * single USceneComponent* slot, so anything looser risks an invalid parameter frame.
+	 */
+	bool HasSingleSceneComponentParameter(const UFunction* InFunction)
+	{
+		if (InFunction == nullptr || InFunction->GetReturnProperty() != nullptr)
+		{
+			return false;
+		}
+		int32 ParamCount = 0;
+		for (TFieldIterator<FProperty> It(InFunction); It; ++It)
+		{
+			const FProperty* Prop = *It;
+			if (!(Prop->PropertyFlags & CPF_Parm))
+			{
+				continue;
+			}
+			if (++ParamCount > 1 || (Prop->PropertyFlags & (CPF_OutParm | CPF_ReferenceParm | CPF_ReturnParm)))
+			{
+				return false;
+			}
+			const FObjectPropertyBase* ObjectProp = CastField<FObjectPropertyBase>(Prop);
+			if (ObjectProp == nullptr || ObjectProp->PropertyClass == nullptr ||
+				!ObjectProp->PropertyClass->IsChildOf(USceneComponent::StaticClass()))
+			{
+				return false;
+			}
+		}
+		return ParamCount == 1;
+	}
+}
 
 UDreamScreenWidgetComponent::UDreamScreenWidgetComponent()
 {
@@ -29,17 +66,47 @@ void UDreamScreenWidgetComponent::BeginPlay()
 		return;
 	}
 
-	// AddWidgetOfClassToScreen creates the page under the shared screen root and registers it
-	// as a viewport page. The returned widget is the root of the hierarchy; its root canvas
-	// is a genuine root canvas, which is what ProjectWorldToAnchoredPosition requires.
-	LoadedWidget = UDreamUIBPLibrary::AddWidgetOfClassToScreen(this, WidgetClass, FDreamUIWidgetCreatedCallback(), SortOrder);
+	UDreamScreenUISubsystem* ScreenUI = UDreamScreenUISubsystem::Get(World);
+	if (ScreenUI == nullptr)
+	{
+		return;
+	}
 
-	// Hand this component to the hierarchy's viewmodel (if it declares one) so any binding that
-	// reads a target -- e.g. the example's distance text -- never sees an unset Target. This must
-	// happen before the first RefreshScreenPosition so the first binding evaluation is valid.
-	BindTargetToViewModel();
+	// One player owns both the page and the projection camera, which is what keeps split-screen
+	// consistent: PlayerIndex > 0 never puts the page on player 0's root while projecting with
+	// another player's camera.
+	APlayerController* OwningPlayer = UGameplayStatics::GetPlayerController(this, PlayerIndex);
+	UDreamWidget* ScreenRoot = ScreenUI->GetOrCreateScreenRoot(OwningPlayer);
+	if (ScreenRoot == nullptr)
+	{
+		return;
+	}
 
-	SetComponentTickEnabled(bFollowTarget && LoadedWidget != nullptr);
+	// CreateDreamWidget's callback runs after Initialize (viewmodels already resolved) but before
+	// RegisterDreamWidgetHierarchy (Awake and the first binding evaluation). Binding the target
+	// here means a distance readout never reads an unset Target on the very first evaluation.
+	UDreamUserWidget* UserWidget = CreateDreamWidget(World, WidgetClass, ScreenRoot,
+		[this](UDreamUserWidget* Created) { BindTargetToViewModel(Created); });
+	if (UserWidget == nullptr)
+	{
+		return;
+	}
+	LoadedWidget = UserWidget;
+
+	// Point the widget at its owning player and attach it to that player's screen root.
+	ScreenUI->AddToPlayerScreen(LoadedWidget, OwningPlayer, SortOrder);
+
+	// Hand-placed geometry: a point anchor at the canvas centre matches
+	// ProjectWorldToAnchoredPosition's origin (canvas centre), a centred pivot puts the marker's
+	// middle on the target, and an explicit size keeps the marker fixed on screen. Each viewport
+	// setter marks the page as custom placement, so the screen stack's full-bleed refresh leaves
+	// it alone; enable the flag explicitly as well for clarity.
+	UserWidget->SetAnchorsInViewport(FVector2D(0.5, 0.5), FVector2D(0.5, 0.5));
+	UserWidget->SetAlignmentInViewport(FVector2D(0.5, 0.5));
+	UserWidget->SetDesiredSizeInViewport(MarkerSize);
+	ScreenUI->SetPageHasCustomPlacement(LoadedWidget, true);
+
+	SetComponentTickEnabled(bFollowTarget);
 	RefreshScreenPosition();
 }
 
@@ -49,7 +116,10 @@ void UDreamScreenWidgetComponent::EndPlay(const EEndPlayReason::Type EndPlayReas
 	// manual DestroyWidget / ReleaseTree is needed here (unlike the world-space host).
 	if (IsValid(LoadedWidget))
 	{
-		UDreamUIBPLibrary::RemoveFromViewport(this, LoadedWidget);
+		if (UDreamScreenUISubsystem* ScreenUI = UDreamScreenUISubsystem::Get(GetWorld()))
+		{
+			ScreenUI->RemoveFromViewport(LoadedWidget);
+		}
 	}
 	LoadedWidget = nullptr;
 
@@ -66,39 +136,31 @@ void UDreamScreenWidgetComponent::TickComponent(float DeltaTime, ELevelTick Tick
 	}
 }
 
-void UDreamScreenWidgetComponent::BindTargetToViewModel()
+void UDreamScreenWidgetComponent::BindTargetToViewModel(UDreamUserWidget* UserWidget)
 {
-	if (LoadedWidget == nullptr || ViewModelName == NAME_None || TargetSetterFunctionName == NAME_None)
+	if (UserWidget == nullptr || ViewModelName == NAME_None || TargetSetterFunctionName == NAME_None)
 	{
 		return;
 	}
 
-	// A screen page created from a UDreamUserWidget class is a UDreamUserWidget on C++ side.
-	UDreamUserWidget* UserWidget = Cast<UDreamUserWidget>(LoadedWidget);
-	if (UserWidget == nullptr)
-	{
-		return;
-	}
-
-	// "= new" viewmodels are created by the widget on Construct, so the entry is live by BeginPlay.
+	// "= new" viewmodels are created in Initialize/ResolveViewModels before this callback runs.
 	UObject* ViewModel = UserWidget->GetViewModel(ViewModelName);
 	if (ViewModel == nullptr)
 	{
-		// A binding was requested (name is set) but the entry is missing. Warn so a mistyped name
-		// is diagnosable instead of silently surfacing later as an unset-target error in the VM.
-		UE_LOG(LogTemp, Warning,
+		UE_LOG(DreamGUI, Verbose,
 			TEXT("DreamScreenWidgetComponent: viewmodel '%s' not found on widget '%s'; target binding skipped."),
 			*ViewModelName.ToString(), *GetNameSafe(WidgetClass));
 		return;
 	}
 
-	// Reflection keeps this decoupled from any concrete VM blueprint class. The expected function
-	// is SetTarget(SceneComponent) -- the helper the ScreenSpaceIndicator VM exposes.
+	// Reflection keeps this decoupled from any concrete VM blueprint class. Verify the full
+	// signature before ProcessEvent so a misconfigured TargetSetterFunctionName cannot corrupt
+	// the parameter frame.
 	UFunction* Setter = ViewModel->FindFunction(TargetSetterFunctionName);
-	if (Setter == nullptr)
+	if (!DreamScreenWidgetLocal::HasSingleSceneComponentParameter(Setter))
 	{
-		UE_LOG(LogTemp, Warning,
-			TEXT("DreamScreenWidgetComponent: viewmodel '%s' has no function '%s'; target binding skipped."),
+		UE_LOG(DreamGUI, Warning,
+			TEXT("DreamScreenWidgetComponent: viewmodel '%s' has no function '%s' taking one SceneComponent parameter; target binding skipped."),
 			*ViewModelName.ToString(), *TargetSetterFunctionName.ToString());
 		return;
 	}
@@ -136,7 +198,16 @@ void UDreamScreenWidgetComponent::RefreshScreenPosition()
 
 	if (bProjected)
 	{
-		LoadedWidget->SetAnchoredPosition(AnchoredPosition);
+		// SetPositionInViewport writes the anchored position and keeps custom placement intact;
+		// it lives on UDreamUserWidget, which is what WidgetClass always produces.
+		if (UDreamUserWidget* UserWidget = Cast<UDreamUserWidget>(LoadedWidget))
+		{
+			UserWidget->SetPositionInViewport(AnchoredPosition);
+		}
+		else
+		{
+			LoadedWidget->SetAnchoredPosition(AnchoredPosition);
+		}
 		LoadedWidget->SetShown(true);
 	}
 	else if (bHideWhenProjectionFails)

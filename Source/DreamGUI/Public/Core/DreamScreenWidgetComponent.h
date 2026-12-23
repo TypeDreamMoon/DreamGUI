@@ -19,11 +19,17 @@ class APlayerController;
  *
  * Where the sibling UDreamWorldWidgetComponent draws INTO the world (a panel measured in
  * centimetres, drawn by a world renderer, hit by a trace channel), this component draws ON the
- * screen. It creates its hierarchy under the shared screen root with AddWidgetOfClassToScreen,
- * then each frame projects GetComponentLocation() through the root canvas's
- * ProjectWorldToAnchoredPosition and writes the result with SetAnchoredPosition. The widget keeps
- * a fixed screen size and always faces the camera regardless of distance -- exactly what a marker,
- * a nameplate or a waypoint indicator needs.
+ * screen. It creates its hierarchy on the owning player's screen root, then each frame projects
+ * GetComponentLocation() through that player's canvas with ProjectWorldToAnchoredPosition and
+ * writes the result with SetPositionInViewport. The widget keeps a fixed screen size and always
+ * faces the camera regardless of distance -- exactly what a marker, a nameplate or a waypoint
+ * indicator needs.
+ *
+ * Split-screen: the page is created on the screen root of the player named by PlayerIndex (via
+ * UDreamScreenUISubsystem::GetOrCreateScreenRoot and AddToPlayerScreen), and the same player
+ * controller drives the projection. The page is explicitly hand-placed -- point anchors at the
+ * centre, centred pivot, an explicit MarkerSize, and custom placement enabled -- so the screen
+ * stack's full-bleed refresh never resets the marker's geometry.
  *
  * Lifecycle is owned by the screen subsystem: BeginPlay creates the page, EndPlay removes it via
  * RemoveFromViewport. No IDreamWidgetTreeHost / tree-outer bookkeeping is involved, because the
@@ -32,10 +38,12 @@ class APlayerController;
  * ViewModel binding: the marker's own world position is the natural "target" for any data binding
  * the hierarchy declares (e.g. a distance readout). If WidgetClass declares a viewmodel entry
  * named ViewModelName with a SetTarget(SceneComponent) function -- as the ScreenSpaceIndicator
- * example's VM_IndicatorTarget does -- this component hands itself to it once on BeginPlay. That
- * is what keeps a distance text bound through a viewmodel from ever reading an unset target.
- * The binding is best-effort and reflection-based, so a hierarchy with no such viewmodel or
- * function simply skips it and keeps working as a plain marker.
+ * example's VM_IndicatorTarget does -- this component hands itself to it in the creation callback,
+ * before the hierarchy is registered and before any behaviour's Awake or first binding evaluation.
+ * The binding is best-effort, reflection-based, and verifies the setter's full parameter signature
+ * before calling it, so a hierarchy with no such viewmodel (or a mismatched function) simply skips
+ * it and keeps working as a plain marker. ViewModelName defaults to None: opt in by naming the
+ * entry you want bound, so ordinary widgets never emit a spurious warning.
  */
 UCLASS(ClassGroup = (DreamGUI), Blueprintable, meta = (BlueprintSpawnableComponent), DisplayName = "DreamUI Screen Widget")
 class DREAMGUI_API UDreamScreenWidgetComponent : public USceneComponent
@@ -55,9 +63,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen")
 	TSubclassOf<UDreamUserWidget> WidgetClass;
 
-	/** Draw order among screen pages; mirrors AddWidgetOfClassToScreen's SortOrder. */
+	/** Draw order among screen pages; mirrors AddToPlayerScreen's SortOrder. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen")
 	int32 SortOrder = 0;
+
+	/** The marker's screen size in canvas units, applied with SetDesiredSizeInViewport as hand-placed geometry. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen")
+	FVector2D MarkerSize = FVector2D(256.0, 256.0);
 
 	// --- Tracking ----------------------------------------------------------------
 
@@ -65,27 +77,28 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Tracking")
 	bool bFollowTarget = true;
 
-	/** Collapse the widget when the target is behind the camera or outside the canvas, instead of leaving a stale marker at the edge. */
+	/** Collapse the widget when the target is behind the camera or world-to-screen projection fails. Does not cull targets that project outside the viewport rectangle. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Tracking")
 	bool bHideWhenProjectionFails = true;
 
-	/** Which local player's camera defines the projection (0 = first local player). */
+	/** Which local player owns the page and defines the projection camera (0 = first local player). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Tracking")
 	int32 PlayerIndex = 0;
 
 	// --- Data binding ------------------------------------------------------------
 
 	/**
-	 * Name of the viewmodel entry on WidgetClass that should receive this component as its target.
-	 * The component calls SetTarget(SceneComponent) on it once on BeginPlay, if present. Leave as
-	 * "TargetVM" for the ScreenSpaceIndicator example; set to None to disable the binding.
+	 * Name of the viewmodel entry on WidgetClass that should receive this component as its target,
+	 * bound before the hierarchy's first binding evaluation. Leave as None (default) to skip the
+	 * binding for ordinary widgets; set to e.g. "TargetVM" for the ScreenSpaceIndicator example.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Data Binding")
-	FName ViewModelName = TEXT("TargetVM");
+	FName ViewModelName = NAME_None;
 
 	/**
-	 * Name of the function called on that viewmodel to hand it this component. Matches the
-	 * VM_IndicatorTarget.SetTarget(SceneComponent) helper; set to None to disable the call.
+	 * Name of the function called on that viewmodel to hand it this component. The function is
+	 * verified to take exactly one USceneComponent-derived object parameter and no return value
+	 * before it is called; defaults to "SetTarget", matching VM_IndicatorTarget.SetTarget.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Data Binding")
 	FName TargetSetterFunctionName = TEXT("SetTarget");
@@ -108,9 +121,9 @@ public:
 
 private:
 	/**
-	 * Best-effort: hand this component to the hierarchy's viewmodel so bindings that read a target
-	 * (e.g. a distance readout) never see an unset value. Reflection keeps this decoupled from any
-	 * concrete VM class; a missing entry/function is skipped without error.
+	 * Best-effort: hand this component to the hierarchy's viewmodel before its first binding
+	 * evaluation, so bindings that read a target never see an unset value. Reflection keeps this
+	 * decoupled from any concrete VM class, and the setter's signature is checked before calling.
 	 */
-	void BindTargetToViewModel();
+	void BindTargetToViewModel(UDreamUserWidget* UserWidget);
 };
