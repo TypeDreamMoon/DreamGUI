@@ -102,7 +102,7 @@ NiagaraSystem Sparks {
 - `BurstTo(Target, LocalPosition)` 生成**飞行系统**——`FlightSystem`，否则用插件自带的模板 `/DreamGUI/Niagara/NS_DreamUI_FlyTo`——其粒子飞向目标控件的中心，每帧写入 `User.DreamUI_TargetPosition`，因此移动的目标也能被追上。它的渲染器是各自独立的网格段，排在系统的后面。只做飞行的控件不需要 `System`。
 - `OnBurstFinished(BurstId)` 在一次爆发的粒子全部消失时通知。
 
-模板的源文件是 `DFX/Niagara/NS_DreamUI_FlyTo.dfs`：几个光点先散开，再沿弧线扫向目标并缩小消失。复制它做自己的飞行效果；保留参数名和世界空间。
+模板的源文件是 `DreamSource/FX/Niagara/NS_DreamUI_FlyTo.dfs`：几个光点先散开，再沿弧线扫向目标并缩小消失。复制它做自己的飞行效果；保留参数名和世界空间。
 
 <a id="the-trigger"></a>
 

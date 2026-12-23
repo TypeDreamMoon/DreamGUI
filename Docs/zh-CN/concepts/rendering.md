@@ -56,7 +56,7 @@ DreamGUI 自己的渲染器是 `FDreamUIRenderer`，一个场景视图扩展（`
 
 ## 视觉元素上的材质
 
-内置着色器绘制大多数内容；视觉元素也可以携带自己的材质（文本的 `OverrideMaterial`、图像的 `SetBrushFromMaterial`）。默认材质是项目设置（`DefaultUIMaterial`、 `DefaultRectBlockMaterial`），可由画布上的 `DefaultMaterial` 覆盖，而 *Use Built-in UI Shader* （`bUseBuiltInUIShader`）决定没有自己材质的元素是否通过内置着色器。DreamGUI 自己的材质是 DreamShader 输出，由插件 `DShader/` 下的源构建。
+内置着色器绘制大多数内容；视觉元素也可以携带自己的材质（文本的 `OverrideMaterial`，图像的 `SetBrushFromMaterial`）。默认材质是项目设置（`DefaultUIMaterial`、`DefaultRectBlockMaterial`），可由画布上的 `DefaultMaterial` 覆盖，而 *Use Built-in UI Shader*（`bUseBuiltInUIShader`）决定没有自己材质的元素是否通过内置着色器绘制。DreamGUI 自己的材质是 DreamShader 输出，由插件 `DreamSource/Shader/` 下的源构建。
 
 <a id="a-canvas-answers-parameters-through-render-thread-proxies"></a>
 

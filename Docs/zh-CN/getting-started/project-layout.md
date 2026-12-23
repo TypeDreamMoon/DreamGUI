@@ -156,7 +156,10 @@ DreamGUI/
     Game.ini
     FilterPlugin.ini
   Content/
-  DShader/
+  DreamSource/
+    Shader/
+    FX/
+    UI/
   Docs/
   Resources/
   Shaders/
@@ -176,7 +179,7 @@ DreamGUI/
 从 1.0.0 起插件不再带 CoreRedirects，按旧名字保存的资产怎么重存一次，见[升级](../guides/upgrading.md#from-21-to-100)。
 
 - **`Game.ini`** —— 把 `/DreamGUI` 加进 `DirectoriesToAlwaysCook`。插件自己伸手去拿的资产（默认材质、字体、精灵预设……）是赋给原生 CDO 的软指针，不产生资产依赖；没有这一行，按显式包列表烹饪时它们一个也不会进包，整个 UI 画成空白。文件必须叫 `Game.ini` 才会被并入 Game 分支。
-- **`FilterPlugin.ini`** —— BuildPlugin 默认只打包 `/Source`、`/Content`、`/Resources`、`/Shaders` 和 `/Binaries/ThirdParty`；这里列出其余必须随插件走的文件：上面的 `Game.ini`、README、CHANGELOG、`Docs/` 下的文档和参考，以及 msdfgen 的源码与许可证。
+- **`FilterPlugin.ini`** —— BuildPlugin 默认只打包 `/Source`、`/Content`、`/Resources`、`/Shaders` 和 `/Binaries/ThirdParty`；这里列出其余必须随插件走的文件：上面的 `Game.ini`、`DreamSource/UI/Presets` 下的 UI 预设、`DreamSource/Shader` 和 `DreamSource/FX` 中的定义、README、CHANGELOG、`Docs/` 下的文档和参考，以及 msdfgen 的源码与许可证。
 
 <a id="content"></a>
 
@@ -184,11 +187,19 @@ DreamGUI/
 
 默认字体（`DefaultFont_DistanceField` 及其 `_Bold`、`_Italic`、`_BoldItalic` 和 `_CJK` 四个字面，还有 `DefaultFont_Bitmap`）、`Materials/` 下的材质与材质函数、精灵与纹理预设、`Blueprints/` 下的事件系统 Actor、 `Controls/` 下的控件蓝图（`BP_Button`、`BP_Toggle`、`BP_Dropdown`……）、`EnhancedInput/` 下的输入动作和映射上下文（`IA_*`、`IMC_DreamUIInputContext`），以及 `Samples/HelloDreamGUI.dui`。
 
-<a id="dshader"></a>
+<a id="dreamsourceshader"></a>
 
-### DShader
+### DreamSource/Shader
 
 `Content/Materials` 的源码（`.dsm` / `.dsf`）。`.uasset` 是构建产物，和源码一起提交，所以 **DreamGUI 不依赖 DreamShader**：没装 DreamShader 时，那些材质就是普通的 `UMaterial` 和 `UMaterialFunction`。只有想从文本重建它们时才需要 DreamShader。
+
+现有材质仍可记录位于 `DShader/` 下的源码路径。移动后如需导航源码，请使用一个可[解析已移动的插件源码](https://github.com/TypeDreamMoon/DreamShader/pull/114)的 DreamShader 构建。要检查安装情况，请在重建任何资产之前打开 `DreamUI_HoloFoil` 和 `MF_DreamUI_Shade` 的源码。两者都应在 `DreamSource/Shader/` 下打开，且不存在旧文件夹。先重建可能会替换原始路径标记，并掩盖迁移问题。
+
+<a id="dreamsourcefx"></a>
+
+### DreamSource/FX
+
+DreamFX 在此读取已打包的 Niagara 定义。例如，打开随附的 `NS_DreamUI_FlyTo` 系统的源码应跳转到 `DreamSource/FX/Niagara/NS_DreamUI_FlyTo.dfs`。
 
 <a id="docs"></a>
 
