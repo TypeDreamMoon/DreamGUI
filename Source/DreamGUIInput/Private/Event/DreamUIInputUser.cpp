@@ -259,6 +259,37 @@ void UDreamUIInputUser::RestoreLiftedFingerClickRun(UDreamPointerEventData* InEv
 	}
 }
 
+UDreamPointerEventData* UDreamUIInputUser::AcquireRayPointer(int32 InPointerID, UDreamBaseRaycaster* InSource, FDreamUIRayTrigger InTrigger)
+{
+	if (InPointerID < DreamUIPointerIds::ScriptBase || !IsValid(InSource) || InSource->GetUserIndex() != UserIndex
+		|| (InSource->GetPointerID() != INDEX_NONE && InSource->GetPointerID() != InPointerID)
+		|| FindPointerEventData(InPointerID) != nullptr
+		|| QueuedScrolls.ContainsByPredicate([InPointerID](const FQueuedScroll& Wheel) { return Wheel.PointerID == InPointerID; })
+		|| QueuedButtons.ContainsByPredicate([InPointerID](const FQueuedButton& Edge) { return Edge.PointerID == InPointerID; }))
+	{
+		return nullptr;
+	}
+	UDreamPointerEventData* Data = GetPointerEventData(InPointerID, true);
+	if (Data != nullptr)
+	{
+		Data->InputType = EDreamUIPointerInputType::Pointer;
+		FRayPointer& Ray = RayPointers.Add(InPointerID);
+		Ray.Source = InSource;
+		Ray.Trigger = MoveTemp(InTrigger);
+	}
+	return Data;
+}
+
+void UDreamUIInputUser::ForgetRayPointer(int32 InPointerID)
+{
+	if (RayPointers.Remove(InPointerID))
+	{
+		QueuedButtons.RemoveAll([InPointerID](const FQueuedButton& Edge) { return Edge.PointerID == InPointerID; });
+		QueuedScrolls.RemoveAll([InPointerID](const FQueuedScroll& Wheel) { return Wheel.PointerID == InPointerID; });
+		PressPaths.Remove(InPointerID);
+	}
+}
+
 void UDreamUIInputUser::RetirePointer(int32 InPointerID)
 {
 	RunOrDefer([WeakThis = TWeakObjectPtr<UDreamUIInputUser>(this), InPointerID]()
@@ -266,6 +297,7 @@ void UDreamUIInputUser::RetirePointer(int32 InPointerID)
 		if (UDreamUIInputUser* This = WeakThis.Get())
 		{
 			This->ReleasePointerNow(InPointerID);
+			This->ForgetRayPointer(InPointerID);
 			This->PointerEventDataMap.Remove(InPointerID);
 			This->PointerWorldTargetMap.Remove(InPointerID);
 			This->TraceCache.Remove(InPointerID);
@@ -283,6 +315,7 @@ void UDreamUIInputUser::RemovePointerEventData(int32 InPointerID)
 		{
 			// What that pointer was doing to the world goes with it. The caller has already let go of whatever
 			// it pressed and exited whatever it was over, so this is the bookkeeping, not an event.
+			This->ForgetRayPointer(InPointerID);
 			This->PointerEventDataMap.Remove(InPointerID);
 			This->PointerWorldTargetMap.Remove(InPointerID);
 			This->TraceCache.Remove(InPointerID);
@@ -1107,7 +1140,12 @@ void UDreamUIInputUser::QueuePointerButton(int32 InPointerID, const FVector& InP
 	Queued.Position = InPosition;
 	Queued.bPressed = bInPressed;
 	Queued.Button = InButton;
-	Queued.bIsTouch = bInIsTouch;
+	const bool bRayPointer = RayPointers.Contains(InPointerID);
+	Queued.bIsTouch = bInIsTouch && !bRayPointer;
+	if (bRayPointer)
+	{
+		Queued.RayPointer = FindPointerEventData(InPointerID);
+	}
 	// Stamped on the pointer clock, the one long press, hold-to-drag, swipe duration and the double-click
 	// window measure against (UDreamEventSystem::GetPointerClockSeconds).
 	Queued.ClockSeconds = UDreamEventSystem::GetPointerClockSeconds(GetWorld());
@@ -1231,7 +1269,7 @@ void UDreamUIInputUser::QueuePointerScroll(int32 InPointerID, const FVector2D& I
 	{
 		NoteInputFromKeys(false);//the wheel is the mouse's
 	}
-	QueuedScrolls.Add({ InPointerID, InAxisValue });
+	QueuedScrolls.Add({ InPointerID, InAxisValue, RayPointers.Contains(InPointerID) ? FindPointerEventData(InPointerID) : nullptr });
 }
 
 void UDreamUIInputUser::RunPipelineBody()
@@ -1266,6 +1304,10 @@ void UDreamUIInputUser::RunPipelineBody()
 			if (bShutDown)
 			{
 				break;
+			}
+			if (!Queued.RayPointer.IsExplicitlyNull() && (!Queued.RayPointer.IsValid() || Queued.RayPointer.Get() != FindPointerEventData(Queued.PointerID)))
+			{
+				continue;
 			}
 			FDreamUIInputDispatchScope Record(this);
 			UDreamPointerEventData* EventData = GetPointerEventData(Queued.PointerID, true);
@@ -1348,6 +1390,26 @@ void UDreamUIInputUser::RunPipelineBody()
 		{
 			FDreamUIHitResultContainer HitContainer;
 			const bool bLineTraceHitSomething = LineTrace(EventData, HitContainer);
+			if (const FRayPointer* Ray = RayPointers.Find(PointerID); Ray && Ray->Trigger.IsBound())
+			{
+				// Contact and dwell are determined by the same trace that dispatch uses, even over moving UI.
+				const bool bPressed = Ray->Trigger.Execute(*EventData, HitContainer);
+				if (bPressed != EventData->bNowIsTriggerPressed)
+				{
+					EventData->bNowIsTriggerPressed = bPressed;
+					EventData->MouseButtonType = EDreamUIMouseButtonType::Left;
+					if (bPressed)
+					{
+						EventData->PressTime = UDreamEventSystem::GetPointerClockSeconds(GetWorld());
+						EventData->PressPointerPosition = EventData->PointerPosition;
+						NoteInputFromKeys(false);
+					}
+					else
+					{
+						EventData->ReleaseTime = UDreamEventSystem::GetPointerClockSeconds(GetWorld());
+					}
+				}
+			}
 			bool bResultHitSomething = false;
 			FDreamUIHitResult HitResult;
 			UDreamPointerInputModule::ProcessPointerEvent(this, EventData, bLineTraceHitSomething, HitContainer, bResultHitSomething, HitResult);
@@ -1377,7 +1439,7 @@ void UDreamUIInputUser::RunPipelineBody()
 				break;
 			}
 			UDreamPointerEventData* EventData = FindPointerEventData(Queued.PointerID);
-			if (!IsValid(EventData))
+			if (!IsValid(EventData) || (!Queued.RayPointer.IsExplicitlyNull() && Queued.RayPointer.Get() != EventData))
 			{
 				continue;
 			}
@@ -1468,7 +1530,10 @@ bool UDreamUIInputUser::LineTrace(UDreamPointerEventData* InPointerEventData, FD
 	++LineTraceCount;
 	MultiHitResult.Reset();
 	InPointerEventData->HoverComponentArray.Reset();
-	bool bOnlyCameraFreeRaycasters = true;
+	const FRayPointer* RayPointer = RayPointers.Find(PointerID);
+	const bool bExclusive = RayPointer != nullptr;
+	const UDreamBaseRaycaster* Source = bExclusive ? RayPointer->Source.Get() : nullptr;
+	bool bOnlyCameraFreeRaycasters = !bExclusive;
 
 	// A copy of the list: a raycast runs no game code today, but the list is the manager's and this is the one
 	// place in the frame that walks it while calling out.
@@ -1481,6 +1546,7 @@ bool UDreamUIInputUser::LineTrace(UDreamPointerEventData* InPointerEventData, FD
 	{
 		UDreamBaseRaycaster* Raycaster = RaycasterItem.Get();
 		if (!IsValid(Raycaster))continue;
+		if (bExclusive && Raycaster != Source)continue;
 		if (Raycaster->GetUserIndex() != UserIndex)continue;
 		if (Raycaster->GetPointerID() != INDEX_NONE && Raycaster->GetPointerID() != PointerID)continue;
 		if (bIsGamePaused && Raycaster->GetAffectByGamePause())continue;
@@ -1632,6 +1698,20 @@ bool UDreamUIInputUser::LineTrace(UDreamPointerEventData* InPointerEventData, FD
 							for (UDreamWidget* HoverItem : InnerHit.HoverArray)
 							{
 								InPointerEventData->HoverComponentArray.Add(HoverItem);
+							}
+							// A tracked ray has no viewport position. On a nested screen its drag threshold
+							// is measured in that screen's coordinates, including the initial press.
+							if (bExclusive)
+							{
+								if (const UDreamWidget* Root = InnerHit.HitResult.Widget->GetRootWidgetInHierarchy())
+								{
+									const FVector Local = Root->GetWorldTransform().InverseTransformPosition(InnerHit.HitResult.Location);
+									InPointerEventData->PointerPosition = FVector(Local.Y, -Local.Z, 0);
+									if (InPointerEventData->bNowIsTriggerPressed && !InPointerEventData->bPrevIsTriggerPressed)
+									{
+										InPointerEventData->PressPointerPosition = InPointerEventData->PointerPosition;
+									}
+								}
 							}
 							OutDreamHitResult = MoveTemp(InnerHit);
 						}
@@ -1935,6 +2015,7 @@ void UDreamUIInputUser::ProcessPinchGesture()
 	{
 		UDreamPointerEventData* Data = KeyValue.Value.Get();
 		if (!IsValid(Data) || !Data->bNowIsTriggerPressed)continue;
+		if (RayPointers.Contains(Data->PointerID))continue; // No shared screen plane for a pair of independent rays.
 		if (Data->InputType != EDreamUIPointerInputType::Pointer)continue;
 		++PressedCount;
 		if (First == nullptr) { First = Data; }
@@ -2257,6 +2338,7 @@ void UDreamUIInputUser::RetireAllPointers()
 		// Forgotten after every one has let go: an Exit handler may still ask about a pointer that has not.
 		for (const int32 PointerID : PointerIDs)
 		{
+			This->ForgetRayPointer(PointerID);
 			This->PointerEventDataMap.Remove(PointerID);
 			This->PointerWorldTargetMap.Remove(PointerID);
 			This->TraceCache.Remove(PointerID);
@@ -2312,6 +2394,7 @@ void UDreamUIInputUser::Shutdown()
 		This->bShutDown = true;
 		This->QueuedButtons.Reset();
 		This->QueuedScrolls.Reset();
+		This->RayPointers.Reset();
 		This->PointerEventDataMap.Reset();
 		This->PointerWorldTargetMap.Reset();
 		This->TraceCache.Reset();

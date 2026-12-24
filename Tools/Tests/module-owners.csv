@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUIXR/Public/DreamXRPointerComponent.h,DreamGUIXR,tracked XR pointers
+Source/DreamGUIXR/Private/DreamXRPointerComponent.cpp,DreamGUIXR,tracked XR pointers
 Source/DreamGUIExtensions/Public/Extensions/DreamWorldBatch.h,DreamGUIExtensions,shared world bar and icon geometry
 Source/DreamGUIExtensions/Private/Extensions/DreamWorldBatch.cpp,DreamGUIExtensions,shared world bar and icon geometry
 Source/DreamGUIInput/Private/Event/DreamWorldRayIndex.h,DreamGUIInput,shared world ray bounds
