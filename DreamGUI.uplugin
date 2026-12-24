@@ -3,7 +3,7 @@
 	"Version": 100,
 	"VersionName": "1.0.0",
 	"FriendlyName": "DreamGUI",
-	"Description": "DreamGUI - 3D UI System, Event Framework, Widget Blueprints and Designer, Tween Animation. A fork of LGUI/LexUI by Lex Liu (MIT). Platforms: only Win64 is built and run -- the editor and the automation suite, and a packaged Development game once the release gate (BuildPlugin and the packaged text smoke test) has run for this version. Mac, Linux, iOS and Android are listed but have never been compiled; consoles are not in any module's allow list; no dedicated-server target has been built, and the UI manager does not start on a dedicated server. See the Platforms section of README.md.",
+	"Description": "DreamGUI - 3D UI System, Event Framework, Widget Blueprints and Designer, Tween Animation. A fork of LGUI/LexUI by Lex Liu (MIT). The automation suite runs on Win64. Android arm64 Development smoke tests cover one phone and a Quest 3 using OpenXR. See Docs/guides/platforms.md for the hardware checks, startup limitations and unverified platforms.",
 	"Category": "UI",
 	"CreatedBy": "TypeDreamMoon",
 	"CreatedByURL": "https://github.com/TypeDreamMoon",
