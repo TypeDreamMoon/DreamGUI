@@ -52,6 +52,7 @@ private:
 	bool bWasStereo = false;
 	bool bAnchoredToHead = false;
 	bool bDesktop = false;
+	int32 PreviewReports = 0;
 
 	bool Start(APlayerController* Player);
 	void PlaceBoard(APlayerController* Player);

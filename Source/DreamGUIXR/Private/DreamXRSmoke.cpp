@@ -23,6 +23,7 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/Parse.h"
+#include "UnrealClient.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDreamXRSmoke, Log, All);
 
@@ -364,6 +365,19 @@ void UDreamXRSmoke::Tick(float DeltaTime)
 			bStereo, bHead, bDesktop, bLeft, bRight, bGaze, FrameCount, FrameMs,
 			Probes[0].HitFrames, Probes[1].HitFrames, Probes[2].HitFrames,
 			Probes[0].Clicks, Probes[1].Clicks, Probes[2].Clicks);
+		// Opt-in desktop smoke only. Never close an interactive editor or capture a headset view.
+		if (bDesktop && !GIsEditor && FParse::Param(FCommandLine::Get(), TEXT("DreamXRSmokeCapture")))
+		{
+			++PreviewReports;
+			if (PreviewReports == 2)
+			{
+				FScreenshotRequest::RequestScreenshot(TEXT("DreamXRSmoke.png"), false, true);
+			}
+			if (PreviewReports >= 3 && !FScreenshotRequest::IsScreenshotRequested())
+			{
+				FPlatformMisc::RequestExit(false);
+			}
+		}
 		FrameCount = 0;
 		LastReport = Now;
 	}
