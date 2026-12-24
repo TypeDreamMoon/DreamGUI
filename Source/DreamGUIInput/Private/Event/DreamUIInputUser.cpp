@@ -2161,16 +2161,19 @@ void UDreamUIInputUser::ReleasePointerNow(int32 InPointerID)
 	}
 	FDreamUIInputDispatchScope Record(this);
 	EndPressNow(EventData);
-	if (!EventData->bIsExitFiredAtCurrentFrame)
+	// A move from A to B already sent Exit to A. A release before the next trace still owes B
+	// its own Exit. Dispatch is deferred until the move finishes, so the live stack is exactly
+	// what remains to exit. The exit loop claims its re-entry guard again before calling handlers.
+	if (IsValid(EventData->EnterWidget) || !EventData->EnterWidgetStack.IsEmpty())
 	{
-		if (IsValid(EventData->EnterWidget) || EventData->EnterWidgetStack.Num() > 0)
-		{
-			UDreamPointerInputModule::ProcessPointerEnterExit(this, EventData, EventData->EnterWidget, nullptr);
-		}
-		// ...and so is the actor it was over, so every Enter an actor was sent still gets its Exit.
-		UDreamPointerInputModule::ExitWorldTargetUnless(this, EventData, nullptr);
-		EventData->bIsExitFiredAtCurrentFrame = true;
+		EventData->bIsExitFiredAtCurrentFrame = false;
+		UDreamPointerInputModule::ProcessPointerEnterExit(this, EventData, EventData->EnterWidget, nullptr);
 	}
+	// A world target entered after leaving a widget owns an independent hover.
+	UDreamPointerInputModule::ExitWorldTargetUnless(this, EventData, nullptr);
+	EventData->bIsExitFiredAtCurrentFrame = true;
+	EventData->HoverComponentArray.Reset();
+	EventData->HitWidgetIgnoringEnabled = nullptr;
 	TraceCache.Remove(InPointerID);
 	PressRaycasters.Remove(InPointerID);
 }

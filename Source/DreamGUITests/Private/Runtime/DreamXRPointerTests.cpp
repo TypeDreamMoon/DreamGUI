@@ -110,6 +110,14 @@ bool FDreamXRDefaultInputTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("input"), Input) || !TestNotNull(TEXT("manager"), Manager)) return false;
 	Input->EnsureInteractionForPlayer(0, EDreamInteractionKind::World);
 	Input->EnsureInteractionForPlayer(0, EDreamInteractionKind::World);
+	// The headless rig does not run actor BeginPlay. Check creation before supplying the
+	// activation step that the real world performs, then verify the actual input registry.
+	AActor* Host = Input->GetInteractionHost(0);
+	if (!TestNotNull(TEXT("default world interaction host"), Host)) return false;
+	TArray<UDreamWorldSpaceRaycaster*> General;
+	Host->GetComponents(General);
+	if (!TestEqual(TEXT("no duplicate after two requests"), General.Num(), 1)) return false;
+	General[0]->ActivateRaycaster();
 	int32 Defaults = 0;
 	for (const auto& Weak : Manager->GetAllRaycasterArray())
 	{
@@ -202,10 +210,26 @@ bool FDreamXRTrackingLossTest::RunTest(const FString& Parameters)
 	Device.Move(Rig, FVector(0, 70, 0));
 	TestEqual(TEXT("World motion starts one drag"), Panel.BeginDrag, 1);
 	TestTrue(TEXT("The held drag moves"), Panel.Drag > 0);
+	// Cancel on the very trace that left the source and entered the target, before another
+	// ProcessPointerEvent could reset the previous exit flag.
+	UDreamUIInputUser* User = UDreamUIInputSubsystem::Get(Rig.GetWorld())->GetUser(0);
+	UDreamPointerEventData* Data = User ? User->FindPointerEventData(Device.Pointer->GetXRPointerID()) : nullptr;
+	if (!TestNotNull(TEXT("Pointer before cancellation"), Data))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Source already exited once"), Panel.Exit, 1);
+	TestEqual(TEXT("Target entered before cancellation"), Data->EnterWidget.Get(), DropTarget.Widget);
+	TestEqual(TEXT("Target still hovered"), DropTarget.Exit, 0);
 	Device.Pointer->SetTriggerPressed(false);
 	Device.Pointer->Scroll(FVector2D(0, 1));
 	Device.Pointer->SetTrackingValid(false);
 	TestFalse(TEXT("Device retired at tracking loss"), Device.Pointer->IsPointerTracked());
+	TestNull(TEXT("Retired pointer has no entered widget"), Data->EnterWidget.Get());
+	TestTrue(TEXT("Retired pointer has no hover path or hit stack"), Data->EnterWidgetStack.IsEmpty() && Data->HoverComponentArray.IsEmpty());
+	TestNull(TEXT("Retired pointer has no tooltip target"), Data->HitWidgetIgnoringEnabled.Get());
+	TestEqual(TEXT("Tracking loss exits the new target immediately"), DropTarget.Exit, 1);
+	Device.Pointer->CancelPointer();
 	Rig.PumpFrames(2);
 	TestEqual(TEXT("One balancing up"), Panel.Up, 1);
 	TestEqual(TEXT("One end drag"), Panel.EndDrag, 1);
@@ -213,6 +237,8 @@ bool FDreamXRTrackingLossTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("No click"), Panel.Click, 0);
 	TestTrue(TEXT("Pending wheel removed"), DropTarget.Scroll.IsZero());
 	TestTrue(TEXT("Last target exited"), DropTarget.Exit > 0);
+	TestEqual(TEXT("Cancellation does not exit the source twice"), Panel.Exit, 1);
+	TestEqual(TEXT("Repeated cancellation does not exit the target twice"), DropTarget.Exit, 1);
 	Device.Pointer->SetTrackingValid(true);
 	TestTrue(TEXT("Reacquire pointer"), Device.Pointer->RefreshPointer());
 	Rig.PumpFrames(1);
@@ -223,6 +249,7 @@ bool FDreamXRTrackingLossTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("A destroyed pose is a tracking loss"), Device.Pointer->RefreshPointer());
 	TestEqual(TEXT("Second press balanced"), DropTarget.Up, 1);
 	TestEqual(TEXT("Destroyed pose cannot click"), DropTarget.Click, 0);
+	TestEqual(TEXT("Reacquired hover gets its own exit"), DropTarget.Exit, 2);
 	return true;
 }
 
