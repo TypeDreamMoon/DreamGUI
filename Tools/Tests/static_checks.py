@@ -86,6 +86,7 @@ LAYERS = collections.OrderedDict([
     ('DreamGUIInput', 2),
     ('DreamGUIControls', 3),
     ('DreamGUIExtensions', 3),
+    ('DreamGUIXR', 4),
     ('DreamGUISamples', 4),
 ])
 TEXT_EXTS = ('.h', '.hpp', '.inl', '.cpp', '.cs', '.json', '.md', '.ini', '.uplugin', '.uproject', '.usf', '.ush',

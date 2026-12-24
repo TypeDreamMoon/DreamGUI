@@ -88,6 +88,7 @@ public class DreamGUITests : ModuleRules
 				"DreamGUIPsd",
 				"DreamGUIRenderer",
 				"DreamGUISamples",
+				"DreamGUIXR",
 				"DreamTween",
 				"EditorFramework",
 				"EditorStyle",

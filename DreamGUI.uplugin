@@ -64,6 +64,12 @@
 			"PlatformAllowList": [ "Win64", "Mac", "Linux", "IOS", "Android" ]
 		},
 		{
+			"Name": "DreamGUIXR",
+			"Type": "Runtime",
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac", "Linux", "IOS", "Android" ]
+		},
+		{
 			"Name": "DreamGUISamples",
 			"Type": "Runtime",
 			"LoadingPhase": "PostConfigInit",
