@@ -9,6 +9,7 @@ public class DreamGUIXR : ModuleRules
 	{
 		PCHUsage = ModuleRules.PCHUsageMode.UseExplicitOrSharedPCHs;
 		CppStandard = CppStandardVersion.Cpp20;
+		PrivateDependencyModuleNames.Add("PhysicsCore");
 		PublicDependencyModuleNames.AddRange(new string[] {
 			"Core", "CoreUObject", "Engine", "InputCore", "HeadMountedDisplay",
 			"DreamGUI", "DreamGUIInput", "DreamGUIExtensions"
