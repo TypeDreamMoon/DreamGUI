@@ -46,6 +46,7 @@
 #include "Core/Components/DreamLayerGroup.h"
 #include "Core/Components/DreamLayerStyle.h"
 #include "Core/DreamUIDataAsTexture.h"
+#include "Core/DreamUIDataTexture.h"
 #include "Core/DreamUIRenderLayerTable.h"
 #include "Async/ParallelFor.h"
 #include "Algo/Sort.h"
@@ -3920,6 +3921,7 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 	 * never splits for a paint -- and made with the world, before any canvas binds it (CreatePaintRows).
 	 */
 	const UTexture* PaintRowsTexture = RowsManager != nullptr ? RowsManager->GetPaintRowsTexture() : nullptr;
+	const UDreamUIDataTexture* PaintData = bUseBuiltInShader ? Cast<UDreamUIDataTexture>(PaintRowsTexture) : nullptr;
 	/**
 	 * What a section a material draws is given of the built-in parameters: nothing, unless it holds a render layer's
 	 * elements, whose vertices its vertex shader places through the widget data and the table (DreamUIRenderLayer.ush).
@@ -4022,6 +4024,10 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 				BuiltIn.RenderLayerTable = LayerTableTexture;
 				BuiltIn.RectBlockData = RectBlockRowsTexture;
 				BuiltIn.PaintData = PaintRowsTexture;
+				if (PaintData != nullptr)
+				{
+					BuiltIn.PaintDataSource = PaintData->GetTextureForDraws();
+				}
 				BuiltIn.MaskTexture0 = DrawCallItem.MaskTextures.Slots[0].Get();
 				BuiltIn.MaskTexture1 = DrawCallItem.MaskTextures.Slots[1].Get();
 				const FVector4f AtlasInfo = MakeFontAtlasInfo(DrawCallItem);

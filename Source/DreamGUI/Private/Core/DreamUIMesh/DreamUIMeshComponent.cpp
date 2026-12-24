@@ -96,13 +96,23 @@ struct FDreamUISectionProxy_Mesh : public FDreamUIRenderSectionProxy
 	bool bDrawStateStale = true;
 	const TRefCountPtr<const FDreamUISectionDrawState>& GetDrawState()
 	{
-		if (bDrawStateStale || !DrawState.IsValid() || DrawStateVertexBuffer != DreamUIVertexBuffers.VertexBufferRHI.GetReference()
+		// Growth can replace the world's paint texture without touching the section. An already collected batch
+		// keeps its previous state, even if the render graph records that pass after a later collection.
+		const FRHITexture* PaintRows = BuiltIn.PaintDataSource ? BuiltIn.PaintDataSource->GetReference() : nullptr;
+		if (bDrawStateStale || !DrawState.IsValid() || DrawState->PaintRows.GetReference() != PaintRows
+			|| DrawStateVertexBuffer != DreamUIVertexBuffers.VertexBufferRHI.GetReference()
 			|| DrawStateIndexBuffer != IndexBuffer.IndexBufferRHI.GetReference())
 		{
 			FDreamUISectionDrawState* State = new FDreamUISectionDrawState();
 			State->VertexBufferRHI = DreamUIVertexBuffers.VertexBufferRHI;
 			State->IndexBufferRHI = IndexBuffer.IndexBufferRHI;
 			State->BuiltIn = BuiltIn;
+			if (BuiltIn.PaintDataSource)
+			{
+				State->PaintRows = *BuiltIn.PaintDataSource;
+				State->BuiltIn.PaintDataSource.Reset();
+				State->BuiltIn.PaintDataRHI.SafeRelease();
+			}
 			DrawState = State;
 			DrawStateVertexBuffer = DreamUIVertexBuffers.VertexBufferRHI.GetReference();
 			DrawStateIndexBuffer = IndexBuffer.IndexBufferRHI.GetReference();
@@ -196,6 +206,7 @@ struct FDreamUISectionProxy_Mesh : public FDreamUIRenderSectionProxy
 	{
 		Material = nullptr;
 		BuiltIn = FDreamUIBuiltInDrawParams();
+		DrawState.SafeRelease();
 		bDrawStateStale = true;
 		bCanRender = false;
 	}

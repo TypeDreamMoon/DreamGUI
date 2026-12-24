@@ -490,6 +490,9 @@ private:
 	/** What TeardownWorld takes down, in the order the services enrolled. */
 	TArray<FWorldServiceEntry> WorldServices;
 	bool bWorldTornDown = false;
+	/** This game world has an overlay that needs the second Slate draw to carry it too. */
+	bool bUsesFSROverlayCapture = false;
+	void UpdateFSROverlayCapture();
 #if !DREAMGUI_ENGINE_AT_LEAST(5, 7)
 	/** UWorldSubsystem::bHasCalledBeginPlay, which the engine only keeps from 5.7 on. */
 	bool bDreamHasBegunPlay = false;

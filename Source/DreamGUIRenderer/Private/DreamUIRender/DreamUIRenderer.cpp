@@ -956,7 +956,8 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 	PSParameters.DreamUI_ClipDataTex = TextureOrFallback(Params.ClipDataTextureRHI.GetReference(), GBlackTexture);
 	PSParameters.DreamUI_RectBlockDataTex = TextureOrFallback(Params.RectBlockDataRHI.GetReference(), GBlackTexture);
 	// Black where the world has no paint rows: it reads gradient type 0, None, so a painted quad drawn without them is solid.
-	PSParameters.DreamUI_PaintDataTex = TextureOrFallback(Params.PaintDataRHI.GetReference(), GBlackTexture);
+	PSParameters.DreamUI_PaintDataTex = Batch.State->PaintRows.IsValid()
+		? Batch.State->PaintRows.GetReference() : TextureOrFallback(Params.PaintDataRHI.GetReference(), GBlackTexture);
 	// White where no element of the draw reads a mask texture there: nothing samples it then.
 	PSParameters.DreamUI_MaskTex0 = TextureOrFallback(Params.MaskTexture0RHI.GetReference(), GWhiteTexture);
 	PSParameters.DreamUI_MaskTexSampler0 = SamplerOrBilinear(Params.MaskSampler0RHI.GetReference());

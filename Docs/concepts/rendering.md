@@ -28,6 +28,31 @@ Who draws a tree is decided by its root canvas's render mode (see [Canvas](canva
 Choosing between the two world-space backends is on [World-space UI](world-space.md). The renderers cannot
 share render data: a canvas attached under another whose render mode is not compatible has its render data made again.
 
+### Flicker with FSR frame generation
+
+If a `ScreenSpaceOverlay` canvas disappears on alternate frames while UMG stays visible, try
+`r.FidelityFX.FI.Enabled 0` in a standalone game. Leave upscaling enabled. If the flicker stops, turn frame generation
+back on and try `r.FidelityFX.FI.CaptureDebugUI 1`. Test in a game window outside PIE. The FSR 4.1.2 plugin skips frame
+interpolation in the editor viewport.
+
+On UE 5.8 with FSR 4.1.2 and DX12, the engine swap chain (`r.FidelityFX.FI.OverrideSwapChainDX12=0`) redraws
+Slate twice per game frame even when UI Extraction is selected. With FSR's own swap chain, it redraws Slate when
+both UI Extraction and async workloads are off. The second draw includes UMG but does not rerun DreamGUI's scene
+view extension. `CaptureDebugUI` lets FSR copy the overlay from the first draw to the second. FSR 4.1.2 defaults this
+setting to off in Shipping and on in development builds.
+
+In a standalone DX12 game using this path, DreamGUI checks for an active screen-space root with a visual or child
+widgets. If FSR left capture off by default, DreamGUI enables it until the last such root goes away or frame
+generation stops. An explicit project value, including zero, takes precedence.
+
+To keep capture enabled even without an active DreamGUI overlay, add the setting under `[ConsoleVariables]` in
+`Config/DefaultEngine.ini`. Check a packaged build with moving content behind the UI.
+
+```ini
+[ConsoleVariables]
+r.FidelityFX.FI.CaptureDebugUI=1
+```
+
 ## Batching
 
 A canvas collects its elements in hierarchy order and merges neighbours that can be merged — same material and texture,
@@ -49,6 +74,10 @@ same blend — into one draw call:
 An update walks only the widgets that asked to change, patches in place the sections whose geometry changed, and when
 widgets only moved keeps its draw calls and hands them the moved vertices and bounds. `DreamUI.Stats` counts which of
 these each frame did (see [Canvas](canvas.md)).
+
+Built-in draws keep the paint texture that held their gradient rows when the renderer collected the batch. If the
+world adds enough rows to grow the texture, the next draw uses the taller allocation even on a canvas with its draw
+list frozen. An earlier draw keeps its original allocation until its render pass is finished.
 
 ## Render layers
 

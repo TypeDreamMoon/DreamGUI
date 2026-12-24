@@ -45,6 +45,8 @@ public:
 	 * proxy is gone.
 	 */
 	FBufferRHIRef IndexBufferRHI;
+	/** Keep the specific paint allocation alive alongside the buffers that address its rows. */
+	FTextureRHIRef PaintRows;
 	/**
 	 * Whether or not the built-in UI shader draws a batch of the section, its widget data and render layer table are what
 	 * either vertex shader places a render layer's vertices on the canvas through before LocalToWorld

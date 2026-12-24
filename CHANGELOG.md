@@ -673,6 +673,13 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Fixed
 
+- On DX12 when FSR redraws Slate, DreamGUI enables UI capture while a game
+  overlay is active if FSR left capture off by default. An explicit project setting still wins.
+  See [Rendering](Docs/concepts/rendering.md#flicker-with-fsr-frame-generation).
+
+- Built-in gradient draws retain their paint texture during render graph recording and pick up a larger
+  texture on the next draw, including on canvases with suspended draw-call rebuilds.
+
 - Screen-space markers pass the target to the page's view model before its first property
   binding evaluation and skip setters whose object parameter cannot accept the marker.
 

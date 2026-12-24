@@ -22,8 +22,10 @@ namespace DreamUIDataTextureLocal
 	class FDataTextureResource : public FTextureResource
 	{
 	public:
-		FDataTextureResource(FName InName, int32 InWidth, int32 InHeight, EPixelFormat InFormat, int32 InBytesPerPixel)
-			: Name(InName)
+		FDataTextureResource(FName InName, int32 InWidth, int32 InHeight, EPixelFormat InFormat, int32 InBytesPerPixel,
+			const TSharedPtr<FTextureRHIRef, ESPMode::ThreadSafe>& InTextureForDraws)
+			: TextureForDraws(InTextureForDraws)
+			, Name(InName)
 			, Width(InWidth)
 			, Height(InHeight)
 			, Format(InFormat)
@@ -50,6 +52,10 @@ namespace DreamUIDataTextureLocal
 			{
 				// What RHIClearTextureReference (5.7) does, spelt so that every supported engine has it.
 				FRHICommandListImmediate::Get().UpdateTextureReference(TextureReferenceRHI, nullptr);
+			}
+			if (*TextureForDraws == TextureRHI)
+			{
+				TextureForDraws->SafeRelease();
 			}
 			FTextureResource::ReleaseRHI();
 			Pixels.Empty();
@@ -121,8 +127,8 @@ namespace DreamUIDataTextureLocal
 		}
 
 		/**
-		 * A texture Height rows tall holding the copy, and the reference pointed at it: every material and every
-		 * built-in draw binds the reference, so this is the whole of what a growth has to tell them.
+		 * Publish the allocation on the render thread as well as updating the RHI reference. On D3D12 the latter
+		 * switches on the RHI thread, so reading GetReferencedTexture here could still yield the previous allocation.
 		 */
 		void ReplaceTexture(FRHICommandListBase& RHICmdList)
 		{
@@ -133,12 +139,14 @@ namespace DreamUIDataTextureLocal
 			Texture->SetName(Name);
 			RHICmdList.UpdateTexture2D(Texture, 0, FUpdateTextureRegion2D(0, 0, 0, 0, Width, Height), RowPitch(), Pixels.GetData());
 			TextureRHI = Texture;
+			*TextureForDraws = Texture;
 			if (TextureReferenceRHI.IsValid())
 			{
 				RHICmdList.UpdateTextureReference(TextureReferenceRHI, TextureRHI);
 			}
 		}
 
+		TSharedPtr<FTextureRHIRef, ESPMode::ThreadSafe> TextureForDraws;
 		FName Name;
 		int32 Width = 0;
 		int32 Height = 0;
@@ -169,6 +177,7 @@ void UDreamUIDataTexture::Initialize(int32 InWidth, int32 InHeight, EPixelFormat
 	Height = InHeight;
 	DataFormat = InFormat;
 	BytesPerPixel = InBytesPerPixel;
+	TextureForDraws = MakeShared<FTextureRHIRef, ESPMode::ThreadSafe>();
 	SRGB = false;
 	UpdateResource();
 }
@@ -213,5 +222,5 @@ FTextureResource* UDreamUIDataTexture::CreateResource()
 	{
 		return nullptr;
 	}
-	return new DreamUIDataTextureLocal::FDataTextureResource(GetFName(), Width, Height, DataFormat, BytesPerPixel);
+	return new DreamUIDataTextureLocal::FDataTextureResource(GetFName(), Width, Height, DataFormat, BytesPerPixel, TextureForDraws);
 }

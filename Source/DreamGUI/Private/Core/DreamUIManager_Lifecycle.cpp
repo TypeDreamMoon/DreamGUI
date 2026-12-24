@@ -289,6 +289,7 @@ void UDreamUIManagerWorldSubsystem::TeardownWorld()
 		return;
 	}
 	bWorldTornDown = true;
+	UpdateFSROverlayCapture();
 	UWorld* World = GetWorld();
 
 	// The services, highest priority first: the input services stop captures, drags and the cursor
