@@ -13,6 +13,14 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### New
 
+- [World UI scheduling and batching](Docs/guides/world-performance.md) add opt-in panel LOD, projected label
+  clustering and pooling, sparse bar and icon meshes, UE hardware instance streams, overlay diagnostics and
+  self-contained CPU workloads. The world raycaster shares a spatial index across pointers.
+- [XR panels](Docs/guides/xr-panels.md) support floating and wrist placement, render-target planes, cylinders,
+  static meshes and a stereo layer with a plane fallback. [XR pointers](Docs/guides/xr-input.md) route Aim,
+  fingertip contact and gaze through the local player's input system. Stereo composition isolates packed and
+  array views and maps scene depth with each rendered eye's own rectangle.
+
 - **A screen-space marker component that follows a world position.** `UDreamScreenWidgetComponent`
   and `ADreamScreenWidgetActor` host a DreamUI hierarchy on the owning player's screen root and
   project the component location through that player's canvas every frame. The page uses a centred
