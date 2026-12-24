@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "UObject/ObjectKey.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Core/DreamUIWorldService.h"
@@ -299,6 +300,7 @@ private:
 	struct FEntry
 	{
 		TWeakObjectPtr<UDreamWidget> Root;
+		FObjectKey RootKey; // survives collection so pruning can remove the reverse entry
 		TSoftClassPtr<UDreamUserWidget> SourceClass;
 		int32 SortOrder = 0;
 		EDreamUIScreenPageCachePolicy CachePolicy = EDreamUIScreenPageCachePolicy::DestroyOnPop;
@@ -348,6 +350,7 @@ private:
 	uint64 LastCreationFrame = 0;
 
 	TMap<FName, FEntry> Entries;
+	TMap<FObjectKey, FName> PageNames;
 	uint64 NextPageMutationSerial = 0;
 	/** Pages a recompile took down, by name, with the class each is built again from; see ReleasePagesUsing. */
 	TMap<FName, TPair<TWeakObjectPtr<UClass>, bool>> ReleasedPages;

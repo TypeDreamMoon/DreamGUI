@@ -331,14 +331,10 @@ FName UDreamScreenUISubsystem::FindNameForWidget(const UDreamWidget* InRoot) con
 	{
 		return NAME_None;
 	}
-	for (const TPair<FName, FEntry>& Pair : Entries)
-	{
-		if (Pair.Value.Root.Get() == InRoot)
-		{
-			return Pair.Key;
-		}
-	}
-	return NAME_None;
+	// Moving every tracked marker must not scan the whole world's pages per marker.
+	const FName* Name = PageNames.Find(FObjectKey(InRoot));
+	const FEntry* Entry = Name ? Entries.Find(*Name) : nullptr;
+	return Entry && Entry->Root.Get() == InRoot ? *Name : NAME_None;
 }
 
 void UDreamScreenUISubsystem::AddToViewport(UDreamWidget* InRoot, int32 InSortOrder)
@@ -474,6 +470,7 @@ void UDreamScreenUISubsystem::RegisterUIInternal(
 	{
 		Stack.Remove(PreviousName);
 		Entries.Remove(PreviousName);
+		PageNames.Remove(FObjectKey(InRoot));
 		OnPageRemoved.Broadcast(PreviousName, InRoot);
 	}
 
@@ -500,6 +497,8 @@ void UDreamScreenUISubsystem::RegisterUIInternal(
 	ConfigurePage(InRoot, InSortOrder, InPlayerIndex, false);
 	FEntry Entry;
 	Entry.Root = InRoot;
+	Entry.RootKey = FObjectKey(InRoot);
+	PageNames.Add(Entry.RootKey, InName);
 	Entry.SourceClass = InSourceClass;
 	Entry.SortOrder = InSortOrder;
 	Entry.CachePolicy = InCachePolicy;
@@ -577,6 +576,8 @@ int32 UDreamScreenUISubsystem::ReleasePagesUsing(const UClass* InClass)
 			UE_LOG(DreamGUI, Warning, TEXT("Recompiling %s took screen page '%s' down; it is not a user widget, so nothing can build it again."),
 				*InClass->GetName(), *Name.ToString());
 		}
+		PageNames.Remove(Entry->RootKey);
+		Entry->RootKey = FObjectKey();
 		Entry->Root = nullptr;
 		Entry->State = EDreamUIScreenPageState::Inactive;
 		Root->DestroyWidget();
@@ -623,6 +624,8 @@ void UDreamScreenUISubsystem::RebuildReleasedPages()
 			continue;
 		}
 		Entry->Root = Page;
+		Entry->RootKey = FObjectKey(Page);
+		PageNames.Add(Entry->RootKey, Released.Key);
 		const uint64 Serial = Entry->MutationSerial = ++NextPageMutationSerial;
 		const auto StillCurrent = [this, &Released, Page, Serial]()
 		{
@@ -794,6 +797,7 @@ bool UDreamScreenUISubsystem::ForgetPage(UDreamWidget* InRoot)
 	{
 		return false;
 	}
+	PageNames.Remove(Entry.RootKey);
 	Stack.Remove(Name);
 	if (Entry.State == EDreamUIScreenPageState::Active)
 	{
@@ -836,6 +840,7 @@ int32 UDreamScreenUISubsystem::PruneDeadEntries()
 		{
 			continue;
 		}
+		PageNames.Remove(Dead.RootKey);
 		Stack.Remove(DeadName);
 		// Nothing to hide and nothing to destroy: the page is already gone. Listeners still have to
 		// hear that the name no longer names anything.
@@ -852,6 +857,7 @@ void UDreamScreenUISubsystem::RemoveEntry(FName InName)
 		return;
 	}
 
+	PageNames.Remove(Entry.RootKey);
 	UDreamWidget* Root = Entry.Root.Get();
 	const bool bWasShowing = IsUsablePage(Root)
 		&& Root->GetWidgetActive()
