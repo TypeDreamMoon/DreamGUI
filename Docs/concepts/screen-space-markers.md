@@ -18,7 +18,7 @@ Two ways, one result:
   a `USceneComponent`, so its own `GetComponentLocation()` is the world point the marker tracks.
   Move or attach the component to follow whatever you want the marker over.
 
-Set `WidgetClass` to a `UDreamUserWidget` Blueprint (a `.dui`-compiled class works). On `BeginPlay`
+Set `WidgetClass` to a `UDreamUserWidget` Blueprint (a `.dui`-compiled class works). By default, on `BeginPlay`
 the component creates the hierarchy on the owning player's screen root; on `EndPlay` it removes it
 through `RemoveFromViewport`, which also destroys the tree.
 
@@ -34,7 +34,7 @@ through `RemoveFromViewport`, which also destroys the tree.
 | `PlayerIndex` | `0` | Which local player owns the page **and** defines the projection camera |
 | `ViewModelName` | `None` | Viewmodel entry on `WidgetClass` to receive this component as its target; opt in by name |
 | `TargetSetterFunctionName` | `SetTarget` | Function called on that viewmodel to hand it this component |
-| `LoadedWidget` | — | The created screen page, valid between `BeginPlay` and `EndPlay` (read-only) |
+| `LoadedWidget` | — | The created screen page. Managed pages may be pending or pooled (read-only) |
 
 At run time, `RefreshScreenPosition()` recomputes the position once (Tick calls it), and
 `GetLoadedWidget()` returns the live page.
@@ -87,7 +87,25 @@ that accepts this marker, no output or reference parameters, and no return value
 For example, a camera component parameter cannot accept a screen marker. A missing entry
 logs at `Verbose`. A missing or incompatible setter logs a warning. Both leave a plain marker.
 
-## Projection failure and off-screen targets
+## Managed markers
+
+For a large set of passive labels, enable `bManagedMarker` and `bFollowTarget`. The scheduler takes over updates
+after actor ticks and shares one projection per local player. It respects the player's projection override and
+the canvas coordinate conversion. A label outside the viewport, behind the camera or beyond `MaxDisplayDistance`
+(zero means unlimited) is hidden. Existing unmanaged markers keep the immediate creation and manual refresh API.
+
+Managed pages can be null until they are visible and have a creation slot. Use `OnMarkerPresented(Page, GroupSize)`
+to supply label data on assignment and when the group size changes. Higher `DisplayPriority` wins. A non-empty
+`ClusterGroup` merges overlapping rectangles in that group on the same player's screen. Ties follow registration
+order. A group with no name leaves overlaps alone.
+
+`UDreamScreenMarkerSubsystem::SetMarkerLimits` sets the number of new pages allowed per frame and the idle pool
+limit (16 and 64 by default). Zero creation slots still permit reuse. `bPoolPresentation` permits **stateless**
+pages with the same class, player and sort order to be reassigned. Reset all visible state in the presentation
+callback. Pages with a named ViewModel stay with their original target. Hidden private pages are deactivated
+and retained until their owner ends play. Inspect `GetMarkerStats` or `DreamUI.WorldStats` for backlog and reuse.
+
+## Immediate markers and projection failure
 
 When `ProjectWorldToAnchoredPosition` returns `false` (the target is behind the camera or the
 world-to-screen conversion fails), `SetShown(false)` collapses the widget if
