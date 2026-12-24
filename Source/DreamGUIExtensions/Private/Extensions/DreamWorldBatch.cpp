@@ -389,6 +389,12 @@ void UDreamWorldBatch::OnSupplyMeshSegment(TWeakObjectPtr<UDreamUIMeshComponent>
 	Super::OnSupplyMeshSegment(InMesh, InSection, InSegment);
 	if (Segments.IsValidIndex(InSegment))
 	{
+		// A section from a destroyed visual may have served a different direct mesh since its
+		// snapshots were written. Only our own snapshots establish what its indices mean.
+		if (const auto Section = InSection.Pin(); Section && Section->SourceGeometries != Segments[InSegment].Sources)
+		{
+			Section->SourceGeometries.Reset();
+		}
 		// Assembly resets the section bounds to the widget rect, including on a pooled section.
 		Segments[InSegment].bDirty = true;
 		bPendingRefresh = true;
