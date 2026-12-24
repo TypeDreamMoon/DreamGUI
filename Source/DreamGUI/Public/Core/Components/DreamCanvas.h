@@ -941,6 +941,7 @@ private:
 	mutable FMatrix CacheViewProjectionMatrix = FMatrix::Identity;//cache to prevent multiple calculation in same frame
 	friend class FDreamCanvasHierarchyOrderTest;
 	friend class FDreamHDRPixelTest;
+	friend class FDreamXRStereoPixelsTest;
 	friend class FDreamCanvasVisualChangeRebuildsDrawCallTest;
 	friend class FDreamCanvasSuspendedRebuildKeepsTheRequestTest;
 	friend class FDreamRenderLayerManyOnOneCanvasTest;
