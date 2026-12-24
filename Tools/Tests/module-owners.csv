@@ -1,4 +1,7 @@
 path,module,reason
+Source/DreamGUI/Public/Core/DreamWorldLOD.h,DreamGUI,world panel visibility and content scheduling
+Source/DreamGUI/Public/Core/DreamWorldWidgetUserWidget.h,DreamGUI,world panel visibility and content scheduling
+Source/DreamGUI/Private/Core/DreamWorldLOD.cpp,DreamGUI,world panel visibility and content scheduling
 Source/DreamGUIXR/Public/DreamXRPanelComponent.h,DreamGUIXR,spatial panel tracking
 Source/DreamGUIXR/Private/DreamXRPanelComponent.cpp,DreamGUIXR,spatial panel tracking
 Source/DreamGUI/Public/Core/DreamScreenMarkerSubsystem.h,DreamGUI,managed screen marker scheduling

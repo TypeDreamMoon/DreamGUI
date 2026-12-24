@@ -205,6 +205,7 @@ public:
 	virtual bool HasFocusedDescendant(const UDreamWidget* InWidget, int32 InUserIndex) const override;
 	virtual bool IsHovered(const UDreamWidget* InWidget, int32 InUserIndex) const override;
 	virtual bool HasMouseCapture(const UDreamWidget* InWidget, int32 InUserIndex, int32 InPointerIndex) const override;
+	virtual void GatherInteractionRoots(TSet<const UDreamWidget*>& OutRoots) const override;
 	/** The Users map's keys, players that have been taken down left out. */
 	virtual void GetUserIndices(TArray<int32>& OutUserIndices) const override;
 	virtual UDreamWidget* GetFocusedWidget(int32 InUserIndex) const override;

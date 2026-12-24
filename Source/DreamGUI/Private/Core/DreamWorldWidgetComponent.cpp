@@ -58,6 +58,9 @@ void UDreamWorldWidgetComponent::LoadWidget()
 {
 	// A rebuild: nothing below reuses any part of what is standing, so it goes first.
 	DestroyLoadedWidget();
+	CurrentLOD = EDreamWorldLOD::Full;
+	ContentElapsed = SleepCandidateTime = 0.0f;
+	bPollContent = true;
 
 #if WITH_EDITOR
 	if (this->GetName().Contains(TEXT("SKEL_")) || this->GetName().Contains(TEXT("TRASH_")))
@@ -133,6 +136,7 @@ void UDreamWorldWidgetComponent::LoadWidget()
 	UDreamUIBPLibrary::AttachWidgetToSceneComponent(LoadedWidget.Get(), this);
 	ApplyWidgetOverridesToLoadedWidget();
 	NotifyWidgetLoaded();
+	UpdateLODRegistration();
 
 #if WITH_EDITOR
 	if (World->WorldType == EWorldType::Editor)
@@ -183,6 +187,10 @@ void UDreamWorldWidgetComponent::PostEditChangeProperty(FPropertyChangedEvent& P
 		{
 			LoadWidget();
 		}
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UDreamWorldWidgetComponent, WorldLODSettings))
+	{
+		SetWorldLODSettings(WorldLODSettings);
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(UDreamWorldWidgetComponent, Backend)
 		|| PropertyName == GET_MEMBER_NAME_CHECKED(UDreamWorldWidgetComponent, SortOrder)

@@ -9,6 +9,7 @@
 #include "DreamGUI.h"
 #include "Utils/DreamUIUtils.h"
 #include "Core/DreamUserWidget.h"
+#include "Core/DreamWorldLOD.h"
 #include "Core/Components/DreamWidget.h"
 #include "Engine/GameInstance.h"
 #include "Core/Components/DreamCanvas.h"
@@ -201,6 +202,13 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 		}
 	}
 
+	UDreamWorldLODSubsystem* WorldLOD = GetWorld()->GetSubsystem<UDreamWorldLODSubsystem>();
+	if (WorldLOD != nullptr)
+	{
+		WorldLOD->UpdateBeforeBindings(DeltaTime);
+		if (!WorldLOD->HasManagedPanels())WorldLOD = nullptr;
+	}
+
 	// Property bindings, BEFORE the behaviours: a behaviour that reads a bound property this frame
 	// should see this frame's value, not the one from before the function was called.
 	{
@@ -216,7 +224,10 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 			}
 			// Only the polled remainder: subscribed bindings re-evaluate from their field's
 			// broadcast, and visiting them here would just do the work twice.
-			UserWidget->EvaluatePolledPropertyBindings();
+			if (WorldLOD == nullptr || WorldLOD->ShouldPoll(UserWidget))
+			{
+				UserWidget->EvaluatePolledPropertyBindings();
+			}
 		}
 	}
 
