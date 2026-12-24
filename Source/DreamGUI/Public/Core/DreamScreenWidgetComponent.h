@@ -12,6 +12,9 @@ class UDreamUserWidget;
 class UDreamWidget;
 class UDreamCanvas;
 class APlayerController;
+class UDreamScreenWidgetComponent;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FDreamMarkerPresentation, UDreamWidget*, Page, int32, GroupSize);
 
 /**
  * Screen-space marker presenter: hosts a DreamUI hierarchy on the screen that tracks a world
@@ -85,6 +88,34 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Tracking")
 	int32 PlayerIndex = 0;
 
+	/** Opt in to per-player projection, distance culling and a creation budget. For passive labels only.
+	 * A managed page can be absent until visible. Leave off to retain the immediate BeginPlay contract. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Scheduling")
+	bool bManagedMarker = false;
+
+	/** Zero means unlimited. The unit is a world unit. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DreamGUI|Screen|Scheduling", meta = (ClampMin = "0"))
+	float MaxDisplayDistance = 0;
+
+	/** Higher priority wins a collision or the last available creation slot. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DreamGUI|Screen|Scheduling")
+	int32 DisplayPriority = 0;
+
+	/** Labels in the same named group compete for space. None leaves overlaps alone. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DreamGUI|Screen|Scheduling")
+	FName ClusterGroup;
+
+	/** Pool only stateless pages. Pages with a named ViewModel always keep their own instance. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DreamGUI|Screen|Scheduling")
+	bool bPoolPresentation = false;
+
+	/** Reapply this target's text and appearance on assignment, and whenever the count changes. */
+	UPROPERTY(BlueprintAssignable, Category = "DreamGUI|Screen|Scheduling")
+	FDreamMarkerPresentation OnMarkerPresented;
+
+	UPROPERTY(BlueprintReadOnly, Category = "DreamGUI|Screen|Scheduling")
+	int32 ClusterSize = 0;
+
 	// --- Data binding ------------------------------------------------------------
 
 	/**
@@ -120,6 +151,9 @@ public:
 	UDreamWidget* GetLoadedWidget() const { return LoadedWidget.Get(); }
 
 private:
+	friend class UDreamScreenMarkerSubsystem;
+	void CreatePage(APlayerController* OwningPlayer);
+	void ConfigureMarkerGeometry();
 	/**
 	 * Best-effort: hand this component to the hierarchy's viewmodel before its first binding
 	 * evaluation when the entry exists and the setter accepts this component. Reflection keeps this

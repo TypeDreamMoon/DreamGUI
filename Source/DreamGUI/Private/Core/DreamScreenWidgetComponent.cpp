@@ -6,6 +6,7 @@
 
 #include "DreamGUI.h"
 #include "Core/DreamScreenUISubsystem.h"
+#include "Core/DreamScreenMarkerSubsystem.h"
 #include "Core/DreamUserWidget.h"
 #include "Core/Components/DreamCanvas.h"
 #include "Core/Components/DreamWidget.h"
@@ -59,6 +60,23 @@ void UDreamScreenWidgetComponent::BeginPlay()
 		return;
 	}
 
+	if (bManagedMarker && bFollowTarget)
+	{
+		if (UDreamScreenMarkerSubsystem* Scheduler = World->GetSubsystem<UDreamScreenMarkerSubsystem>())
+		{
+			Scheduler->Track(this);
+			return;
+		}
+	}
+
+	CreatePage(UGameplayStatics::GetPlayerController(this, PlayerIndex));
+	SetComponentTickEnabled(bFollowTarget && LoadedWidget != nullptr);
+	RefreshScreenPosition();
+}
+
+void UDreamScreenWidgetComponent::CreatePage(APlayerController* OwningPlayer)
+{
+	UWorld* World = GetWorld();
 	UDreamScreenUISubsystem* ScreenUI = UDreamScreenUISubsystem::Get(World);
 	if (ScreenUI == nullptr)
 	{
@@ -68,7 +86,6 @@ void UDreamScreenWidgetComponent::BeginPlay()
 	// One player owns both the page and the projection camera, which is what keeps split-screen
 	// consistent: PlayerIndex > 0 never puts the page on player 0's root while projecting with
 	// another player's camera.
-	APlayerController* OwningPlayer = UGameplayStatics::GetPlayerController(this, PlayerIndex);
 	UDreamWidget* ScreenRoot = ScreenUI->GetOrCreateScreenRoot(OwningPlayer);
 	if (ScreenRoot == nullptr)
 	{
@@ -91,22 +108,32 @@ void UDreamScreenWidgetComponent::BeginPlay()
 	// Point the widget at its owning player and attach it to that player's screen root.
 	ScreenUI->AddToPlayerScreen(LoadedWidget, OwningPlayer, SortOrder);
 
+	ConfigureMarkerGeometry();
+}
+
+void UDreamScreenWidgetComponent::ConfigureMarkerGeometry()
+{
+	UDreamUserWidget* UserWidget = Cast<UDreamUserWidget>(LoadedWidget);
+	if (!IsValid(UserWidget)) return;
+
 	// Hand-placed geometry: a point anchor at the canvas centre matches
 	// ProjectWorldToAnchoredPosition's origin (canvas centre), a centred pivot puts the marker's
 	// middle on the target, and an explicit size keeps the marker fixed on screen. Each viewport
-	// setter marks the page as custom placement, so the screen stack's full-bleed refresh leaves
-	// it alone; enable the flag explicitly as well for clarity.
+	// setter marks the page as custom placement, so the screen stack leaves it alone.
 	UserWidget->SetAnchorsInViewport(FVector2D(0.5, 0.5), FVector2D(0.5, 0.5));
 	UserWidget->SetAlignmentInViewport(FVector2D(0.5, 0.5));
 	UserWidget->SetDesiredSizeInViewport(MarkerSize);
-	ScreenUI->SetPageHasCustomPlacement(LoadedWidget, true);
-
-	SetComponentTickEnabled(bFollowTarget);
-	RefreshScreenPosition();
 }
 
 void UDreamScreenWidgetComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
 {
+	if (bManagedMarker && GetWorld())
+	{
+		if (UDreamScreenMarkerSubsystem* Scheduler = GetWorld()->GetSubsystem<UDreamScreenMarkerSubsystem>())
+		{
+			Scheduler->Untrack(this);
+		}
+	}
 	// RemoveFromViewport both unregisters the page and destroys the widget tree, so no
 	// manual DestroyWidget / ReleaseTree is needed here (unlike the world-space host).
 	if (IsValid(LoadedWidget))
@@ -168,6 +195,7 @@ void UDreamScreenWidgetComponent::BindTargetToViewModel(UDreamUserWidget* UserWi
 
 void UDreamScreenWidgetComponent::RefreshScreenPosition()
 {
+	if (bManagedMarker && bFollowTarget) return; // the scheduler owns collision resolution for the whole group
 	if (LoadedWidget == nullptr)
 	{
 		return;
@@ -190,16 +218,8 @@ void UDreamScreenWidgetComponent::RefreshScreenPosition()
 
 	if (bProjected)
 	{
-		// SetPositionInViewport writes the anchored position and keeps custom placement intact;
-		// it lives on UDreamUserWidget, which is what WidgetClass always produces.
-		if (UDreamUserWidget* UserWidget = Cast<UDreamUserWidget>(LoadedWidget))
-		{
-			UserWidget->SetPositionInViewport(AnchoredPosition);
-		}
-		else
-		{
-			LoadedWidget->SetAnchoredPosition(AnchoredPosition);
-		}
+		// Geometry was marked custom once at registration.
+		LoadedWidget->SetAnchoredPosition(AnchoredPosition);
 		LoadedWidget->SetShown(true);
 	}
 	else if (bHideWhenProjectionFails)
