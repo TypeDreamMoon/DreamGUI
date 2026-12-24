@@ -8,6 +8,7 @@
 #include "Components/SceneComponent.h"
 #include "Controls/DreamSlider.h"
 #include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIManager.h"
 #include "DreamWorldRaycastTestTypes.h"
 #include "DreamXRPointerComponent.h"
 #include "Driver/DreamDriverRig.h"
@@ -91,6 +92,33 @@ namespace DreamXRPointerTests
 			Rig.PumpFrames(1);
 		}
 	};
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamXRDefaultInputTest,
+	"DreamGUI.XRPointer.RegisteringATrackedHandFirstLeavesMouseAndTouchAvailable",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamXRDefaultInputTest::RunTest(const FString& Parameters)
+{
+	FDreamDriverRig Rig = FDreamDriverRig::Headless(FIntPoint(1280, 720));
+	Rig.BindTest(this);
+	DreamXRPointerTests::FDevice Hand;
+	if (!TestTrue(TEXT("register tracked source first"), Rig.IsUsable() && Hand.Create(Rig))) return false;
+	auto* Input = Rig.GetWorld()->GetSubsystem<UDreamUIInputSubsystem>();
+	auto* Manager = UDreamUIManagerWorldSubsystem::GetInstance(Rig.GetWorld());
+	if (!TestNotNull(TEXT("input"), Input) || !TestNotNull(TEXT("manager"), Manager)) return false;
+	Input->EnsureInteractionForPlayer(0, EDreamInteractionKind::World);
+	Input->EnsureInteractionForPlayer(0, EDreamInteractionKind::World);
+	int32 Defaults = 0;
+	for (const auto& Weak : Manager->GetAllRaycasterArray())
+	{
+		const auto* WorldRay = Cast<UDreamWorldSpaceRaycaster>(Weak.Get());
+		if (WorldRay && WorldRay->GetUserIndex() == 0 && WorldRay->ProvidesDefaultWorldPointer()) ++Defaults;
+	}
+	TestFalse(TEXT("a hand only answers for its own pointer"), Hand.Pointer->ProvidesDefaultWorldPointer());
+	TestEqual(TEXT("one general world pointer"), Defaults, 1);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

@@ -55,6 +55,8 @@ class DREAMGUIINPUT_API UDreamWorldSpaceRaycaster : public UDreamBaseRaycaster
 
 public:
 	UDreamWorldSpaceRaycaster();
+	/** A tracked, exclusive source cannot service the player's ordinary world pointer. */
+	virtual bool ProvidesDefaultWorldPointer() const { return true; }
 	const FDreamWorldRaycastStats& GetLastRaycastStats() const { return LastRaycastStats; }
 	virtual void BeginPlay()override;
 #if WITH_EDITOR

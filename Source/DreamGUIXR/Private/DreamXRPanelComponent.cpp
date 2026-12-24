@@ -14,7 +14,8 @@ UDreamXRPanelComponent::UDreamXRPanelComponent()
 	PrimaryComponentTick.bCanEverTick = true;
 	PrimaryComponentTick.bStartWithTickEnabled = true;
 	PrimaryComponentTick.bTickEvenWhenPaused = true;
-	PrimaryComponentTick.TickGroup = TG_PostPhysics;
+	// Update the watch and the tracked hand before DreamGUI dispatches input in PostPhysics.
+	PrimaryComponentTick.TickGroup = TG_DuringPhysics;
 }
 
 void UDreamXRPanelComponent::BeginPlay()
@@ -72,9 +73,12 @@ bool UDreamXRPanelComponent::ReadPose(bool bWrist, FTransform& OutPose)
 	{
 		USceneComponent* Node = Source.Get();
 		if (!Node || Node->GetWorld() != GetWorld()) return false;
-		if (const UMotionControllerComponent* Tracked = Cast<UMotionControllerComponent>(Node))
+		for (const USceneComponent* Parent = Node; Parent; Parent = Parent->GetAttachParent())
 		{
-			if (!Tracked->IsTracked()) return false;
+			if (const UMotionControllerComponent* Tracked = Cast<UMotionControllerComponent>(Parent))
+			{
+				if (!Tracked->IsActive() || !Tracked->IsTracked() || Tracked->CurrentTrackingStatus != ETrackingStatus::Tracked) return false;
+			}
 		}
 		OutPose = Node->GetComponentTransform();
 		OutPose.SetScale3D(FVector::OneVector);

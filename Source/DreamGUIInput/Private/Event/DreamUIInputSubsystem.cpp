@@ -1147,9 +1147,9 @@ namespace DreamUIInputSubsystemLocal
 	/** Does this player already have a raycaster of this kind, wherever it was placed? */
 	bool HasRaycasterOfKind(const UDreamBaseRaycaster* InRaycaster, EDreamInteractionKind InKind)
 	{
-		return InKind == EDreamInteractionKind::Screen
-			? InRaycaster->IsA(UDreamScreenSpaceRaycaster::StaticClass())
-			: InRaycaster->IsA(UDreamWorldSpaceRaycaster::StaticClass());
+		if (InKind == EDreamInteractionKind::Screen) return InRaycaster->IsA(UDreamScreenSpaceRaycaster::StaticClass());
+		const UDreamWorldSpaceRaycaster* WorldRay = Cast<UDreamWorldSpaceRaycaster>(InRaycaster);
+		return WorldRay && WorldRay->ProvidesDefaultWorldPointer();
 	}
 }
 

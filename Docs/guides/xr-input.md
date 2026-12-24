@@ -95,9 +95,9 @@ surface returns its physical world point and the widget inside the texture. Bind
 
 Each id belongs to one pointer per player. `GetXRPointerID` reports the resolved id. For additional pointers,
 supply distinct ids of at least 1000. A duplicate cannot claim an existing pointer. The mouse, touch and
-general screen raycasters are skipped for a claimed ray. To keep mouse interaction with world panels alongside
-XR, place a separate `UDreamWorldSpaceRaycaster` for the player if there is no default one. An authored world
-raycaster can satisfy the game's automatic world-raycaster setup.
+general screen raycasters are skipped for a claimed ray. A tracked pointer leaves the ordinary world
+raycaster available for mouse and touch. An authored general-purpose world raycaster can still take the place
+of the automatically created one.
 
 Losing tracking, deactivating the component or calling `CancelPointer` retires that pointer. It balances an
 outstanding press, ends a drag without dropping, exits hover and discards pending edges and scrolls. The other

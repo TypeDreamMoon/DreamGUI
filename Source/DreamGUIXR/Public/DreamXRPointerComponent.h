@@ -118,6 +118,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "DreamGUI|XR|Feedback")
 	float GetDwellProgress() const { return DwellProgress; }
 
+	virtual bool ProvidesDefaultWorldPointer() const override { return false; }
 	virtual void ActivateRaycaster() override;
 	virtual void DeactivateRaycaster() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* ThisTickFunction) override;
