@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUIXR/Public/DreamXRPanelComponent.h,DreamGUIXR,spatial panel tracking
+Source/DreamGUIXR/Private/DreamXRPanelComponent.cpp,DreamGUIXR,spatial panel tracking
 Source/DreamGUI/Public/Core/DreamScreenMarkerSubsystem.h,DreamGUI,managed screen marker scheduling
 Source/DreamGUI/Private/Core/DreamScreenMarkerSubsystem.cpp,DreamGUI,managed screen marker scheduling
 Source/DreamGUIXR/Private/DreamGUIXR.cpp,DreamGUIXR,spatial interaction and presentation
