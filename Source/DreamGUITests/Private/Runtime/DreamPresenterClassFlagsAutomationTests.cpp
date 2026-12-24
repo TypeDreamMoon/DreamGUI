@@ -72,6 +72,8 @@ bool FDreamPresenterConcreteRosterTest::RunTest(const FString& Parameters)
 
 	const TArray<FString> Expected = {
 		TEXT("DreamWorldWidgetComponent"),
+		TEXT("DreamXRPanelComponent"),
+		TEXT("DreamXRSurfaceComponent"),
 	};
 	TestEqual(FString::Printf(TEXT("spawnable presenters, got [%s]"), *FString::Join(Spawnable, TEXT(", "))),
 		Spawnable, Expected);
