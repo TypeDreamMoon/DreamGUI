@@ -1,4 +1,5 @@
 path,module,reason
+Source/DreamGUIXR/Private/DreamWorldUIDiagnostics.cpp,DreamGUIXR,world panel diagnostics
 Source/DreamGUIXR/Public/DreamXRSurfaceComponent.h,DreamGUIXR,curved panel and compositor presentation
 Source/DreamGUIXR/Private/DreamXRSurfaceComponent.cpp,DreamGUIXR,curved panel and compositor presentation
 Source/DreamGUIXR/Public/DreamXRPointerComponent.h,DreamGUIXR,tracked XR pointers
