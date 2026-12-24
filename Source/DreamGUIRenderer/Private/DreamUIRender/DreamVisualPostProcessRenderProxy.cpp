@@ -263,7 +263,9 @@ void FDreamVisualPostProcessRenderProxy::RenderMeshOnScreen_RenderThread(
 			PixelParameters.DreamUI_MaskTex1 = ClipMaskTextureRHI[1].IsValid() ? static_cast<FRHITexture*>(ClipMaskTextureRHI[1].GetReference()) : GWhiteTexture->TextureRHI.GetReference();
 			PixelParameters.DreamUI_MaskTexSampler1 = ClipMaskSamplerRHI[1].IsValid() ? ClipMaskSamplerRHI[1].GetReference() : BilinearSampler;
 			PixelParameters.SceneDepthTex = IsWorldSpace ? PSShaderParameters->SceneDepthTex->GetRHI() : GBlackTexture->TextureRHI.GetReference();
-			PixelParameters.SceneDepthTexSampler = BilinearSampler;
+			PixelParameters.SceneDepthTexSampler = IsWorldSpace && PSShaderParameters->SceneDepthTex->Desc.Format == PF_R32_FLOAT
+				&& !UE::PixelFormat::HasCapabilities(PF_R32_FLOAT, EPixelFormatCapabilities::TextureFilterable)
+				? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI() : BilinearSampler;
 			PixelParameters.SceneDepthTextureScaleOffset = DepthTextureScaleOffset;
 			PixelParameters.SceneDepthBlend = BlendDepthForWorld;
 			PixelParameters.SceneDepthFade = DepthFadeForWorld;

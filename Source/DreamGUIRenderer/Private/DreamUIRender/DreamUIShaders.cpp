@@ -120,7 +120,11 @@ void FDreamUIWorldRenderPS::SetDepthBlendParameter(FRHICommandList& RHICmdList, 
 	{
 		FDreamUIWorldRenderDepthTexUB UB;
 		UB._SceneDepthTex = DepthTexture;
-		UB._SceneDepthTexSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+		// The XR depth crop is R32F. Mobile Vulkan need not expose linear filtering for this format.
+		UB._SceneDepthTexSampler = DepthTexture->GetFormat() == PF_R32_FLOAT
+			&& !UE::PixelFormat::HasCapabilities(PF_R32_FLOAT, EPixelFormatCapabilities::TextureFilterable)
+			? TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI()
+			: TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 		InOutDepthTextureBuffer = TUniformBufferRef<FDreamUIWorldRenderDepthTexUB>::CreateUniformBufferImmediate(UB, UniformBuffer_SingleFrame);
 	}
 	FRHIBatchedShaderParameters& BatchedParameters = RHICmdList.GetScratchShaderParameters();

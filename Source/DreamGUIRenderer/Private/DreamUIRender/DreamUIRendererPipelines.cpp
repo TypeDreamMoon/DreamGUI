@@ -156,6 +156,26 @@ void DreamUIPipelines::CollectRenderer(FCollector& Collector)
 {
 	FGlobalShaderMap* ShaderMap = Collector.ShaderMap;
 
+	// Both stereo inputs can supply colour or device depth. The return pass always reads an ordinary 2D texture.
+	for (const bool bReadArray : { false, true })
+	{
+		FDreamUIStereoTransferPS::FPermutationDomain Permutation;
+		Permutation.Set<FDreamUIStereoTransferPS::FReadArray>(bReadArray);
+		const auto Shader = Collector.Find<FDreamUIStereoTransferPS>(Permutation);
+		if (Shader.IsValid())
+		{
+			FGraphicsPipelineStateInitializer Init;
+			InitFullscreen(Init, ShaderMap, Shader);
+			Collector.Add(Init, Collector.OffscreenTargets, EPSOPrecachePriority::Low);
+			if (GPixelFormats[PF_R32_FLOAT].Supported && UE::PixelFormat::HasCapabilities(PF_R32_FLOAT, EPixelFormatCapabilities::RenderTarget))
+			{
+				FTarget Depth;
+				Depth.Format = PF_R32_FLOAT;
+				Collector.Add(Init, Depth, EPSOPrecachePriority::Low);
+			}
+		}
+	}
+
 	// The copies: over the whole target (FDreamUIRenderer::CopyRenderTarget and its siblings) and onto a mesh's region.
 	for (int32 Variant = 0; Variant < 4; ++Variant)
 	{

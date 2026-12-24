@@ -1,0 +1,22 @@
+// Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
+#include "/Engine/Private/Common.ush"
+
+// Pixel centres and the signed origin difference avoid a filtered read at a packed eye's boundary.
+// Device Z uses the same transfer as colour, writing only the red channel into an R32F target.
+int2 EyeSourceOffset;
+#if DREAMUI_READ_ARRAY
+Texture2DArray EyeTextureArray;
+int EyeArraySlice;
+#else
+Texture2D EyeTexture;
+#endif
+
+float4 MainPS(float4 Position : SV_Position) : SV_Target0
+{
+	const int2 Source = int2(Position.xy) + EyeSourceOffset;
+#if DREAMUI_READ_ARRAY
+	return EyeTextureArray.Load(int4(Source, EyeArraySlice, 0));
+#else
+	return EyeTexture.Load(int3(Source, 0));
+#endif
+}

@@ -116,6 +116,29 @@ FIntRect FDreamUIRenderer::FitViewRectToTarget(const FIntRect& InViewRect, const
 	return Fitted;
 }
 
+FIntRect FDreamUIRenderer::ViewOutputRect(const FIntRect& UnscaledRect, const FIntRect& RawRect, EPrimaryScreenPercentageMethod Method, FIntPoint Extent)
+{
+	return FitViewRectToTarget(Method == EPrimaryScreenPercentageMethod::RawOutput ? RawRect : UnscaledRect, Extent);
+}
+
+FVector4f FDreamUIRenderer::ViewTextureScaleOffset(const FIntRect& Rect, FIntPoint Extent)
+{
+	check(Extent.X > 0 && Extent.Y > 0);
+	return FVector4f(float(Rect.Width()) / Extent.X, float(Rect.Height()) / Extent.Y,
+		float(Rect.Min.X) / Extent.X, float(Rect.Min.Y) / Extent.Y);
+}
+
+int32 FDreamUIRenderer::EyeArraySlice(EStereoscopicPass Pass, int32 StereoViewIndex, int32 ArraySize)
+{
+	// PRIMARY and SECONDARY describe draw scheduling. Both eyes can be PRIMARY in a two-pass renderer.
+	// Never clamp an invalid eye to an existing slice, which would overwrite a different eye's image.
+	if (Pass == EStereoscopicPass::eSSP_FULL)
+	{
+		return ArraySize == 1 ? 0 : INDEX_NONE;
+	}
+	return StereoViewIndex >= 0 && StereoViewIndex < ArraySize ? StereoViewIndex : INDEX_NONE;
+}
+
 void FDreamUIRenderer::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
 {
 	if (!World.IsValid())return;
@@ -777,7 +800,7 @@ namespace DreamUIRendererLocal
 	 * The deferred buffer is read as the scene renderer left it, not made again: by the time a view is done, it holds
 	 * every scene texture. Making one is a whole struct of textures to set up for every renderer and every view, every
 	 * frame, and the render thread paid for it on each of them. The mobile renderer sets its buffer up pass by pass and
-	 * may have left the depth out, so for it one is made that asks for the depth alone.
+	 * may have left the depth out, so for it one is made that asks for the depth and its colour fallback.
 	 */
 	FRDGTextureRef SceneDepthOf(FRDGBuilder& GraphBuilder, const FSceneView& InView)
 	{
@@ -793,9 +816,17 @@ namespace DreamUIRendererLocal
 			else if (Parameters.MobileSceneTextures)
 			{
 				if (const TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> Mobile
-					= CreateMobileSceneTextureUniformBuffer(GraphBuilder, InView, EMobileSceneTextureSetupMode::SceneDepth))
+					= CreateMobileSceneTextureUniformBuffer(GraphBuilder, InView,
+						EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneDepthAux))
 				{
+					// UE binds Depth.Resolve here for both 2D and array views. Tile-only depth can still have a
+					// resolved colour attachment containing device Z. UE leaves a black dummy when both are absent.
 					Depth = Mobile->GetContents()->SceneDepthTexture;
+					if (!Depth || Depth == GSystemTextures.GetDepthDummy(GraphBuilder) || Depth->Desc.NumSamples > 1
+						|| !EnumHasAnyFlags(Depth->Desc.Flags, TexCreate_ShaderResource) || EnumHasAnyFlags(Depth->Desc.Flags, TexCreate_Memoryless))
+					{
+						Depth = Mobile->GetContents()->SceneDepthAuxTexture;
+					}
 				}
 			}
 		}
@@ -819,6 +850,66 @@ namespace DreamUIRendererLocal
 		Desc.NumSamples = InNumSamples;
 		return Desc;
 	}
+
+	// OpenXR does not require transfer-source usage on the swapchain. Read it as a shader resource and
+	// write through a colour attachment. Loading the destination keeps every other eye and guard band intact.
+	void TransferEye(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTextureRef Source,
+		FRDGTextureRef Destination, FIntPoint SourceOrigin, const FIntRect& DestinationRect, int32 Slice, bool bWriteBack)
+	{
+		const bool bReadArray = Source->Desc.IsTextureArray();
+		auto* Parameters = GraphBuilder.AllocParameters<FDreamUIStereoTransferPS::FParameters>();
+		Parameters->EyeTexture = bReadArray ? nullptr : Source;
+		Parameters->EyeTextureArray = bReadArray ? Source : nullptr;
+		Parameters->EyeArraySlice = bReadArray ? Slice : 0;
+		Parameters->EyeSourceOffset = SourceOrigin - DestinationRect.Min;
+		Parameters->RenderTargets[0] = FRenderTargetBinding(Destination,
+			bWriteBack ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::ENoAction,
+			0, Destination->Desc.IsTextureArray() ? IntCastChecked<int16>(Slice) : INDEX_NONE);
+		FDreamUIStereoTransferPS::FPermutationDomain Permutation;
+		Permutation.Set<FDreamUIStereoTransferPS::FReadArray>(bReadArray);
+		TShaderMapRef<FDreamUIStereoTransferPS> Shader(ShaderMap, Permutation);
+		DreamUIPipelines::AddFullscreenPass(GraphBuilder, ShaderMap, RDG_EVENT_NAME("DreamUI Eye %s Slice %d", bWriteBack ? TEXT("Store") : TEXT("Load"), Slice),
+			Shader, Parameters, DestinationRect);
+	}
+}
+
+FRDGTextureRef FDreamUIRenderer::PrepareSceneDepth_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView,
+	FRDGTextureRef Depth, const FIntRect& RawRect, FVector4f& OutScaleOffset)
+{
+	OutScaleOffset = FVector4f(1, 1, 0, 0);
+	if (!Depth || Depth == GSystemTextures.GetDepthDummy(GraphBuilder))
+	{
+		return GSystemTextures.GetDepthDummy(GraphBuilder);
+	}
+	const FRDGTextureDesc& Desc = Depth->Desc;
+	const bool bArray = Desc.Dimension == ETextureDimension::Texture2DArray;
+	const int32 Slice = bArray ? EyeArraySlice(InView.StereoPass, InView.StereoViewIndex, Desc.ArraySize) : 0;
+	if (Slice == INDEX_NONE || (!bArray && Desc.Dimension != ETextureDimension::Texture2D)
+		|| Desc.NumSamples != 1 || EnumHasAnyFlags(Desc.Flags, TexCreate_Memoryless)
+		|| !EnumHasAnyFlags(Desc.Flags, TexCreate_ShaderResource)
+		|| RawRect.IsEmpty() || FitViewRectToTarget(RawRect, Desc.Extent) != RawRect)
+	{
+		// An inaccessible depth attachment cannot occlude UI. Never bind an array or Texture2DMS as Texture2D.
+		return GSystemTextures.GetDepthDummy(GraphBuilder);
+	}
+	if (!bArray && (InView.StereoPass == EStereoscopicPass::eSSP_FULL || RawRect.Size() == Desc.Extent))
+	{
+		OutScaleOffset = ViewTextureScaleOffset(RawRect, Desc.Extent);
+		return Depth;
+	}
+
+	// The fade kernels and the material's bilinear sampler must clamp at this eye's edge, even for a
+	// packed depth buffer. Preserve raw device Z at its own resolution, independent of the colour upscale.
+	if (!GPixelFormats[PF_R32_FLOAT].Supported || !UE::PixelFormat::HasCapabilities(PF_R32_FLOAT, EPixelFormatCapabilities::RenderTarget))
+	{
+		return GSystemTextures.GetDepthDummy(GraphBuilder);
+	}
+	const auto EyeDesc = FRDGTextureDesc::Create2D(RawRect.Size(), PF_R32_FLOAT, FClearValueBinding::None,
+		TexCreate_RenderTargetable | TexCreate_ShaderResource);
+	FRDGTextureRef EyeDepth = GraphBuilder.CreateTexture(EyeDesc, TEXT("DreamUI_EyeDepth"));
+	DreamUIRendererLocal::TransferEye(GraphBuilder, GetGlobalShaderMap(InView.GetFeatureLevel()), Depth, EyeDepth,
+		RawRect.Min, FIntRect(FIntPoint::ZeroValue, RawRect.Size()), Slice, false);
+	return EyeDepth;
 }
 
 /** A screen-space draw's pass: its targets, and the copy of what is behind a draw of a mode that reads it. */
@@ -1142,9 +1233,7 @@ bool FDreamUIRenderer::PrepareTargets_RenderThread(FRDGBuilder& GraphBuilder, FS
 	// Once for the view: taken from the view the scene renderer made. The copies of it made below for the world- and
 	// screen-space passes are plain FSceneViews and cannot be asked. A render-target canvas draws into a target of its
 	// own and tests nothing against the scene, so it binds the dummy and does not ask at all.
-	const FRDGTextureRef SceneDepth = RendererType == EDreamUIRendererType::RenderTarget
-		? GSystemTextures.GetDepthDummy(GraphBuilder)
-		: DreamUIRendererLocal::SceneDepthOf(GraphBuilder, InView);
+	FRDGTextureRef SceneDepth = GSystemTextures.GetDepthDummy(GraphBuilder);
 	if (RendererType == EDreamUIRendererType::RenderTarget)//render-target mode
 	{
 		if (!bIsMainViewport)//render to scene capture (or other capture)
@@ -1210,15 +1299,67 @@ bool FDreamUIRenderer::PrepareTargets_RenderThread(FRDGBuilder& GraphBuilder, FS
 		ScreenColorRenderTargetTexture = InTargetOverride.IsValid() ? InTargetOverride : InView.Family->RenderTarget->GetRenderTargetTexture();
 		if (ScreenColorRenderTargetTexture == nullptr)return false;//invalid render target
 
-		// Clamp against the actual output before preparing the equally sized HDR working target.
-		// A resize can leave this frame's view larger than the target it will draw into.
-		ViewRect = FitViewRectToTarget(
-			InTargetOverride.IsValid() ? FIntRect(FIntPoint::ZeroValue, InTargetOverride->GetSizeXY()) : InView.UnscaledViewRect,
-			ScreenColorRenderTargetTexture->GetSizeXY());
+		const FIntRect RawRect = InView.bIsViewInfo ? UE::FXRenderingUtils::GetRawViewRectUnsafe(InView) : InView.UnscaledViewRect;
+		const FRHITextureDesc& OutputDesc = ScreenColorRenderTargetTexture->GetDesc();
+		const bool bStereo = InView.StereoPass != EStereoscopicPass::eSSP_FULL;
+		const bool bArray = OutputDesc.Dimension == ETextureDimension::Texture2DArray;
+		// Match SetFinalViewRect on the XR device. An editor override already contains just its view.
+		ViewRect = InTargetOverride.IsValid() ? FIntRect(FIntPoint::ZeroValue, OutputDesc.Extent)
+			: ViewOutputRect(InView.UnscaledViewRect, RawRect, bStereo && InView.bIsViewInfo
+				? InView.PrimaryScreenPercentageMethod : EPrimaryScreenPercentageMethod::SpatialUpscale, OutputDesc.Extent);
 		if (ViewRect.IsEmpty())
 		{
 			return false;
 		}
+
+		// UE dispatches PostRenderView per view even for instanced stereo. Isolate packed subrects too:
+		// whole-screen blur, scaled layers, HDR and UI MSAA can each touch every pixel of their target.
+		if (bArray || bStereo)
+		{
+			const int32 Slice = bArray ? EyeArraySlice(InView.StereoPass, InView.StereoViewIndex, OutputDesc.ArraySize) : 0;
+			const bool bCanBindSlice = !bArray || GRHISupportsBindingTexArrayPerSlice
+				|| EnumHasAnyFlags(OutputDesc.Flags, TexCreate_TargetArraySlicesIndependently);
+			if (Slice == INDEX_NONE || !bCanBindSlice || !OutputDesc.IsTexture2D() || OutputDesc.NumSamples != 1
+				|| !EnumHasAllFlags(OutputDesc.Flags, TexCreate_ShaderResource | TexCreate_RenderTargetable)
+				|| EnumHasAnyFlags(OutputDesc.Flags, TexCreate_Memoryless))
+			{
+				static bool bWarnedAboutStereoTarget = false;
+				if (!bWarnedAboutStereoTarget)
+				{
+					bWarnedAboutStereoTarget = true;
+					UE_LOG(LogDreamGUIRenderer, Warning, TEXT("Skipping DreamUI on unsupported XR output. A readable, resolved render target with a valid, separately bindable eye is required (eye %d, layers %d, samples %d)."),
+						InView.StereoViewIndex, OutputDesc.ArraySize, OutputDesc.NumSamples);
+				}
+				return false;
+			}
+			if (bArray || ViewRect.Size() != OutputDesc.Extent)
+			{
+				const auto EyeDesc = FPooledRenderTargetDesc::Create2DDesc(ViewRect.Size(), OutputDesc.Format, FClearValueBinding::Black,
+					OutputDesc.Flags & TexCreate_SRGB, TexCreate_RenderTargetable | TexCreate_ShaderResource, false);
+				TRefCountPtr<IPooledRenderTarget> EyeTarget;
+				GRenderTargetPool.FindFreeElement(RHICmdList, EyeDesc, EyeTarget, TEXT("DreamUI_EyeColor"));
+				if (!EyeTarget.IsValid())
+				{
+					return false;
+				}
+				Targets.EyeOutput = RegisterExternalTexture(GraphBuilder, ScreenColorRenderTargetTexture, TEXT("DreamUI_EyeOutput"));
+				Targets.EyeOutputRect = ViewRect;
+				Targets.EyeOutputSlice = Slice;
+				Targets.EyeColor = GraphBuilder.RegisterExternalTexture(EyeTarget, TEXT("DreamUI_EyeColor"));
+				ScreenColorRenderTargetTexture = EyeTarget->GetRHI();
+				ViewRect = FIntRect(FIntPoint::ZeroValue, Targets.EyeOutputRect.Size());
+				DreamUIRendererLocal::TransferEye(GraphBuilder, GetGlobalShaderMap(InView.GetFeatureLevel()), Targets.EyeOutput,
+					Targets.EyeColor, Targets.EyeOutputRect.Min, ViewRect, Slice, false);
+			}
+		}
+
+		DepthTextureScaleOffset = FVector4f(1, 1, 0, 0);
+		if (!WorldSpaceRenderCanvasParameterArray.IsEmpty())
+		{
+			SceneDepth = PrepareSceneDepth_RenderThread(GraphBuilder, InView, DreamUIRendererLocal::SceneDepthOf(GraphBuilder, InView),
+				RawRect, DepthTextureScaleOffset);
+		}
+		ColorTextureScaleOffset = ViewTextureScaleOffset(ViewRect, ScreenColorRenderTargetTexture->GetSizeXY());
 
 		if (bIsMainViewport)
 		{
@@ -1255,64 +1396,14 @@ bool FDreamUIRenderer::PrepareTargets_RenderThread(FRDGBuilder& GraphBuilder, FS
 			OrignScreenColorRenderTargetTexture = ScreenColorRenderTargetTexture;
 			ScreenColorRenderTargetTexture = MSAARenderTarget->GetRHI();
 		}
-
-		float ScreenPercentage = 1.0f;//this can affect scale on depth texture
-		if (InView.bIsViewInfo)
-		{
-			ScreenPercentage = (float)UE::FXRenderingUtils::GetRawViewRectUnsafe(InView).Width() / ViewRect.Width();
-		}
-		else
-		{
-			ScreenPercentage = 1.0f;
-		}
-		const FIntVector SceneDepthSize = SceneDepth->Desc.GetSize();
-		switch (InView.StereoPass)
-		{
-		case EStereoscopicPass::eSSP_FULL:
-		{
-			// Clip-space positions span this view, even when its output is part of the family target.
-			// The raw depth rect includes split-screen or constrained-view offsets and the scene's
-			// screen percentage; the output or post-process target's extent does not describe it.
-			const FIntRect DepthRect = InView.bIsViewInfo ? UE::FXRenderingUtils::GetRawViewRectUnsafe(InView) : ViewRect;
-			DepthTextureScaleOffset = FVector4f(
-				(float)DepthRect.Width() / SceneDepthSize.X,
-				(float)DepthRect.Height() / SceneDepthSize.Y,
-				(float)DepthRect.Min.X / SceneDepthSize.X,
-				(float)DepthRect.Min.Y / SceneDepthSize.Y
-			);
-			ColorTextureScaleOffset = FVector4f(1, 1, 0, 0);
-		}
-		break;
-		case EStereoscopicPass::eSSP_PRIMARY:
-		{
-			DepthTextureScaleOffset = FVector4f(
-				(float)ViewRect.Width() / SceneDepthSize.X,//normally ViewRect.Width is half of screen size
-				(float)ViewRect.Height() / SceneDepthSize.Y,
-				0, 0
-			);
-			DepthTextureScaleOffset = DepthTextureScaleOffset * ScreenPercentage;
-			ColorTextureScaleOffset = FVector4f(0.5f, 1, 0, 0);
-		}
-		break;
-		case EStereoscopicPass::eSSP_SECONDARY:
-		{
-			DepthTextureScaleOffset = FVector4f(
-				(float)ViewRect.Width() / SceneDepthSize.X,
-				(float)ViewRect.Height() / SceneDepthSize.Y,
-				0, 0
-			);
-			DepthTextureScaleOffset = DepthTextureScaleOffset * ScreenPercentage;
-			DepthTextureScaleOffset.Z = 0.5f;//right eye offset 0.5
-			ColorTextureScaleOffset = FVector4f(0.5f, 1, 0.5f, 0);
-		}
-		break;
-		}
 	}
 
 	FRDGTextureRef RenderTargetTexture = RegisterExternalTexture(GraphBuilder, ScreenColorRenderTargetTexture, TEXT("DreamUIRendererTargetTexture"));
 	const float EngineGamma = GEngine ? GEngine->GetDisplayGamma() : 2.2f;
 	float GammaValue =
-		(RendererType == EDreamUIRendererType::RenderTarget || !bIsMainViewport || Targets.HDROutput.IsActive()) ? 1.0f : EngineGamma;
+		(RendererType == EDreamUIRendererType::RenderTarget || !bIsMainViewport || Targets.HDROutput.IsActive()
+			|| (InView.StereoPass != EStereoscopicPass::eSSP_FULL && EnumHasAnyFlags(ScreenColorRenderTargetTexture->GetFlags(), TexCreate_SRGB)))
+		? 1.0f : EngineGamma;
 
 	Targets.bIsMainViewport = bIsMainViewport;
 	Targets.bRenderWireframe = bRenderWireframe;
@@ -1449,6 +1540,8 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 					RenderView->ViewMatrices,
 					FViewMatrices()
 				);
+				// SetupCommon omits the eye index normally filled by FViewInfo.
+				ViewUniformShaderParameters.StereoPassIndex = FMath::Max(RenderView->StereoViewIndex, 0);
 				RenderView->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(ViewUniformShaderParameters, UniformBuffer_SingleFrame);
 			};
 
@@ -1929,9 +2022,9 @@ void FDreamUIRenderer::RecordScreenSpace_RenderThread(FRDGBuilder& GraphBuilder,
 	FRecordTargets SharedTargets = Targets;
 	if (bSharedAcrossSplitScreen)
 	{
-		// eSSP_FULL colour/depth sampling already maps the whole family target. Keep that target for MSAA
-		// and render scale as well; only the shared drawing's viewport changes.
+		// The shared layer spans the family, unlike a player's layer and its colour reads.
 		SharedTargets.ViewRect = FIntRect(FIntPoint::ZeroValue, Targets.ScreenColorRenderTargetTexture->GetSizeXY());
+		SharedTargets.ColorTextureScaleOffset = FVector4f(1, 1, 0, 0);
 	}
 	if (PlayerParts.Num() == 0)
 	{
@@ -2017,7 +2110,7 @@ void FDreamUIRenderer::RecordScreenSpaceLayer_RenderThread(FRDGBuilder& GraphBui
 
 		// Create a texture to store the resolved scene depth, and a render-targetable surface to hold the unresolved scene depth.
 		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DDesc(
-			InView.Family->RenderTarget->GetRenderTargetTexture()->GetSizeXY()
+			ScreenColorRenderTargetTexture->GetSizeXY()
 			, EPixelFormat::PF_DepthStencil
 			, FClearValueBinding::DepthFar
 			, TexCreate_None, TexCreate_DepthStencilTargetable | textureUAVCreateFlags
@@ -2040,6 +2133,9 @@ void FDreamUIRenderer::RecordScreenSpaceLayer_RenderThread(FRDGBuilder& GraphBui
 	FSceneView* RenderView = GraphBuilder.AllocObject<FSceneView>(InView);
 	auto GlobalShaderMap = GetGlobalShaderMap(RenderView->GetFeatureLevel());
 
+	// This copy draws one canvas in a 2D eye target. Rebuilding a single-pass HMD frustum here would
+	// cull the canvas against the scene camera instead of its own projection and query the headset again.
+	RenderView->bIsSinglePassStereo = false;
 	RenderView->SceneViewInitOptions.ViewOrigin = InLayer.ViewOrigin;
 	RenderView->SceneViewInitOptions.ViewRotationMatrix = InLayer.ViewRotationMatrix;
 	RenderView->SceneViewInitOptions.ProjectionMatrix = InLayer.ProjectionMatrix;
@@ -2176,6 +2272,8 @@ void FDreamUIRenderer::RecordScreenSpaceLayer_RenderThread(FRDGBuilder& GraphBui
 			RenderView->ViewMatrices,
 			FViewMatrices()
 		);
+		// SetupCommon omits the eye index normally filled by FViewInfo.
+		ViewUniformShaderParameters.StereoPassIndex = FMath::Max(RenderView->StereoViewIndex, 0);
 		RenderView->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(ViewUniformShaderParameters, UniformBuffer_SingleFrame);
 	};
 
@@ -2485,6 +2583,11 @@ void FDreamUIRenderer::Resolve_RenderThread(FRDGBuilder& GraphBuilder, FSceneVie
 		auto Output=RegisterExternalTexture(GraphBuilder,Targets.HDROutputTarget,TEXT("DreamUI_HDROutput"));
 		DreamUIHDR::AddTransferPass(GraphBuilder,GetGlobalShaderMap(InView.GetFeatureLevel()),Working,Output,
 			Targets.ViewRect,Targets.HDROutput,false);
+	}
+	if (Targets.EyeOutput)
+	{
+		DreamUIRendererLocal::TransferEye(GraphBuilder, GetGlobalShaderMap(InView.GetFeatureLevel()), Targets.EyeColor,
+			Targets.EyeOutput, FIntPoint::ZeroValue, Targets.EyeOutputRect, Targets.EyeOutputSlice, true);
 	}
 }
 
