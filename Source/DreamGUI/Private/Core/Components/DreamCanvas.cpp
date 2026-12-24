@@ -703,6 +703,7 @@ void UDreamCanvas::SetParentCanvas(UDreamCanvas* InParentCanvas)
 			ParentCanvas->MarkCanvasUpdate(true);
 		}
 		ParentCanvas = InParentCanvas;
+		BumpHitTestGeneration();
 		if (ParentCanvas.IsValid())
 		{
 			ParentCanvas->bNeedToGenerateWidgetList = true;
@@ -1029,18 +1030,25 @@ void UDreamCanvas::MarkRenderLayerMoved(UDreamWidget* InLayer)
 		{
 			RootCanvas->bAnythingChangedForRenderTarget = true;
 		}
-		BumpHitTestGeneration();
+		BumpHitTestGeneration(/*bBoundsOnly*/true);
 	}
 }
 
-void UDreamCanvas::BumpHitTestGeneration() const
+void UDreamCanvas::BumpHitTestGeneration(bool bBoundsOnly) const
 {
 	// Through the manager this canvas registered with, which it holds. A canvas that moves asks this a few times a frame --
 	// updated, layers marked moved, layers placed -- and looking up its widget and the manager that registered was two more
 	// reads from memory each time, for every panel of a world of them.
 	if (RegisteredWithManager != nullptr)
 	{
-		RegisteredWithManager->BumpHitTestGeneration();
+		if (bBoundsOnly)
+		{
+			RegisteredWithManager->BumpHitTestBounds(RootCanvas);
+		}
+		else
+		{
+			RegisteredWithManager->BumpHitTestGeneration();
+		}
 		return;
 	}
 	const UDreamWidget* Widget = GetWidget();
@@ -2044,6 +2052,7 @@ void UDreamCanvas::PostEditChangeProperty(FPropertyChangedEvent& PropertyChanged
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	// The details panel and an undo write the render mode past its setter.
+	BumpHitTestGeneration();
 	UDreamUIManagerWorldSubsystem::InvalidateRootCanvasOrder();
 
 	if (auto DreamWidget = GetWidget())
@@ -2233,6 +2242,7 @@ void UDreamCanvas::RegisterVisual(UDreamVisual* InVisual)
 	VisualList.AddUnique(InVisual);
 	CheckWidgetPropertyData();
 	if (bAlreadyRegisteredHere)return;
+	BumpHitTestGeneration();
 	//a visual arriving needs a draw-call of its own (or a place in someone else's), which only the
 	//rebuild pass can work out -- the refresh path just re-copies vertices into the existing layout.
 	//Its widget asks for that; the canvas's other widgets stay as they are.
@@ -2243,7 +2253,10 @@ void UDreamCanvas::RegisterVisual(UDreamVisual* InVisual)
 
 void UDreamCanvas::UnregisterVisual(UDreamVisual* InVisual)
 {
-	VisualList.Remove(InVisual);
+	if (VisualList.Remove(InVisual) != 0)
+	{
+		BumpHitTestGeneration();
+	}
 	auto WidgetPropertyDataStartPosition = InVisual->GetWidgetPropertyDataStartPosition();
 	if (WidgetPropertyDataStartPosition > INDEX_NONE)
 	{
@@ -3105,7 +3118,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 		RootCanvas->bAnythingChangedForRenderTarget = true;
 		// Whatever made this canvas update -- layout, a transform, geometry, a sort -- may have moved what a
 		// ray would hit on it.
-		BumpHitTestGeneration();
+		BumpHitTestGeneration(/*bBoundsOnly*/true);
 		CheckUIMesh();
 		struct LOCAL
 		{
@@ -3444,7 +3457,7 @@ void UDreamCanvas::FinishDrawCallBatchData()
 		{
 			RootCanvas->bAnythingChangedForRenderTarget = true;
 		}
-		BumpHitTestGeneration();
+		BumpHitTestGeneration(/*bBoundsOnly*/true);
 	}
 	for (const int32 Index : DrawCallsLeftToUpdate)
 	{
@@ -4695,6 +4708,7 @@ void UDreamCanvas::SetRenderMode(EDreamRenderMode Value)
 	if (RenderMode != Value)
 	{
 		RenderMode = Value;
+		BumpHitTestGeneration();
 		UDreamUIManagerWorldSubsystem::InvalidateRootCanvasOrder();
 		MarkCanvasUpdate(true);
 		CheckRenderMode(true);
@@ -4709,6 +4723,7 @@ void UDreamCanvas::SetForceRenderToTarget(bool Value)
 	if (bForceRenderToTarget != Value)
 	{
 		bForceRenderToTarget = Value;
+		BumpHitTestGeneration();
 		// A canvas that renders to its own target is a root of its own, and one that stops is part of
 		// its parent's root again: the draw calls built for the other arrangement are dropped, and the
 		// root is looked up afresh rather than taken from the cache.

@@ -1199,7 +1199,7 @@ private:
 	//clip data is stored in root canvas
 	TArray<TSharedPtr<FDreamUIClipData>> ClipDataList;
 	/** What a ray hits may have changed: the manager this canvas registered with traces again (BumpHitTestGeneration). */
-	void BumpHitTestGeneration() const;
+	void BumpHitTestGeneration(bool bBoundsOnly = false) const;
 	/** The draw calls are to be sorted by render priority at the next tick (ConsumePendingRenderPrioritySort); the manager is told. */
 	void RequestRenderPrioritySort();
 	/** Whether r.DreamUI.RenderLayers was on when this canvas last looked. */

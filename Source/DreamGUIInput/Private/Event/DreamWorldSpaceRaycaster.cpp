@@ -10,6 +10,8 @@
 #include "Engine/LocalPlayer.h"
 #include "Engine/World.h"
 #include "Event/DreamEventSystem.h"
+#include "Event/DreamUIInputSubsystem.h"
+#include "Event/DreamWorldRayIndex.h"
 #include "GameFramework/PlayerController.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Async/ParallelFor.h"
@@ -24,6 +26,11 @@ static TAutoConsoleVariable<int32> CVarDreamUIParallelRaycastMinCanvases(
 	TEXT("tests stay on the game thread. 0: all on the game thread."),
 	ECVF_Default);
 #include "SceneView.h"
+
+static TAutoConsoleVariable<int32> CVarDreamUIWorldRayIndex(
+	TEXT("r.DreamUI.WorldRayIndex"), 1,
+	TEXT("Share a world-space hit bounds hierarchy across pointers. 0: scan all roots for each pointer."),
+	ECVF_Default);
 
 UDreamWorldSpaceRaycaster::UDreamWorldSpaceRaycaster()
 {
@@ -106,8 +113,16 @@ bool UDreamWorldSpaceRaycaster::GenerateRay(UDreamPointerEventData* InPointerEve
 void UDreamWorldSpaceRaycaster::Raycast(UDreamPointerEventData* InPointerEventData, FVector& OutRayOrigin, FVector& OutRayDirection, FVector& OutRayEnd, TArray<FDreamUIHitResult>& OutHitResultArray)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_WorldSpaceRaycast);
+	LastRaycastStats = {};
+	LastWorldHitComponent.Reset();
 	UDreamUIManagerWorldSubsystem* Manager = UDreamUIManagerWorldSubsystem::GetInstance(GetWorld());
-	if (Manager == nullptr)return;
+	if (!Manager || !GenerateRay(InPointerEventData, OutRayOrigin, OutRayDirection, OutRayEnd, CurrentRayLength))
+	{
+		return;
+	}
+	++LastRaycastStats.RaysGenerated;
+	CurrentRayOrigin = OutRayOrigin;
+	CurrentRayDirection = OutRayDirection;
 
 	// Collected per canvas and appended, because RaycastUI both APPENDS to and SORTS the array it is
 	// given: handing it the accumulating array would re-sort everything found so far by the hit order
@@ -123,14 +138,34 @@ void UDreamWorldSpaceRaycaster::Raycast(UDreamPointerEventData* InPointerEventDa
 	 * from memory each -- and the answer says too whether the canvas's widget stands alone at the top of its tree, so that
 	 * the thread gathering from it prepares it: nothing above it is another tree's (PrepareRaycastTree).
 	 */
-	enum class ETraced : uint8 { No, Alone, UnderAnother };
+	enum class ETraced : uint8 { No, OtherChannel, Alone, UnderAnother };
 	const TArray<UDreamCanvas*>& AllCanvases = Manager->GetAllCanvasesResolved();
 	const int32 MinCanvases = CVarDreamUIParallelRaycastMinCanvases.GetValueOnGameThread();
 	const bool bParallel = MinCanvases > 0 && AllCanvases.Num() >= MinCanvases && FApp::ShouldUseThreadingForPerformance();
 	const ETraceTypeQuery Channel = TraceChannel.GetValue();
 	TArray<UDreamCanvas*> TracedCanvases;
 	TArray<ETraced> TracedHow;
-	if (bParallel)
+	LastRaycastStats.RegisteredCanvases = AllCanvases.Num();
+	UDreamUIInputSubsystem* Input = CVarDreamUIWorldRayIndex.GetValueOnGameThread() != 0
+		? GetWorld()->GetSubsystem<UDreamUIInputSubsystem>() : nullptr;
+	if (Input)
+	{
+		if (!Input->WorldRayIndex)
+		{
+			Input->WorldRayIndex = MakeShared<FDreamWorldRayIndex>();
+		}
+		Input->WorldRayIndex->Query(*Manager, AllCanvases, bParallel,
+			Channel, OutRayOrigin, OutRayEnd, TracedCanvases, LastRaycastStats);
+		if (bParallel && TracedCanvases.Num() >= MinCanvases)
+		{
+			for (UDreamCanvas* Canvas : TracedCanvases)
+			{
+				const UDreamWidget* Widget = Canvas->GetWidget();
+				TracedHow.Add(Widget && !Widget->GetParent() ? ETraced::Alone : ETraced::UnderAnother);
+			}
+		}
+	}
+	else if (bParallel)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_ParallelTracedCanvases);
 		TArray<UDreamCanvas*> Resolved;
@@ -142,8 +177,13 @@ void UDreamWorldSpaceRaycaster::Raycast(UDreamPointerEventData* InPointerEventDa
 			// Resolved already, a canvas that is garbage left out (GetAllCanvasesResolved). Nothing asked here writes anything
 			// once a canvas knows its root and widget, which it does from its first update.
 			UDreamCanvas* const Canvas = AllCanvases[Index];
-			if (Canvas == nullptr || !Canvas->IsRootCanvas() || !Canvas->IsRenderToWorldSpace() || Canvas->GetTraceChannel() != Channel)
+			if (Canvas == nullptr || !Canvas->IsRootCanvas() || !Canvas->IsRenderToWorldSpace())
 			{
+				return;
+			}
+			if (Canvas->GetTraceChannel() != Channel)
+			{
+				How[Index] = ETraced::OtherChannel;
 				return;
 			}
 			const UDreamWidget* Widget = Canvas->GetWidget();
@@ -154,6 +194,8 @@ void UDreamWorldSpaceRaycaster::Raycast(UDreamPointerEventData* InPointerEventDa
 		{
 			if (How[Index] != ETraced::No)
 			{
+				++LastRaycastStats.WorldRoots;
+				if (How[Index] == ETraced::OtherChannel)continue;
 				TracedCanvases.Add(Resolved[Index]);
 				TracedHow.Add(How[Index]);
 			}
@@ -167,15 +209,15 @@ void UDreamWorldSpaceRaycaster::Raycast(UDreamPointerEventData* InPointerEventDa
 			if (Canvas == nullptr)continue;
 			if (!Canvas->IsRootCanvas())continue;
 			if (!Canvas->IsRenderToWorldSpace())continue;
+			++LastRaycastStats.WorldRoots;
 			if (Canvas->GetTraceChannel() != Channel)continue;
 			TracedCanvases.Add(Canvas);
 			TracedHow.Add(ETraced::UnderAnother);
 		}
 	}
-	if (TracedCanvases.Num() > 0 && GenerateRay(InPointerEventData, OutRayOrigin, OutRayDirection, OutRayEnd, CurrentRayLength))
+	LastRaycastStats.CandidateRoots = TracedCanvases.Num();
+	if (!TracedCanvases.IsEmpty())
 	{
-		CurrentRayOrigin = OutRayOrigin;
-		CurrentRayDirection = OutRayDirection;
 		// Each tree's cheap tests on its own, on as many threads as there are when there are many: with a thousand world
 		// panels they are most of a trace, and nearly every visual fails them. Then the exact tests of what is left, one
 		// canvas after another as before, on the game thread, where a custom raycast may run a Blueprint.
@@ -218,6 +260,7 @@ void UDreamWorldSpaceRaycaster::Raycast(UDreamPointerEventData* InPointerEventDa
 			{
 				continue;
 			}
+			LastRaycastStats.CandidateVisuals += Candidates[Index].Num();
 			CanvasHitResultArray.Reset();
 			RaycastCandidates(Candidates[Index], OutRayOrigin, OutRayEnd, CanvasHitResultArray);
 			OutHitResultArray.Append(CanvasHitResultArray);
@@ -230,7 +273,8 @@ void UDreamWorldSpaceRaycaster::Raycast(UDreamPointerEventData* InPointerEventDa
 		// before tracing, so passing the collected hits in would throw every one of them away.
 		TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_RaycastWorld);
 		TArray<FDreamUIHitResult> WorldHitResultArray;
-		RaycastWorld(InPointerEventData, false, TraceChannel, OutRayOrigin, OutRayDirection, OutRayEnd, WorldHitResultArray);
+		++LastRaycastStats.WorldTraces;
+		RaycastWorldAlongRay(false, Channel, OutRayOrigin, OutRayEnd, WorldHitResultArray);
 		OutHitResultArray.Append(WorldHitResultArray);
 	}
 

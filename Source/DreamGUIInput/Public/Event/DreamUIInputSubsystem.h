@@ -252,6 +252,10 @@ public:
 	//~ End UDreamUIInputServices
 
 private:
+	friend class UDreamWorldSpaceRaycaster;
+	/** Shared by all players and pointers in this world. Owns bounds and registry indices only. */
+	TSharedPtr<struct FDreamWorldRayIndex> WorldRayIndex;
+
 	/** EnsureInteractionForPlayer, with the overlay root a screen raycaster made for it is to project through. */
 	void EnsureInteraction(int32 InUserIndex, EDreamInteractionKind InKind, UDreamCanvas* InScreenRootCanvas);
 	/**

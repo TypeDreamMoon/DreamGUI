@@ -3,6 +3,7 @@
 
 #include "Core/Components/DreamVisual.h"
 #include "Core/DreamUITextData.h"
+#include "Core/DreamUIManager.h"
 #include "Core/Text/DreamTextPaint.h"
 #include "Engine/World.h"
 #include "DreamGUI.h"
@@ -126,6 +127,7 @@ void UDreamVisual::PostReinitProperties()
 void UDreamVisual::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
+	NotifyHitGeometryChanged();
 	if (!this->GetName().StartsWith("Default__") && MarksAllDirtyOnPropertyEdit(PropertyChangedEvent))
 	{
 		MarkAllDirty();
@@ -413,12 +415,37 @@ void UDreamVisual::SetAlpha(float Value)
 
 void UDreamVisual::SetRaycastTarget(bool Value)
 {
-	bRaycastTarget = Value;
+	if (bRaycastTarget != Value)
+	{
+		bRaycastTarget = Value;
+		NotifyHitGeometryChanged();
+	}
+}
+
+void UDreamVisual::NotifyHitGeometryChanged() const
+{
+	if (IsRegisteredToCanvas())
+	{
+		UDreamUIManagerWorldSubsystem::BumpHitTestGenerationFor(GetWidget());
+	}
+}
+
+void UDreamVisual::SetRaycastType(EDreamVisualRaycastType Value)
+{
+	if (RaycastType != Value)
+	{
+		RaycastType = Value;
+		NotifyHitGeometryChanged();
+	}
 }
 
 void UDreamVisual::SetCustomRaycastObject(UDreamVisualCustomRaycast* Value)
 {
-	CustomRaycastObject = Value;
+	if (CustomRaycastObject != Value)
+	{
+		CustomRaycastObject = Value;
+		NotifyHitGeometryChanged();
+	}
 }
 
 void UDreamVisual::SetColorMultiplier(const FLinearColor& Value)

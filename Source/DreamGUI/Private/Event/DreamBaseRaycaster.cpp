@@ -341,6 +341,16 @@ void UDreamBaseRaycaster::RaycastWorld(UDreamPointerEventData* InPointerEventDat
 	CurrentRayOrigin = OutRayOrigin;
 	CurrentRayDirection = OutRayDirection;
 
+	RaycastWorldAlongRay(InRequireFaceIndex, InTraceChannel, OutRayOrigin, OutRayEnd, OutHitResultArray);
+}
+
+void UDreamBaseRaycaster::RaycastWorldAlongRay(bool InRequireFaceIndex, ETraceTypeQuery InTraceChannel, const FVector& InRayOrigin, const FVector& InRayEnd, TArray<FDreamUIHitResult>& OutHitResultArray)
+{
+	OutHitResultArray.Reset();
+	LastWorldHitComponent.Reset();
+	UWorld* World = GetWorld();
+	if (!World)return;
+
 	FCollisionQueryParams QueryParams(SCENE_QUERY_STAT(DreamUIRaycastWorld), true);
 	QueryParams.bReturnFaceIndex = InRequireFaceIndex;
 	// The actor the raycaster rides on is the one holding the ray source -- a motion controller, a
@@ -358,7 +368,7 @@ void UDreamBaseRaycaster::RaycastWorld(UDreamPointerEventData* InPointerEventDat
 	// BLOCKING hit, and that is exactly what a single trace answers with. Anything behind it is behind a
 	// wall; the input module only ever reads the nearest hit anyway.
 	FHitResult WorldHit;
-	if (!World->LineTraceSingleByChannel(WorldHit, OutRayOrigin, OutRayEnd,
+	if (!World->LineTraceSingleByChannel(WorldHit, InRayOrigin, InRayEnd,
 		UEngineTypes::ConvertToCollisionChannel(InTraceChannel), QueryParams))
 	{
 		return;//nothing solid in the way, so the UI behind is reachable

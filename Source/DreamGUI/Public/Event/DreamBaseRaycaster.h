@@ -141,6 +141,9 @@ protected:
 	 */
 	void RaycastWorld(UDreamPointerEventData* InPointerEventData, bool InRequireFaceIndex, ETraceTypeQuery InTraceChannel, FVector& OutRayOrigin, FVector& OutRayDirection, FVector& OutRayEnd, TArray<FDreamUIHitResult>& OutHitResultArray);
 
+	/** Trace an already generated segment. Tracing a second device sample could pick a different pose than the UI ray. */
+	void RaycastWorldAlongRay(bool InRequireFaceIndex, ETraceTypeQuery InTraceChannel, const FVector& InRayOrigin, const FVector& InRayEnd, TArray<FDreamUIHitResult>& OutHitResultArray);
+
 	/** The latest RaycastWorld call's hit, kept for GetWorldHitComponent: what it struck, and how to recognise it. */
 	TWeakObjectPtr<UPrimitiveComponent> LastWorldHitComponent;
 	float LastWorldHitDistance = 0.0f;

@@ -734,6 +734,12 @@ void UDreamWidget::CalculateObjectToWorldTransform(bool /*bPropagateToChildren*/
 	// is what the render-layer rules go by: a widget inside a layer is drawn again only when something
 	// between the layer and it moved on its own.
 	bOwnTransformChanged = true;
+	// A second pointer can trace before the flush, or between moves of an already stale render layer.
+	UDreamUIManagerWorldSubsystem* Manager = RegisteredManager.Get();
+	if (Manager != nullptr)
+	{
+		Manager->BumpHitTestBounds(RenderCanvas);
+	}
 	// Already stale and pending means the whole subtree is: a widget animated on several channels, or
 	// laid out and then animated, walks its subtree once however often it is written before it is read.
 	const bool bWasStaleAndPending = bWorldTransformDirty && bTransformChangePending;
@@ -769,7 +775,6 @@ void UDreamWidget::CalculateObjectToWorldTransform(bool /*bPropagateToChildren*/
 		}
 		return;
 	}
-	UDreamUIManagerWorldSubsystem* Manager = RegisteredManager.Get();
 	if (Manager != nullptr && Manager->DefersTransformChanges())
 	{
 		Manager->AddTransformChangeRoot(this);

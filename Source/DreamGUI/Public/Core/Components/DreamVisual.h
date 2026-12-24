@@ -119,6 +119,8 @@ protected:
 	 */
 	virtual bool MarksAllDirtyOnPropertyEdit(const FPropertyChangedEvent& InEvent) const { return true; }
 #endif
+	/** Call when a derived visual changes its answer to GetHitGeometryFitsWidgetRect. */
+	void NotifyHitGeometryChanged() const;
 	EDreamVisualType VisualType = EDreamVisualType::None;
 
 	/**
@@ -170,7 +172,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DreamGUI")
 	void SetRaycastTarget(bool Value);
 	UFUNCTION(BlueprintCallable, Category = "DreamGUI")
-	void SetRaycastType(EDreamVisualRaycastType Value) { RaycastType = Value; }
+	void SetRaycastType(EDreamVisualRaycastType Value);
 	/** Set custom raycast object to handle raycast behaviour, only valid if RaycastType is Custom */
 	UFUNCTION(BlueprintCallable, Category = "DreamGUI")
 	void SetCustomRaycastObject(UDreamVisualCustomRaycast* Value);

@@ -201,7 +201,34 @@ public:
 	 * moved since its last trace -- an idle screen costs no raycasts.
 	 */
 	uint64 GetHitTestGeneration()const{ return HitTestGeneration; }
-	void BumpHitTestGeneration(){ ++HitTestGeneration; }
+	void BumpHitTestGeneration(){ ++HitTestGeneration; HitBoundsTrackedSince = MAX_uint64; }
+	/**
+	 * Placement changes can refit just the affected trees of the shared world ray index.
+	 * The ordinary generation still moves for every reader. Keep a bounded list only after
+	 * a query asks for it. Structural changes or a burst of motion force a full gather.
+	 */
+	void BumpHitTestBounds(const TWeakObjectPtr<UDreamCanvas>& Canvas)
+	{
+		++HitTestGeneration;
+		if (HitBoundsTrackedSince == MAX_uint64)return;
+		if (Canvas.IsExplicitlyNull() || HitBoundsChanged.Num() >= 256)
+		{
+			HitBoundsTrackedSince = MAX_uint64;
+		}
+		else if (HitBoundsChanged.IsEmpty() || HitBoundsChanged.Last() != Canvas)
+		{
+			HitBoundsChanged.Add(Canvas);
+		}
+	}
+	const TArray<TWeakObjectPtr<UDreamCanvas>>* GetHitBoundsChangedSince(uint64 Generation) const
+	{
+		return Generation != MAX_uint64 && HitBoundsTrackedSince == Generation ? &HitBoundsChanged : nullptr;
+	}
+	void TrackHitBoundsChanges()
+	{
+		HitBoundsTrackedSince = HitTestGeneration;
+		HitBoundsChanged.Reset();
+	}
 	/** BumpHitTestGeneration on InWorldContext's manager, when it has one. */
 	static void BumpHitTestGenerationFor(const UObject* InWorldContext);
 
@@ -471,6 +498,8 @@ private:
 	void RunLayoutPasses(int32& InOutPassesThisTick);
 	/** See GetHitTestGeneration. */
 	uint64 HitTestGeneration = 0;
+	uint64 HitBoundsTrackedSince = MAX_uint64;
+	TArray<TWeakObjectPtr<UDreamCanvas>> HitBoundsChanged;
 	/**
 	 * The widgets whose own transform changed since the last flush, in the order they changed, weakly and
 	 * with repeats: a flush skips one it has already reached. See FlushTransformChanges.
