@@ -81,6 +81,42 @@ that fails those checks is skipped with a warning to protect the other eye. Miss
 auxiliary data leave the UI without scene occlusion. Compare the UE renderer backend or a plane surface on devices
 where the extension cannot draw. Inspect both eyes on an actual headset before enabling a configuration in a game.
 
+## Launch the development test panel
+
+Use a dedicated test map or the minimal [test host](../tools/tests.md#the-test-host) with
+`/Engine/Maps/Entry`. Pass `-game -DreamXRSmoke` to an editor build or add the following to
+DefaultEngine.ini for a dedicated Development package.
+
+```ini
+[DreamGUI.XRSmoke]
+Enabled=True
+```
+
+This opt-in scene supplies its own camera and world canvas. It takes the local view target. Leave it
+off in a production project. The subsystem is disabled in Shipping. An XR device gets controller Aim
+and one-second head-gaze dwell. Trigger input depends on the host mapping the corresponding Oculus
+Touch trigger keys. Point at LEFT, GAZE or RIGHT, wait for the fill, look away and return.
+The selected tile changes colour and increments its counter exactly once per dwell.
+
+For a desktop simulation use `-game -NoHMD -DreamXRSmoke`. The arrow keys turn the camera.
+`-DreamXRSmokeCapture` additionally requests a screenshot of this **desktop preview** after the second
+report and exits the game process after the next report. It does not take a screenshot of a tracked headset.
+The log category `LogDreamXRSmoke` records stereo and tracking availability, trigger or gaze source,
+cumulative hit and click counts, and average application frame interval. The timing includes the whole
+application. For device evidence look for `stereo=1 hmdTracked=1 preview=0`, then verify a click from
+each intended source. A launch event alone establishes none of those checks.
+
+For an Android test host enable OpenXR, Start in VR, arm64, Vulkan and **Package for Meta Quest** in the
+host. Use a separate application ID and a single APK with game data inside. A file-only check is available
+before installation.
+
+```powershell
+pwsh -NoProfile -File Tools/Tests/Test-DreamGUIQuestPackage.ps1 -Apk '<path to development APK>' -Package '<test application id>'
+```
+
+The check reads the package signature, name, activity, manifest, arm64 libraries and embedded game data.
+It never contacts a device. Restore the regular host settings before running the desktop automation suite.
+
 ## Verify a device build
 
 Run the `DreamGUI.XR.` and `DreamGUI.XRPointer.` automation filters. The synthetic pixel fixture needs a real RHI.
