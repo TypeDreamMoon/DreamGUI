@@ -100,13 +100,29 @@ bool UDreamXRSurfaceComponent::SetSurfaceSettings(const FDreamXRSurfaceSettings&
 	{
 		return false;
 	}
+	const FDreamXRSurfaceSettings Previous = SurfaceSettings;
 	SurfaceSettings = InSettings;
-	if (!IsRegistered() || !LoadedWidget.IsValid())
+	if (!IsRegistered())
 	{
 		return true;
 	}
+	if (!LoadedWidget.IsValid())
+	{
+		// A presenter initially missing its custom mesh may already have a widget class.
+		if (WidgetClass != nullptr && GetWorld() && GetWorld()->IsGameWorld())
+		{
+			RebuildTree();
+			return LoadedWidget.IsValid();
+		}
+		return true;
+	}
 	TGuardValue<bool> Guard(bLoading, true);
-	return BuildSurface();
+	if (!BuildSurface())
+	{
+		SurfaceSettings = Previous;
+		return false;
+	}
+	return true;
 }
 
 void UDreamXRSurfaceComponent::OnRegister()
@@ -329,12 +345,12 @@ void UDreamXRSurfaceComponent::SyncPresentation()
 	{
 		return;
 	}
-	const bool bVisible = IsVisible() && GetWidgetVisible() && IsValid(GetOwner()) && !GetOwner()->IsHidden();
-	if (SurfaceActor->IsHidden() == bVisible)
+	const bool bSurfaceVisible = IsVisible() && GetWidgetVisible() && IsValid(GetOwner()) && !GetOwner()->IsHidden();
+	if (SurfaceActor->IsHidden() == bSurfaceVisible)
 	{
-		SurfaceActor->SetActorHiddenInGame(!bVisible);
+		SurfaceActor->SetActorHiddenInGame(!bSurfaceVisible);
 	}
-	const bool bEnableInput = bVisible && IsValid(Interaction);
+	const bool bEnableInput = bSurfaceVisible && IsValid(Interaction);
 	if (SurfaceActor->GetActorEnableCollision() != bEnableInput)
 	{
 		SurfaceActor->SetActorEnableCollision(bEnableInput);
@@ -353,7 +369,7 @@ void UDreamXRSurfaceComponent::SyncPresentation()
 		StereoLayer->SetPriority(SurfaceSettings.LayerPriority);
 		StereoLayer->bSupportsDepth = SurfaceSettings.bSupportsDepth;
 		StereoLayer->bLiveTexture = SurfaceSettings.UpdateMode != EDreamCanvasRenderTargetUpdateMode::WhenRequest;
-		StereoLayer->SetVisibility(bVisible);
+		StereoLayer->SetVisibility(bSurfaceVisible);
 		StereoLayer->RegisterComponent();
 		PendingCopies = 2;
 	}
@@ -365,7 +381,7 @@ void UDreamXRSurfaceComponent::SyncPresentation()
 
 	if (IsValid(StereoLayer))
 	{
-		StereoLayer->SetVisibility(bVisible);
+		StereoLayer->SetVisibility(bSurfaceVisible);
 		if (PendingCopies > 0)
 		{
 			StereoLayer->MarkTextureForUpdate();
