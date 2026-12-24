@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUIExtensions/Public/Extensions/DreamWorldInstancesComponent.h,DreamGUIExtensions,hardware instanced world markers
+Source/DreamGUIExtensions/Private/Extensions/DreamWorldInstancesComponent.cpp,DreamGUIExtensions,hardware instanced world markers
 Source/DreamGUIXR/Private/DreamWorldUIDiagnostics.cpp,DreamGUIXR,world panel diagnostics
 Source/DreamGUIXR/Public/DreamXRSurfaceComponent.h,DreamGUIXR,curved panel and compositor presentation
 Source/DreamGUIXR/Private/DreamXRSurfaceComponent.cpp,DreamGUIXR,curved panel and compositor presentation
