@@ -346,9 +346,9 @@ namespace DreamWorldUIDiagnostics
 				const FVector Start = Ray->GetRayOrigin();
 				const FVector Direction = Ray->GetRayDirection();
 				FVector End = Start + Direction * Ray->GetRayLength();
-				FVector Normal;
+				FVector Normal = FVector::ZeroVector;
 				UDreamWidget* Widget = nullptr;
-				FVector Hit;
+				FVector Hit = FVector::ZeroVector;
 				const bool bHit = XR && XR->GetPointerHit(Widget, Hit, Normal);
 				if (bHit) End = Hit;
 				if (Start.ContainsNaN() || End.ContainsNaN()) continue;
