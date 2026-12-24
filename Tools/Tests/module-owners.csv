@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUIExtensions/Public/Extensions/DreamWorldBatch.h,DreamGUIExtensions,shared world bar and icon geometry
+Source/DreamGUIExtensions/Private/Extensions/DreamWorldBatch.cpp,DreamGUIExtensions,shared world bar and icon geometry
 Source/DreamGUIInput/Private/Event/DreamWorldRayIndex.h,DreamGUIInput,shared world ray bounds
 Source/DreamGUIInput/Private/Event/DreamWorldRayIndex.cpp,DreamGUIInput,shared world ray bounds
 Source/DreamGUI/Public/Core/DreamWorldLOD.h,DreamGUI,world panel visibility and content scheduling
