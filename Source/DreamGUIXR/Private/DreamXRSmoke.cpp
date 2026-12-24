@@ -46,7 +46,7 @@ namespace DreamXRSmokeLocal
 		return Widget;
 	}
 
-	UDreamRectBlock* Rect(UDreamWidget* Widget, FColor Color, float Radius, bool bTarget = false)
+	UDreamRectBlock* MakeSmokeTileRect(UDreamWidget* Widget, FColor Color, float Radius, bool bTarget = false)
 	{
 		UDreamRectBlock* Block = Widget->CreateNewVisual<UDreamRectBlock>();
 		Block->SetRaycastTarget(bTarget);
@@ -132,15 +132,15 @@ bool UDreamXRSmoke::Start(APlayerController* Player)
 		return false;
 	}
 
-	Rect(Child(Panel, TEXT("Board"), 0, 0, 1200, 680), Ink, 38);
+	MakeSmokeTileRect(Child(Panel, TEXT("Board"), 0, 0, 1200, 680), Ink, 38);
 	Label(Panel, TEXT("DreamGUI    /    XR input"), 0, 253, 1110, 56, Paper);
 	Label(Panel, TEXT("Look at a tile for one second, or aim and press the trigger."), 0, 173, 1140, 32, Muted);
 	for (int32 Index = 0; Index < 3; ++Index)
 	{
 		FProbe& Probe = Probes[Index];
 		UDreamWidget* Tile = Child(Panel, Names[Index], (Index - 1) * 368, 0, 340, 236);
-		Probe.Tile = Rect(Tile, FColor(36, 52, 81), 22, true);
-		Rect(Child(Tile, TEXT("Tab"), 0, 105, 104, 8), Accents[Index], 4);
+		Probe.Tile = MakeSmokeTileRect(Tile, FColor(36, 52, 81), 22, true);
+		MakeSmokeTileRect(Child(Tile, TEXT("Tab"), 0, 105, 104, 8), Accents[Index], 4);
 		Label(Tile, Names[Index], 0, 59, 320, 32, Accents[Index]);
 		Probe.Counter = Label(Tile, TEXT("0"), 0, -34, 316, 78, Paper);
 		Tile->AddComponent<UUIEventTrigger>()->GetOnPointerClickEvent().AddUObject(this, &UDreamXRSmoke::Click, Index);
@@ -154,16 +154,16 @@ bool UDreamXRSmoke::Start(APlayerController* Player)
 		Ray->RegisterComponent();
 		Probe.Pointer = Ray;
 	}
-	Rect(Child(Panel, TEXT("DwellTrack"), 0, -160, 1076, 10), FColor(46, 64, 91), 5);
+	MakeSmokeTileRect(Child(Panel, TEXT("DwellTrack"), 0, -160, 1076, 10), FColor(46, 64, 91), 5);
 	Progress = Child(Panel, TEXT("DwellFill"), 0, -160, 1, 10);
-	Rect(Progress.Get(), Accents[1], 5);
+	MakeSmokeTileRect(Progress.Get(), Accents[1], 5);
 	Status = Label(Panel, TEXT("Waiting for tracking"), 0, -231, 1150, 31, Paper);
 	Label(Panel, TEXT("Move away and return to repeat"), 0, -283, 1080, 26, Muted);
 	for (int32 Index = 0; Index < 3; ++Index)
 	{
 		UDreamWidget* Dot = Child(Panel, TEXT("Cursor"), 0, 0, 24, 24);
-		Rect(Dot, Ink, 12);
-		Rect(Child(Dot, TEXT("Centre"), 0, 0, 16, 16), Accents[Index], 8);
+		MakeSmokeTileRect(Dot, Ink, 12);
+		MakeSmokeTileRect(Child(Dot, TEXT("Centre"), 0, 0, 16, 16), Accents[Index], 8);
 		Dot->SetVisibility(EDreamWidgetVisibility::Hidden);
 		Probes[Index].Marker = Dot;
 	}
