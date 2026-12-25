@@ -56,7 +56,9 @@ render rotation, scale and visual colour. Avoid concurrent tweens on those chann
 
 `GetGpuCount` reports eligible bindings. `RectAnimatedInstances` in `DreamUI.Stats` reports instances actually
 submitted with the animated shader. The wireframe and mesh-edge debug views use the underlying mesh pose.
-The mobile ES 3.1 renderer uses the CPU path.
+Android Vulkan ES 3.1 uses the same vertex animation when the rectangle qualifies for instancing.
+Android OpenGL ES and desktop ES 3.1 previews use the CPU path. In stereo, the counter can include
+both eyes. Use the number of bindings for logical buttons and the renderer counters for submitted work.
 
 ## Tweens
 

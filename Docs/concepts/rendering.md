@@ -122,7 +122,9 @@ The widget, its layout, interaction and shape data keep their identities. The re
 and a stream of affine positions, bounding UVs, colour and row indices for compatible sections. A change of
 eligibility invalidates the stream, including when the vertex bytes happen to be unchanged.
 
-This path requires an SM5 or higher view, the built-in renderer, an alpha rectangle using the default
+This path supports SM5 or higher views and Android Vulkan ES 3.1 on the device. Both the static and
+animated vertex shaders are cooked for Android Vulkan. Desktop ES 3.1 previews and Android OpenGL ES
+use the mesh path. Instancing requires the built-in renderer, an alpha rectangle using the default
 shape asset and a supported quad. A custom material, geometry modifier, shape blend or deformation can
 require the mesh path. The renderer preserves the CPU mesh for unsupported views. Use
 `SetUseRectInstancing(false)` to return to ordinary mesh rendering.

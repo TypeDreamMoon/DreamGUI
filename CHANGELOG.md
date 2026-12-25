@@ -16,8 +16,8 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 - [Shared rectangle clocks](Docs/concepts/animation.md#rectangle-clocks) animate angle, scale, colour and
   pulses on eligible hardware instances. CPU sampling keeps pointer hits in step with the displayed pose.
 - [Rectangle instancing](Docs/concepts/rendering.md#instancing-compatible-rectangles) adds an opt-in
-  hardware path on SM5 and higher with ordered merging across compatible world canvases. Per-view counters
-  report actual instance submissions and stream uploads.
+  hardware path on SM5 or higher and on Android Vulkan ES 3.1. Ordered runs merge across compatible
+  world canvases. Per-view counters report actual instance submissions and stream uploads.
 - [Large canvases](Docs/guides/world-performance.md#pointer-cost) use a local ray index with conservative
   motion bounds and scan fallback. Candidate diagnostics report index maintenance and the number of
   visuals tested.
