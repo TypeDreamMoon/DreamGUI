@@ -109,6 +109,9 @@ public:
 
 protected:
 	friend class FDreamVisualBatchMeshCustomization;
+	friend class FDreamUIDrawCall;
+	/** Like GetGeometryForBatching, counting copies locally for a group of visuals refreshed on one task. */
+	TSharedPtr<const FDreamUIGeometry> CollectBatchGeometry(int32& InOutCopies);
 	virtual void BeginPlay() override;
 	virtual void EndPlay() override;
 #if WITH_EDITOR
@@ -154,7 +157,7 @@ public:
 	virtual void MarkAllDirty()override;
 	FDreamUIGeometry* GetGeometry()const { return UIGeometry.Get(); }
 	/**
-	 * The geometry as the draw-call batching is to see it, asked on the game thread once the vertices are transformed:
+	 * The geometry as the draw-call batching is to see it, asked after transforms finish, once per visual at a time:
 	 * the copy made the last time, while the geometry still holds what that copy holds, and a new copy when it does
 	 * not. A copy is never written once made -- the batching reads it on a worker thread, and draw calls keep it -- so
 	 * an element that did not change is handed over again without being copied again.

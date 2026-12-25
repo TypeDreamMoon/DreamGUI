@@ -151,7 +151,14 @@ public:
 	 */
 	bool bPatchClaimedMeshSection = false;
 
+	/** Fixed at batching time. Recompute refresh eligibility if the list is replaced. */
 	TArray<TWeakObjectPtr<UDreamVisualBatchMesh>> BatchMeshVisualArray;
+	/** Check keys once, without resolving any UObject on the batching thread. */
+	void PrepareParallelRefresh();
+	bool IsParallelRefreshCandidate() const { return bDistinctRefreshTargets; }
+private:
+	bool bDistinctRefreshTargets = false;
+public:
 	/**
 	 * The geometries this draw call was built from, in hierarchy order: the visuals' copies, shared and never written.
 	 * Two draw calls built from the same list hold the same vertices, which is how a mesh section built from one is

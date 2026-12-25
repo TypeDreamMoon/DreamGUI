@@ -13,6 +13,7 @@
 #include "Core/DreamUIDrawCall.h"
 #include "Core/DreamUIGeometry.h"
 #include "Engine/Texture2D.h"
+#include "Lifecycle/DreamLifecycleFixtures.h"
 
 /*
  * The stages between "the canvas has geometry" and "the mesh component has sections": the off-thread
@@ -347,6 +348,64 @@ bool FDreamDrawCallRefreshLeavesUnchangedDrawCallsTest::RunTest(const FString& P
 	TestTrue(TEXT("...and the draw call holds the visual's new copy"), DrawCall.BatchMeshGeometryArray[1] == Second->GetGeometryForBatching());
 	TestTrue(TEXT("...whose triangles are the ones the buffer has"), DrawCall.bTrianglesAsBuilt);
 	TestFalse(TEXT("Asked again with nothing new, it has nothing to do"), DrawCall.CopyBatchMeshGeometry());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamDrawCallParallelSnapshotTest,
+	"DreamGUI.Canvas.ALargeDrawRefreshesInOrderAndRepeatedVisualsStaySerial",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamDrawCallParallelSnapshotTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamDrawCallPipelineTestLocal;
+	const DreamTests::Lifecycle::FScopedConsoleVariable Parallel(TEXT("r.DreamUI.ParallelGeometryRefreshMin"), 1);
+	TArray<FDreamUIRenderData> Entries;
+	// Three full chunks and a partial one. Quads deliberately overlap in draw order.
+	for (int32 Index = 0; Index < 773; ++Index)
+	{
+		UDreamVisualBatchMesh* Visual = MakeVisualWithGeometry(MakeQuad(FVector2D(-10.0, -10.0), FVector2D(10.0, 10.0)));
+		FDreamUIRenderData& Entry = Entries.Emplace_GetRef(EDreamUIDrawCallType::BatchMesh);
+		Entry.BatchMeshVisualObject = Visual;
+		Entry.BatchMeshGeometry = Visual->GetGeometryForBatching();
+	}
+	TArray<FDreamUIDrawCall> Draws;
+	Batch(Entries, Draws);
+	if (!TestEqual(TEXT("One large draw"), Draws.Num(), 1)) return false;
+	FDreamUIDrawCall& Draw = Draws[0];
+	TestTrue(TEXT("Every target is independent"), Draw.IsParallelRefreshCandidate());
+	for (int32 Index = 0; Index < Entries.Num(); ++Index)
+	{
+		FDreamUIGeometry& Geometry = *Entries[Index].BatchMeshVisualObject->GetGeometry();
+		Geometry.Vertices[0].Position.Y = static_cast<float>(Index);
+		Geometry.Vertices[0].Color = FColor::Red;
+	}
+	if (!TestTrue(TEXT("Collected every change"), Draw.CopyBatchMeshGeometry(true))) return false;
+	TestFalse(TEXT("No second upload without changes"), Draw.CopyBatchMeshGeometry(true));
+	Draw.CombineIfPending();
+	if (!TestEqual(TEXT("All vertices preserved"), Draw.CombinedBatchMeshGeometryVertices.Num(), 4 * Entries.Num())) return false;
+	bool bAllInOrder = true;
+	for (int32 Index = 0; Index < Entries.Num(); ++Index)
+	{
+		const FDreamUIMeshVertex& Vertex = Draw.CombinedBatchMeshGeometryVertices[Index * 4];
+		bAllInOrder &= Vertex.Position.Y == static_cast<float>(Index) && Vertex.Color == FColor::Red
+			&& Entries[Index].BatchMeshGeometry->Vertices[0].Color == FColor::White;
+	}
+	TestTrue(TEXT("Draw order and the earlier snapshots survived"), bAllInOrder);
+
+	// A missing target at the end must leave the first target's new tint out of the draw call.
+	Entries[0].BatchMeshVisualObject->GetGeometry()->Vertices[0].Color = FColor::Blue;
+	Draw.BatchMeshVisualArray.Last().Reset();
+	Draw.PrepareParallelRefresh();
+	TestFalse(TEXT("Lost visual aborts publication"), Draw.CopyBatchMeshGeometry(true));
+	TestEqual(TEXT("No partial recolour"), Draw.BatchMeshGeometryArray[0]->Vertices[0].Color, FColor::Red);
+
+	Draw.BatchMeshVisualArray.Last() = Draw.BatchMeshVisualArray[0];
+	Draw.PrepareParallelRefresh();
+	TestFalse(TEXT("Repeated visual across chunks disallows parallel writes"), Draw.IsParallelRefreshCandidate());
+	TestTrue(TEXT("Serial refresh handles repetition"), Draw.CopyBatchMeshGeometry(true));
+	TestTrue(TEXT("Both occurrences use the same blue snapshot"), Draw.BatchMeshGeometryArray[0] == Draw.BatchMeshGeometryArray.Last()
+		&& Draw.BatchMeshGeometryArray[0]->Vertices[0].Color == FColor::Blue);
 	return true;
 }
 

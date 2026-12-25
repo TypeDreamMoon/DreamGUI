@@ -4,6 +4,16 @@
 #include "Core/DreamUIGeometry.h"
 #include "Core/DreamUIRenderLayerTable.h"
 #include "Core/Components/DreamVisualBatchMesh.h"
+#include "Async/ParallelFor.h"
+#include "DreamUIRender/DreamUIRenderStats.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
+
+static TAutoConsoleVariable<int32> CVarDreamUIParallelGeometryRefreshMin(
+	TEXT("r.DreamUI.ParallelGeometryRefreshMin"),
+	1024,
+	TEXT("Minimum distinct visuals in a draw call for parallel geometry snapshots. 0: collect serially."),
+	ECVF_Default);
 
 namespace DreamUIDrawCallLocal
 {
@@ -57,6 +67,31 @@ namespace DreamUIDrawCallLocal
 	}
 }
 
+void FDreamUIDrawCall::PrepareParallelRefresh()
+{
+	// A visual owns its snapshot cache. A repeated element must never update that cache from two tasks.
+	// The list is fixed from here to the next rebuild. TWeakObjectPtrSetKeyFuncs compares indices and serials.
+	bDistinctRefreshTargets = false;
+	const int32 Minimum = CVarDreamUIParallelGeometryRefreshMin.GetValueOnAnyThread();
+	if (Minimum <= 0 || BatchMeshVisualArray.Num() < Minimum)
+	{
+		return;
+	}
+	using FTarget = TWeakObjectPtr<UDreamVisualBatchMesh>;
+	TSet<FTarget, TWeakObjectPtrSetKeyFuncs<FTarget>> Seen;
+	Seen.Reserve(BatchMeshVisualArray.Num());
+	for (const FTarget& Target : BatchMeshVisualArray)
+	{
+		bool bAlreadySeen = false;
+		Seen.Add(Target, &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			return;
+		}
+	}
+	bDistinctRefreshTargets = true;
+}
+
 bool FDreamUIDrawCall::CopyBatchMeshGeometry(bool bForSection)
 {
 	/**
@@ -75,7 +110,42 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry(bool bForSection)
 	//triangles, so a refresh that walked every geometry wrote each later one at the wrong offset
 	const bool bSkipTrianglelessGeometry = BatchMeshGeometryArray.Num() != 1;
 	TArray<TSharedPtr<const FDreamUIGeometry>, TInlineAllocator<16>> Latest;
-	Latest.Reserve(BatchMeshGeometryArray.Num());
+	const int32 Num = BatchMeshGeometryArray.Num();
+	if (BatchMeshVisualArray.Num() != Num)
+	{
+		return false;
+	}
+	const int32 Minimum = bDistinctRefreshTargets ? CVarDreamUIParallelGeometryRefreshMin.GetValueOnAnyThread() : 0;
+	const bool bParallel = Minimum > 0 && Num >= Minimum && FApp::ShouldUseThreadingForPerformance();
+	if (bParallel)
+	{
+		// TakeDrawCallBatchData drained the transform tasks. The submit waits here, so these unique visuals
+		// have no other writers. Each task owns disjoint slots. Validation and publication stay in draw order.
+		Latest.SetNum(Num);
+		constexpr int32 ChunkSize = 256;
+		ParallelFor(TEXT("DreamUI_CollectBatchGeometry"), FMath::DivideAndRoundUp(Num, ChunkSize), 1,
+			[this, &Latest, Num](int32 Chunk)
+			{
+				const int32 First = Chunk * ChunkSize;
+				const int32 End = FMath::Min(Num, First + ChunkSize);
+				int32 Copies = 0;
+				for (int32 Index = First; Index < End; ++Index)
+				{
+					if (UDreamVisualBatchMesh* Visual = BatchMeshVisualArray[Index].Get())
+					{
+						Latest[Index] = Visual->CollectBatchGeometry(Copies);
+					}
+				}
+				if (Copies != 0)
+				{
+					DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::GeometryCopies, Copies);
+				}
+			});
+	}
+	else
+	{
+		Latest.Reserve(Num);
+	}
 	bool bAnyChanged = false;
 	bool bSameTriangles = true;
 	bool bBoundsChanged = false;
@@ -83,10 +153,14 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry(bool bForSection)
 	for (int geoIndex = 0; geoIndex < BatchMeshGeometryArray.Num(); geoIndex++)
 	{
 		const TSharedPtr<const FDreamUIGeometry>& Built = BatchMeshGeometryArray[geoIndex];
-		if (!Built.IsValid() || !BatchMeshVisualArray.IsValidIndex(geoIndex))return false;
-		UDreamVisualBatchMesh* BatchMeshVisual = BatchMeshVisualArray[geoIndex].Get();
-		if (BatchMeshVisual == nullptr)return false;
-		TSharedPtr<const FDreamUIGeometry> Now = BatchMeshVisual->GetGeometryForBatching();
+		if (!Built.IsValid())return false;
+		if (!bParallel)
+		{
+			UDreamVisualBatchMesh* BatchMeshVisual = BatchMeshVisualArray[geoIndex].Get();
+			if (BatchMeshVisual == nullptr)return false;
+			Latest.Add(BatchMeshVisual->GetGeometryForBatching());
+		}
+		const TSharedPtr<const FDreamUIGeometry>& Now = Latest[geoIndex];
 		if (!Now.IsValid())return false;
 		// Kept in another space than it was batched in -- a render layer came or went -- which only the rebuild that asked
 		// for it can put right.
@@ -114,7 +188,6 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry(bool bForSection)
 			bBoundsChanged |= Now->BoundsMin2DInCanvasSpace != Built->BoundsMin2DInCanvasSpace
 				|| Now->BoundsMax2DInCanvasSpace != Built->BoundsMax2DInCanvasSpace;
 		}
-		Latest.Add(MoveTemp(Now));
 	}
 	if (!bAnyChanged)
 	{

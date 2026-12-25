@@ -3090,6 +3090,7 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 			{
 				continue;
 			}
+			DrawCallItem.PrepareParallelRefresh();
 			if (TakesASectionBack[DrawCallIndex])
 			{
 				DrawCallItem.ApplyBatchMeshBoundsToCombined();

@@ -543,6 +543,17 @@ bool UDreamVisualBatchMesh::GetClipUnderlay(FDreamClipUnderlay& OutUnderlay) con
 
 TSharedPtr<const FDreamUIGeometry> UDreamVisualBatchMesh::GetGeometryForBatching()
 {
+	int32 Copies = 0;
+	TSharedPtr<const FDreamUIGeometry> Result = CollectBatchGeometry(Copies);
+	if (Copies != 0)
+	{
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::GeometryCopies, Copies);
+	}
+	return Result;
+}
+
+TSharedPtr<const FDreamUIGeometry> UDreamVisualBatchMesh::CollectBatchGeometry(int32& InOutCopies)
+{
 	if (!UIGeometry.IsValid())
 	{
 		return nullptr;
@@ -568,7 +579,7 @@ TSharedPtr<const FDreamUIGeometry> UDreamVisualBatchMesh::GetGeometryForBatching
 		}
 		Copy->CopyDataForPrepare(*UIGeometry);
 		GeometryForBatching = MoveTemp(Copy);
-		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::GeometryCopies, 1);
+		++InOutCopies;
 	}
 	return GeometryForBatching;
 }
