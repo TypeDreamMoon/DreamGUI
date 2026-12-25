@@ -1,0 +1,143 @@
+// Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "Misc/AutomationTest.h"
+#include "Core/DreamUIDrawCall.h"
+#include "DreamUIRender/DreamUIMeshVertex.h"
+#include "DreamUIRender/IDreamUIRendererPrimitive.h"
+
+namespace DreamRectInstanceTests
+{
+	TSharedPtr<FDreamUIGeometry> Quad(int32 Row)
+	{
+		auto Geo = MakeShared<FDreamUIGeometry>();
+		Geo->bUseRectInstancing = true;
+		Geo->BoundsMin2DInCanvasSpace = FVector2D(-2.0, -3.0);
+		Geo->BoundsMax2DInCanvasSpace = FVector2D(2.0, 3.0);
+		Geo->TransformRelativeToCanvas = FTransform::Identity;
+		Geo->Triangles = { 0, 3, 2, 0, 1, 3 };
+		for (int32 Index = 0; Index < 4; ++Index)
+		{
+			const float U = static_cast<float>(Index & 1), V = static_cast<float>(Index >> 1);
+			FDreamUIMeshVertex& Vertex = Geo->Vertices.Emplace_GetRef(FVector3f(1.0f, -2.0f + U * 4.0f, -3.0f + V * 6.0f), FColor(7, 55, 99, 128));
+			Vertex.TextureCoordinate[0] = FVector2f(-0.5f + U * 2.0f, 1.25f - V * 1.5f);
+			Vertex.TextureCoordinate[1].X = 7.0f;
+			Vertex.TextureCoordinate[2] = FVector2f(0.125f + U * 0.25f, 0.75f - V * 0.5f);
+			Vertex.TextureCoordinate[3].X = static_cast<float>(Row);
+		}
+		return Geo;
+	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamRectInstancePackingTest,
+	"DreamGUI.Render.RectInstances.PackOnlyUnmodifiedAlphaQuadsInBatchOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamRectInstancePackingTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRectInstanceTests;
+	auto First = Quad(21);
+	auto Second = Quad(13);
+	FDreamUIDrawCall Draw(EDreamUIDrawCallType::BatchMesh);
+	Draw.BatchMeshGeometryArray = { First, Second };
+	auto Pack = [&]() { return FDreamUIDrawCall::BuildRectInstances(Draw.BatchMeshGeometryArray); };
+	auto Snapshot = Pack();
+	if (!TestTrue(TEXT("Both opted-in quads were packed"), Snapshot && Snapshot->Instances.Num() == 2))
+	{
+		return false;
+	}
+	const auto& Rect = Snapshot->Instances[0];
+	TestTrue(TEXT("Independent shape rows keep their order"), Rect.OriginAndRow.W == 21.0f && Snapshot->Instances[1].OriginAndRow.W == 13.0f);
+	TestTrue(TEXT("The soft edge and sprite atlas are distinct boxes"), Rect.RectUV == FVector4f(-0.5f, 1.25f, 1.5f, -0.25f)
+		&& Rect.SpriteUV == FVector4f(0.125f, 0.75f, 0.375f, 0.25f));
+	TestTrue(TEXT("Widget index and alpha survive packing"), Rect.AxisUAndWidget.W == 7.0f && Rect.Color == FColor(7, 55, 99, 128));
+	TestTrue(TEXT("Unclipped rectangles may move into a common space"), Snapshot->bCanMerge);
+	FDreamUIGeometry Prepared;
+	Prepared.CopyDataForPrepare(*Second);
+	TestTrue(TEXT("The worker copy retains the opt-in"), Prepared.bUseRectInstancing && Second->MatchesDataForPrepare(Prepared));
+	Second->bRectHasClip = true;
+	Snapshot = Pack();
+	TestFalse(TEXT("Acquiring a clip invalidates the snapshot"), Second->MatchesDataForPrepare(Prepared));
+	TestTrue(TEXT("A clipped widget still instances inside its own canvas"), Snapshot && !Snapshot->bCanMerge);
+	Second->bRectHasClip = false;
+	Second->RenderLayerRow = 3;
+	Snapshot = Pack();
+	TestTrue(TEXT("A render layer also needs its own canvas"), Snapshot && !Snapshot->bCanMerge);
+	Second->RenderLayerRow = 0;
+	Second->bUseRectInstancing = false;
+	TestFalse(TEXT("A plain element cannot join an instanced draw"), Draw.CanConsumeUIGeometryForBatchMesh(*Second));
+	TestFalse(TEXT("One opt-out falls back as a whole"), Pack().IsValid());
+	Second->bUseRectInstancing = true;
+	Second->BlendMode = EDreamUIBlendMode::Difference;
+	TestFalse(TEXT("A backdrop blend stays a mesh"), Pack().IsValid());
+	Second->BlendMode = EDreamUIBlendMode::Alpha;
+	Second->Vertices[3].Position.X += 1.0f;
+	TestFalse(TEXT("A deformed corner stays a mesh"), Pack().IsValid());
+	Second->Vertices[3].Position.X -= 1.0f;
+	Second->Vertices[0].Color.A = 0;
+	TestFalse(TEXT("A colour gradient in the vertices stays a mesh"), Pack().IsValid());
+	Second->Vertices[0].Color.A = 128;
+	Second->Triangles.Swap(1, 2);
+	TestFalse(TEXT("Different winding stays a mesh"), Pack().IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamRectInstanceStreamTest,
+	"DreamGUI.Render.RectInstances.UseTwoVertexStreamsAndInvalidateMovedOrReorderedWorldRuns",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamRectInstanceStreamTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRectInstanceTests;
+	FVertexDeclarationElementList Elements;
+	FDreamUIRectInstanceDeclaration::MakeElements(Elements);
+	if (!TestTrue(TEXT("The corner and six rectangle attributes are present"), Elements.Num() >= 7))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Only the shared corners advance per vertex"), Elements[0].StreamIndex == 0 && !Elements[0].bUseInstanceIndex);
+	for (int32 Index = 1; Index < Elements.Num(); ++Index)
+	{
+		TestTrue(TEXT("Every other attribute advances once per instance"), Elements[Index].StreamIndex == 1
+			&& Elements[Index].bUseInstanceIndex && Elements[Index].Stride == sizeof(FDreamUIRectInstance));
+	}
+
+	TArray<FDreamUIMeshBatchContainer> Batches;
+	FDreamUIWorldRectRun Run;
+	for (int32 Index = 0; Index < 2; ++Index)
+	{
+		auto& Batch = Batches.AddDefaulted_GetRef();
+		auto* State = new FDreamUISectionDrawState();
+		Batch.State = State;
+		State->RectInstances = FDreamUIDrawCall::BuildRectInstances({ Quad(Index) });
+		if (!State->RectInstances)
+		{
+			AddError(TEXT("The reference quad must pack"));
+			return false;
+		}
+		Batch.Mesh.ReverseCulling = false;
+		Run.Entries.Add(FDreamUIWorldRectRun::FEntry{ State->RectInstances, Batch.LocalToWorld });
+	}
+	TestTrue(TEXT("Unchanged streams are reusable"), Run.Matches(MakeConstArrayView(Batches)));
+	TestTrue(TEXT("Compatible neighbouring roots can merge"), FDreamUIWorldRectRun::Compatible(Batches[0], Batches[1]));
+	Batches[1].Mesh.ReverseCulling = true;
+	TestFalse(TEXT("Opposite culling is a boundary"), FDreamUIWorldRectRun::Compatible(Batches[0], Batches[1]));
+	Batches[1].Mesh.ReverseCulling = false;
+	Run.Entries.Swap(0, 1);
+	TestFalse(TEXT("Reordering invalidates a stream"), Run.Matches(MakeConstArrayView(Batches)));
+	Run.Entries.Swap(0, 1);
+	const FVector Origin(1.e10, 2.e10, -3.e10);
+	const FTransform Transform(FRotator(11, 19, -4), Origin + FVector(0.25, 40.0, -30.0), FVector(1, 2, 3));
+	Batches[1].LocalToWorld = Transform.ToMatrixWithScale();
+	TestFalse(TEXT("Motion invalidates a stream"), Run.Matches(MakeConstArrayView(Batches)));
+	TestFalse(TEXT("Very distant roots do not share float coordinates"), FDreamUIWorldRectRun::Compatible(Batches[0], Batches[1]));
+	const auto Rect = FDreamUIWorldRectRun::Rebase(Batches[1].State->RectInstances->Instances[0], Batches[1].LocalToWorld, Origin, 5.0f);
+	TestTrue(TEXT("The run's widget record and each shape's own row survive rebasing"), Rect.AxisUAndWidget.W == 5.0f && Rect.OriginAndRow.W == 1.0f);
+	const auto Corner = Rect.OriginAndRow + Rect.AxisUAndWidget + Rect.AxisVAndLayer;
+	TestTrue(TEXT("A tilted panel retains its fourth corner even far from the world origin"),
+		FVector(Corner.X, Corner.Y, Corner.Z).Equals(Transform.TransformPosition(FVector(1, 2, 3)) - Origin, 0.0001));
+	return true;
+}
+
+#endif

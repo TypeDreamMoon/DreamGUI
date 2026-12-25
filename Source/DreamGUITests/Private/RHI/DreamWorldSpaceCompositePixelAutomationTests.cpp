@@ -29,6 +29,7 @@
 #include "Core/Components/DreamWidget.h"
 #include "Core/DreamUIBlendMath.h"
 #include "Core/DreamUISettings.h"
+#include "DreamUIRender/DreamUIRenderStats.h"
 #include "Core/DreamUserWidget.h"
 #include "Core/DreamWidgetPropertyBinding.h"
 #include "Core/DreamWidgetTree.h"
@@ -478,6 +479,96 @@ bool FDreamWorldSpaceGroupsAndModesPixelTest::RunTest(const FString& Parameters)
 		const FIntPoint Half(PanelSize.X / 2, PanelSize.Y);
 		DreamGalleryStage::CheckGolden(*this, Crop(Pixels, FIntPoint::ZeroValue, Half), Half, TEXT("World_Groups"), DreamGalleryStage::EMissingGolden::Warn);
 		DreamGalleryStage::CheckGolden(*this, Crop(Pixels, FIntPoint(PanelSize.X / 2, 0), Half), Half, TEXT("World_BackdropModes"), DreamGalleryStage::EMissingGolden::Warn);
+	});
+	Steps.PerformLatent();
+	Rig->Finish();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamWorldSpaceRectInstancePixelTest,
+	"DreamGUI.World.RHI.RectInstancesKeepAlphaOrderAndDepthAcrossIndependentCanvases",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamWorldSpaceRectInstancePixelTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamWorldSpaceCompositePixelTestLocal;
+	struct FRectState : FState
+	{
+		TWeakObjectPtr<UDreamRectBlock> Top;
+		DreamUIRenderStats::FSnapshot Before;
+	};
+	const TSharedRef<FRectState> State = MakeShared<FRectState>();
+	const TSharedRef<FDreamDriverPieRig> Rig = FDreamDriverPieRig::Create(*this);
+	Rig->Start();
+	Rig->WhenReady([this, State](FDreamDriverPieRig& InRig)
+	{
+		State->DepthWriter = FSceneViewExtensions::NewExtension<FPartitionedSceneDepth>(InRig.GetWorld());
+		SetUpCamera(*this, InRig, *State);
+	});
+	FDreamDriverSequence Steps = Rig->Sequence();
+	Steps.WaitFrames(4);
+	Steps.Then([this, State, Rig](FDreamDriverContext& Context)
+	{
+		State->Before = DreamUIRenderStats::TakeSnapshot(false);
+		// Three roots occupying the same pixels. The first ignores scene depth and must remain its own draw.
+		// The next two share the depth settings and the atlas. The last is translucent over the middle one.
+		const FColor Colours[] = { FColor(20, 50, 180), FColor(200, 45, 40), FColor(30, 220, 80, 128) };
+		for (int32 Index = 0; Index < 3; ++Index)
+		{
+			UDreamWidget* Panel = nullptr;
+			if (!PlacePanel(*this, *Rig, *State, *FString::Printf(TEXT("RectRoot%d"), Index), Index, Index == 0 ? 1.0f : 0.0f, Panel))
+			{
+				return;
+			}
+			UDreamWidget* Face = Rig->MakeWidgetWithVisual(UDreamRectBlock::StaticClass(), TEXT("RectFace"), Panel,
+				FVector2D(192.0 - Index * 24.0, 120.0 - Index * 24.0), FVector2D::ZeroVector);
+			UDreamRectBlock* Rect = Face ? Cast<UDreamRectBlock>(Face->GetVisual()) : nullptr;
+			if (!TestNotNull(TEXT("A rectangle in each root"), Rect))
+			{
+				return;
+			}
+			Rect->SetUseRectInstancing(true);
+			Rect->SetColor(Colours[Index]);
+			Rect->SetCornerRadiusUnitMode(EDreamRectBlockUnitMode::Value);
+			Rect->SetCornerRadius(FVector4(12.0, 12.0, 12.0, 12.0));
+			State->Top = Rect;
+		}
+	});
+	Steps.WaitFrames(12);
+	Steps.Then([this, State](FDreamDriverContext& Context)
+	{
+		TArray<FColor> Pixels;
+		if (!State->Top.IsValid() || !ReadPanel(*this, Context.World, *State, Pixels))
+		{
+			return;
+		}
+		FDreamPixelProbe::ExpectColorAt(*this, Pixels, PanelSize, PixelOf(FVector2D(-32.0, 0.0)),
+			FColor(20, 50, 180), 5, TEXT("The separate depth-independent draw survives on the occluded half"));
+		FDreamPixelProbe::ExpectColorAt(*this, Pixels, PanelSize, PixelOf(FVector2D(32.0, 0.0)),
+			Lerp(FColor(200, 45, 40), FColor(30, 220, 80), 128.0f / 255.0f), 6, TEXT("Translucent green draws over red in sorted order"));
+		FDreamPixelProbe::ExpectColorAt(*this, Pixels, PanelSize, PixelOf(FVector2D(70.0, 34.0)),
+			FColor(200, 45, 40), 5, TEXT("The top shape retains its own rounded corner"));
+		const auto After = DreamUIRenderStats::TakeSnapshot(false);
+		auto Delta = [&](DreamUIRenderStats::ECounter Counter)
+		{
+			const int32 Index = static_cast<int32>(Counter);
+			return After.Counters[Index] - State->Before.Counters[Index];
+		};
+		const int64 Draws = Delta(DreamUIRenderStats::ECounter::RectInstanceDraws);
+		const int64 Sections = Delta(DreamUIRenderStats::ECounter::RectInstanceSections);
+		TestTrue(TEXT("Separate canvas sections actually shared hardware draws"), Draws > 0 && Sections > Draws);
+		TestEqual(TEXT("Each participating section submitted a single rectangle"), Delta(DreamUIRenderStats::ECounter::RectInstances), Sections);
+		State->Top->SetColor(FColor(225, 200, 30));
+	});
+	Steps.WaitFrames(8);
+	Steps.Then([this, State](FDreamDriverContext& Context)
+	{
+		TArray<FColor> Pixels;
+		if (ReadPanel(*this, Context.World, *State, Pixels))
+		{
+			FDreamPixelProbe::ExpectColorAt(*this, Pixels, PanelSize, PixelOf(FVector2D(32.0, 0.0)),
+				FColor(225, 200, 30), 5, TEXT("The patched instance replaces the cached colour"));
+		}
 	});
 	Steps.PerformLatent();
 	Rig->Finish();
