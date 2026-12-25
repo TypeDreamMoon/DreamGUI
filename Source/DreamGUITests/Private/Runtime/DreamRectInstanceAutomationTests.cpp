@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "Misc/AutomationTest.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "Core/DreamUIDrawCall.h"
 #include "Core/Components/DreamCanvas.h"
 #include "DreamUIRender/DreamUIMeshVertex.h"
@@ -139,6 +140,48 @@ bool FDreamRectInstanceToggleTest::RunTest(const FString& Parameters)
 	Rebatch();
 	TestTrue(TEXT("Restoring the key restores the batch without a colour change"), Draws.Num() == 1
 		&& FDreamUIDrawCall::BuildRectInstances(Draws[0].BatchMeshGeometryArray).IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamRectInstanceAndroidVulkanTest,
+	"DreamGUI.Render.RectInstances.CookBothAndroidVulkanVariantsWithoutEnablingDesktopMobilePreviews",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamRectInstanceAndroidVulkanTest::RunTest(const FString& Parameters)
+{
+	for (bool bAnimate : { false, true })
+	{
+		FDreamUIRectVS::FPermutationDomain Permutation;
+		Permutation.Set<FDreamUIRectVS::FAnimate>(bAnimate);
+		auto Cooks = [&Permutation](EShaderPlatform Platform)
+		{
+			return FDreamUIRectVS::ShouldCompilePermutation(FGlobalShaderPermutationParameters(
+				NAME_None, Platform, Permutation.ToDimensionValueId()));
+		};
+		TestTrue(bAnimate ? TEXT("Cook Android Vulkan animation") : TEXT("Cook Android Vulkan static instances"),
+			Cooks(SP_VULKAN_ES3_1_ANDROID));
+		// An editor installation may omit shader metadata for an optional target module.
+		for (EShaderPlatform Platform : { SP_VULKAN_PCES3_1, SP_PCD3D_ES3_1, SP_OPENGL_ES3_1_ANDROID })
+		{
+			if (FDataDrivenShaderPlatformInfo::IsValid(Platform))
+			{
+				TestFalse(TEXT("No new ES3.1 shader on other targets"), Cooks(Platform));
+			}
+			TestFalse(TEXT("Desktop mobile previews and Android OpenGL use the mesh path"),
+				FDreamUIRectVS::SupportsRuntime(Platform, ERHIFeatureLevel::ES3_1));
+		}
+		if (FDataDrivenShaderPlatformInfo::IsValid(SP_PCD3D_SM5))
+		{
+			TestTrue(TEXT("Keep the desktop SM5 shaders"), Cooks(SP_PCD3D_SM5));
+			TestTrue(TEXT("Keep desktop SM5 instances"), FDreamUIRectVS::SupportsRuntime(SP_PCD3D_SM5, ERHIFeatureLevel::SM5));
+		}
+	}
+	TestEqual(TEXT("Cooking Android shaders does not activate them in the desktop editor"),
+		FDreamUIRectVS::SupportsRuntime(SP_VULKAN_ES3_1_ANDROID, ERHIFeatureLevel::ES3_1), PLATFORM_ANDROID != 0);
+	TestFalse(TEXT("A mismatched feature level cannot select the Android ES3.1 shader"),
+		FDreamUIRectVS::SupportsRuntime(SP_VULKAN_ES3_1_ANDROID, ERHIFeatureLevel::SM5));
+	TestFalse(TEXT("A desktop shader platform cannot opt an ES3.1 view in"),
+		FDreamUIRectVS::SupportsRuntime(SP_PCD3D_SM5, ERHIFeatureLevel::ES3_1));
 	return true;
 }
 
