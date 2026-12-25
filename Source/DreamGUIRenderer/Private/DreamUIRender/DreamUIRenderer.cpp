@@ -44,6 +44,61 @@ static TAutoConsoleVariable<int32> CVarDreamGUIDumpMaterialDraws(
 
 DEFINE_LOG_CATEGORY(LogDreamGUIRenderer);
 
+bool FDreamUIWorldRectRun::Compatible(const FDreamUIMeshBatchContainer& First, const FDreamUIMeshBatchContainer& Next)
+{
+	if (!First.State->RectInstances->bCanMerge || !Next.State->RectInstances->bCanMerge
+		|| First.Mesh.ReverseCulling != Next.Mesh.ReverseCulling
+		// Avoid losing sub-millimetre detail when two distant canvases share one float-space origin.
+		|| (Next.LocalToWorld.GetOrigin() - First.LocalToWorld.GetOrigin()).GetAbsMax() > 65536.0)
+	{
+		return false;
+	}
+	const auto& A = First.GetBuiltIn();
+	const auto& B = Next.GetBuiltIn();
+	// Unclipped alpha rects only read the widget mark and layer row (both constant here). Shape and paint rows
+	// are world-wide. Neither the private widget texture nor the clip texture may supply per-instance data.
+	return A.BlendMode == EDreamUIBlendMode::Alpha && B.BlendMode == A.BlendMode
+		&& A.MainTextureRHI.GetReference() == B.MainTextureRHI.GetReference()
+		&& A.MainSamplerRHI.GetReference() == B.MainSamplerRHI.GetReference()
+		&& A.RectBlockDataRHI.GetReference() == B.RectBlockDataRHI.GetReference()
+		&& A.PaintDataRHI.GetReference() == B.PaintDataRHI.GetReference()
+		&& First.State->PaintRows.GetReference() == Next.State->PaintRows.GetReference()
+		&& !A.MaskTexture0RHI.IsValid() && !A.MaskTexture1RHI.IsValid()
+		&& !B.MaskTexture0RHI.IsValid() && !B.MaskTexture1RHI.IsValid();
+}
+
+FDreamUIRectInstance FDreamUIWorldRectRun::Rebase(const FDreamUIRectInstance& InInstance, const FMatrix& LocalToWorld,
+	const FVector& Origin, float SharedWidget)
+{
+	FDreamUIRectInstance Out = InInstance;
+	auto XYZ = [](const FVector4f& Value) { return FVector(Value.X, Value.Y, Value.Z); };
+	const FVector Corner = LocalToWorld.TransformPosition(XYZ(InInstance.OriginAndRow));
+	const FVector AxisU = LocalToWorld.TransformVector(XYZ(InInstance.AxisUAndWidget));
+	const FVector AxisV = LocalToWorld.TransformVector(XYZ(InInstance.AxisVAndLayer));
+	Out.OriginAndRow = FVector4f(FVector3f(Corner - Origin), InInstance.OriginAndRow.W);
+	Out.AxisUAndWidget = FVector4f(FVector3f(AxisU), SharedWidget);
+	Out.AxisVAndLayer = FVector4f(FVector3f(AxisV), 0.0f);
+	return Out;
+}
+
+bool FDreamUIWorldRectRun::Matches(TConstArrayView<FDreamUIMeshBatchContainer> Batches) const
+{
+	if (Entries.Num() != Batches.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Batches.Num(); ++Index)
+	{
+		if (Entries[Index].Section != Batches[Index].State->RectInstances
+			|| Entries[Index].LocalToWorld != Batches[Index].LocalToWorld)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+
 namespace DreamUIRendererLocal
 {
 	/**
@@ -739,9 +794,51 @@ namespace DreamUIRendererLocal
 			RHICmdList, TEXT("DreamUIRectInstances"), EBufferUsageFlags::Static, Instances);
 	}
 
+	/** At most one view's worth of streams. Match each run by ordered snapshot and transform, never by array slot alone. */
+	struct FWorldRectStreams
+	{
+		TArray<FDreamUIWorldRectRun>& Runs;
+		int32 Used = 0;
+		TArray<FDreamUIRectInstance> Scratch;
+
+		explicit FWorldRectStreams(TArray<FDreamUIWorldRectRun>& InRuns) : Runs(InRuns) {}
+		~FWorldRectStreams() { Runs.SetNum(Used, EAllowShrinking::No); }
+
+		void Merge(FRHICommandListBase& RHICmdList, TArrayView<FDreamUIMeshBatchContainer> Batches, int32 Count)
+		{
+			if (Used == Runs.Num())
+			{
+				Runs.AddDefaulted();
+			}
+			FDreamUIWorldRectRun& Run = Runs[Used++];
+			FDreamUIMeshBatchContainer& First = Batches[0];
+			const FVector Origin = First.LocalToWorld.GetOrigin();
+			if (!Run.Stream.IsValid() || !Run.Matches(Batches))
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_PackWorldRectangles);
+				const float SharedWidget = First.State->RectInstances->Instances[0].AxisUAndWidget.W;
+				Run.Entries.Reset(Batches.Num());
+				Scratch.Reset(Count);
+				for (const FDreamUIMeshBatchContainer& Batch : Batches)
+				{
+					Run.Entries.Add(FDreamUIWorldRectRun::FEntry{ Batch.State->RectInstances, Batch.LocalToWorld });
+					for (const FDreamUIRectInstance& Instance : Batch.State->RectInstances->Instances)
+					{
+						Scratch.Add(FDreamUIWorldRectRun::Rebase(Instance, Batch.LocalToWorld, Origin, SharedWidget));
+					}
+				}
+				Run.Stream = UploadRectInstances(RHICmdList, MakeConstArrayView(Scratch));
+			}
+			First.LocalToWorld = FTranslationMatrix(Origin);
+			First.RectInstanceBuffer = Run.Stream;
+			First.NumRectInstances = Count;
+			First.NumRectSections = Batches.Num();
+		}
+	};
+
 	/** Prepare only the batches a pass actually covers. These are already ordered and culled for this view. */
 	void PrepareDraws(FRHICommandListBase& RHICmdList, const FSceneViewFamily& Family,
-		TArray<FDreamUIMeshBatchContainer>& Batches, int32 First, int32 End)
+		TArray<FDreamUIMeshBatchContainer>& Batches, int32 First, int32 End, FWorldRectStreams* WorldStreams = nullptr)
 	{
 		int64 Vertices = 0;
 		int64 Draws = 0;
@@ -753,6 +850,29 @@ namespace DreamUIRendererLocal
 			if (Batch.CanDrawRectInstances(Family))
 			{
 				const auto& Instances = Batch.State->RectInstances->Instances;
+				if (WorldStreams && Batch.State->RectInstances->bCanMerge)
+				{
+					int32 RunEnd = Index + 1;
+					int32 Count = Instances.Num();
+					while (RunEnd < End)
+					{
+						const auto& Next = Batches[RunEnd];
+						if (!Next.CanDrawRectInstances(Family) || !FDreamUIWorldRectRun::Compatible(Batch, Next)
+							|| Next.State->RectInstances->Instances.Num() > 16384 - Count)
+						{
+							break;
+						}
+						Count += Next.State->RectInstances->Instances.Num();
+						Vertices += Next.NumVerts;
+						++RunEnd;
+					}
+					if (RunEnd > Index + 1)
+					{
+						WorldStreams->Merge(RHICmdList, MakeArrayView(Batches.GetData() + Index, RunEnd - Index), Count);
+						Index = RunEnd - 1;
+						continue;
+					}
+				}
 				if (!Batch.State->RectInstanceStream.IsValid())
 				{
 					Batch.State->RectInstanceStream = UploadRectInstances(RHICmdList, MakeConstArrayView(Instances));
@@ -1485,6 +1605,7 @@ bool FDreamUIRenderer::PrepareTargets_RenderThread(FRDGBuilder& GraphBuilder, FS
 void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView, FRecordTargets& Targets)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_RecordWorldSpace);
+	DreamUIRendererLocal::FWorldRectStreams RectStreams(WorldRectRuns);
 	// The recording's targets, by the names the stages shared when they were one function.
 	bool& bRenderWireframe = Targets.bRenderWireframe;
 	bool& bRenderLit = Targets.bRenderLit;
@@ -1699,7 +1820,7 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 				for (const FMeshDrawRun& Run : InDraws->Runs)
 				{
 					DreamUIRendererLocal::PrepareDraws(GraphBuilder.RHICmdList, *RenderView->Family,
-						InDraws->Collected->Batches, Run.FirstBatch, Run.EndBatch);
+						InDraws->Collected->Batches, Run.FirstBatch, Run.EndBatch, &RectStreams);
 				}
 				auto* PassParameters = GraphBuilder.AllocParameters<FDreamUIWorldRenderPSParameter>();
 				PassParameters->SceneDepthTex = SceneDepth;
@@ -1746,7 +1867,7 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 							const float BlendDepth = Run.BlendDepth;
 							const int DepthFade = Run.DepthFade;
 							const int32 EndOfRun = Run.EndBatch;
-							for (int MeshIndex = Run.FirstBatch; MeshIndex < EndOfRun; MeshIndex++)
+							for (int MeshIndex = Run.FirstBatch; MeshIndex < EndOfRun; MeshIndex += MeshBatchArray[MeshIndex].NumRectSections)
 							{
 								auto& MeshBatchContainer = MeshBatchArray[MeshIndex];
 								const FMeshBatch& Mesh = MeshBatchContainer.Mesh;
@@ -1871,6 +1992,16 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 				{
 					PendingDraws = GraphBuilder.AllocObject<FPassDraws>();
 					PendingDraws->Collected = Collecting;
+				}
+				// Depth uniforms change only here. Composition, post-process and backdrop boundaries flush the pass.
+				if (!PendingDraws->Runs.IsEmpty())
+				{
+					FMeshDrawRun& Last = PendingDraws->Runs.Last();
+					if (Last.EndBatch == InFirst && Last.BlendDepth == InBlendDepth && Last.DepthFade == InDepthFade)
+					{
+						Last.EndBatch = InEnd;
+						return;
+					}
 				}
 				PendingDraws->Runs.Add(FMeshDrawRun{ InFirst, InEnd, InBlendDepth, InDepthFade });
 			};
@@ -1999,7 +2130,12 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 							}
 							// The primitive's last run, as every primitive had one before: drawn with the stretch's others.
 							AddRun(RunStart, Collected.Batches.Num(), RenderSequenceItem.BlendDepth, RenderSequenceItem.DepthFade);
-							if (++PendingPrimitives >= MaxPrimitivesPerPass)
+							// A run of small rectangles makes a single hardware draw. Keep more of them together than
+							// ordinary primitives, whose more expensive pass recording still benefits from parallelism.
+							const bool bRectTail = Collected.Batches.Num() == FirstBatch + 1
+								&& Collected.Batches.Last().CanDrawRectInstances(*RenderView->Family)
+								&& Collected.Batches.Last().State->RectInstances->bCanMerge;
+							if (++PendingPrimitives >= (bRectTail ? 1024 : MaxPrimitivesPerPass))
 							{
 								EndStretch();
 							}

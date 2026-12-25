@@ -101,6 +101,28 @@ struct FDreamUIMeshBatchContainer
 	FRHIBuffer* GetIndexBuffer() const { return State->IndexBufferRHI; }
 };
 
+/**
+ * Render-thread cache for one consecutive run of visible world rectangles. The pass holds its own buffer even
+ * after another eye, view or frame replaces this entry. No primitive or game-thread object is retained.
+ */
+struct DREAMGUIRENDERER_API FDreamUIWorldRectRun
+{
+	struct FEntry
+	{
+		FDreamUIRectInstanceSectionPtr Section;
+		FMatrix LocalToWorld;
+	};
+	TArray<FEntry> Entries;
+	FBufferRHIRef Stream;
+
+	/** Called within one sorted pass, with matching depth settings and two independently eligible sections. */
+	static bool Compatible(const FDreamUIMeshBatchContainer& First, const FDreamUIMeshBatchContainer& Next);
+	/** Pack relative to Origin in double precision before demoting, including nonuniform scales and tilted roots. */
+	static FDreamUIRectInstance Rebase(const FDreamUIRectInstance& InInstance, const FMatrix& LocalToWorld,
+		const FVector& Origin, float SharedWidget);
+	bool Matches(TConstArrayView<FDreamUIMeshBatchContainer> Batches) const;
+};
+
 enum class EDreamUIRendererPrimitiveType :uint8
 {
 	Mesh,

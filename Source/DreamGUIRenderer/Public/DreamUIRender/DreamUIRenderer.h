@@ -329,6 +329,8 @@ private:
 	/** The drawer's command: a view of the target alone, and a graph that draws the canvas into it. */
 	void DrawRenderTarget_RenderThread(FRHICommandListImmediate& RHICmdList, class UTextureRenderTarget2D* InRenderTarget, const struct FGameTime& InTime);
 	TArray<FWorldSpaceRenderParameter> WorldSpaceRenderCanvasParameterArray;
+	/** Last view's ordered world instance streams. Render thread only, trimmed to the number used by each view. */
+	TArray<FDreamUIWorldRectRun> WorldRectRuns;
 	FScreenSpaceRenderParameter ScreenSpaceRenderParameter;
 	/** Written on the game thread by UpdateViewParameter_GameThread, for SetupView or the drawer; never read there. */
 	FScreenSpaceViewParameter GameThreadViewParameter;
