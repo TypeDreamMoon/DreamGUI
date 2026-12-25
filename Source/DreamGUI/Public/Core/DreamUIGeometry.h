@@ -8,6 +8,7 @@
 #include "Core/DreamUIClipMask.h"
 #include "DreamUIRender/DreamUIMeshIndex.h"
 #include "DreamUIRender/DreamUIMeshVertex.h"
+#include "DreamUIRender/DreamUIRectAnimation.h"
 #include "UObject/ObjectKey.h"
 
 struct FDreamUISpriteInfo;
@@ -59,6 +60,9 @@ public:
 		  Material(Other.Material),
 		  bIsFont(Other.bIsFont),
 		  bSupportDrawcallBatching(Other.bSupportDrawcallBatching),
+		  bUseRectInstancing(Other.bUseRectInstancing),
+		  bRectHasClip(Other.bRectHasClip),
+		  RectAnimation(Other.RectAnimation),
 		  BlendMode(Other.BlendMode),
 		  MaskTextures(Other.MaskTextures),
 		  TransformRelativeToCanvas(Other.TransformRelativeToCanvas),
@@ -83,6 +87,9 @@ public:
 			Material = Other.Material;
 			bIsFont = Other.bIsFont;
 			bSupportDrawcallBatching = Other.bSupportDrawcallBatching;
+			bUseRectInstancing = Other.bUseRectInstancing;
+			bRectHasClip = Other.bRectHasClip;
+			RectAnimation = Other.RectAnimation;
 			BlendMode = Other.BlendMode;
 			MaskTextures = Other.MaskTextures;
 			TransformRelativeToCanvas = Other.TransformRelativeToCanvas;
@@ -107,6 +114,9 @@ public:
 		  Material(MoveTemp(Other.Material)),
 		  bIsFont(Other.bIsFont),
 		  bSupportDrawcallBatching(Other.bSupportDrawcallBatching),
+		  bUseRectInstancing(Other.bUseRectInstancing),
+		  bRectHasClip(Other.bRectHasClip),
+		  RectAnimation(Other.RectAnimation),
 		  BlendMode(Other.BlendMode),
 		  MaskTextures(Other.MaskTextures),
 		  TransformRelativeToCanvas(Other.TransformRelativeToCanvas),
@@ -129,6 +139,9 @@ public:
 			Material = MoveTemp(Other.Material);
 			bIsFont = Other.bIsFont;
 			bSupportDrawcallBatching = Other.bSupportDrawcallBatching;
+			bUseRectInstancing = Other.bUseRectInstancing;
+			bRectHasClip = Other.bRectHasClip;
+			RectAnimation = Other.RectAnimation;
 			BlendMode = Other.BlendMode;
 			MaskTextures = Other.MaskTextures;
 			TransformRelativeToCanvas = Other.TransformRelativeToCanvas;
@@ -155,6 +168,11 @@ public:
 	TWeakObjectPtr<UMaterialInterface> Material = nullptr;
 	bool bIsFont = false;
 	bool bSupportDrawcallBatching = true;
+	/** Only opt-in rect quads may share an instance stream. A clip needs this canvas's widget records. */
+	bool bUseRectInstancing = false;
+	bool bRectHasClip = false;
+	TSharedPtr<const FDreamUIRectAnimationBinding, ESPMode::ThreadSafe> RectAnimation;
+	const FDreamUIRectAnimationState* RectAnimationGroup() const { return RectAnimation ? RectAnimation->State.Get() : nullptr; }
 	/**
 	 * How this element composites. Part of a draw-call's identity: two elements that composite
 	 * differently cannot share one draw-call, because the blend state is set once per draw-call.
@@ -232,6 +250,9 @@ public:
 		Material = Other.Material;
 		bIsFont = Other.bIsFont;
 		bSupportDrawcallBatching = Other.bSupportDrawcallBatching;
+		bUseRectInstancing = Other.bUseRectInstancing;
+		bRectHasClip = Other.bRectHasClip;
+		RectAnimation = Other.RectAnimation;
 		//a batching key, so it has to survive the copy for the same reason the transform below does
 		BlendMode = Other.BlendMode;
 		MaskTextures = Other.MaskTextures;
@@ -256,6 +277,8 @@ public:
 	 * copy made earlier can stand for this geometry. Comparing allocates nothing, where copying allocates twice.
 	 */
 	bool MatchesDataForPrepare(const FDreamUIGeometry& InPrepared) const;
+	/** Matching batch keys, layer, vertex count and exact triangle indices, independent of positions and tint. */
+	bool MatchesBatchLayout(const FDreamUIGeometry& InPrepared) const;
 
 	/** 
 	 * Clear vertices and triangle indices data and keep memory, so when the data array do SetNumUninitialized (or similar function, which just change num but not memory), the origin data is still there.

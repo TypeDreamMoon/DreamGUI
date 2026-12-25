@@ -32,7 +32,7 @@ struct FDreamUIDataTextureUpdate
  * texture the collector had taken.
  *
  * The render thread keeps a copy of the pixels. A frame's writes land in the copy in the order they were made, and go
- * up as one texture update per run of rows they touched rather than one per write; growing uploads the copy into the
+ * up together in spans of rows. Growing uploads the copy into the
  * taller texture rather than copying texture to texture.
  *
  * Its size lives outside its properties on purpose: made at run time in the transient package and never saved,
@@ -46,6 +46,9 @@ class DREAMGUI_API UDreamUIDataTexture : public UTexture
 public:
 	/** InWidth x InHeight pixels of InFormat, InBytesPerPixel bytes each, all zero. Once: a second call does nothing. */
 	void Initialize(int32 InWidth, int32 InHeight, EPixelFormat InFormat, int32 InBytesPerPixel);
+	/** Permanently disallow uploads and growth, for a zero row shared by independent canvases. */
+	void MakeReadOnly() { bReadOnly = true; }
+	bool IsReadOnly() const { return bReadOnly; }
 	/** InHeight rows, keeping every row there is and zeroing the new ones. It never shrinks. */
 	void Grow(int32 InHeight);
 	/** Write InUpdates, in the order given. */
@@ -75,4 +78,5 @@ private:
 	int32 Height = 0;
 	int32 BytesPerPixel = 0;
 	EPixelFormat DataFormat = PF_Unknown;
+	bool bReadOnly = false;
 };

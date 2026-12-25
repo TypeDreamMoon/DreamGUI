@@ -18,6 +18,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Core/Text/DreamTextPaint.h"
 #include "Materials/MaterialInterface.h"
+#include <atomic>
 
 DECLARE_CYCLE_STAT(TEXT("DreamVisualBatchMesh UpdateGeometry"), STAT_DreamUpdateGeometry, STATGROUP_DreamGUI);
 DECLARE_CYCLE_STAT(TEXT("DreamVisualBatchMesh TransformVertices"), STAT_TransformVertices, STATGROUP_DreamGUI);
@@ -29,6 +30,40 @@ static TAutoConsoleVariable<int32> CVarDreamUIAsyncVertexTransformMinVertices(
 	TEXT("A geometry with at least this many vertices has them transformed on a worker; a smaller one, here. Handing a task ")
 	TEXT("over and waiting for it costs more than transforming a button's few dozen vertices. 0: every geometry on a worker."),
 	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarDreamUIRecycleGeometrySnapshots(
+	TEXT("r.DreamUI.RecycleGeometrySnapshots"),
+	1,
+	TEXT("1: reuse storage from a released small geometry snapshot on the next change. 0: allocate a fresh copy each time."),
+	ECVF_Default);
+
+/**
+ * One spare per changing visual. A draw call, the prepare cache or a section may keep a snapshot for many
+ * frames. Its last reader can release it on any thread, even after the visual has gone. The shared pointer's
+ * deleter gives us the storage only then, so old weak pointers also expire before storage can be reused.
+ */
+struct FDreamUIRetiredGeometry
+{
+	std::atomic<FDreamUIGeometry*> Spare{ nullptr };
+
+	~FDreamUIRetiredGeometry()
+	{
+		delete Spare.load();
+	}
+
+	static TSharedPtr<FDreamUIGeometry> Acquire(const TSharedPtr<FDreamUIRetiredGeometry>& Slot)
+	{
+		FDreamUIGeometry* Storage = Slot->Spare.exchange(nullptr);
+		if (Storage == nullptr)
+		{
+			Storage = new FDreamUIGeometry;
+		}
+		return TSharedPtr<FDreamUIGeometry>(Storage, [Slot](FDreamUIGeometry* Released)
+		{
+			delete Slot->Spare.exchange(Released);
+		});
+	}
+};
 
 namespace DreamVisualBatchMeshLocal
 {
@@ -309,6 +344,13 @@ void UDreamVisualBatchMesh::UpdateGeometry()
 		bUVChanged = true;
 		bColorChanged = true;
 	}
+	if (bColorChanged && !bTriangleChanged && !bLocalVertexPositionChanged && !bUVChanged && !pixelPerfectAffectTransform
+		&& MeshModifierArray.IsEmpty() && EdgeAntiAliasingPixel <= 0.0f && BuiltEdgeAntiAliasingPixel <= 0.0f
+		&& TryUpdateVertexTint(*UIGeometry))
+	{
+		// Transform, property and clip changes still run below, even on a frame that only tinted local vertices.
+		bColorChanged = false;
+	}
 	if (GetAnythingDirty() || pixelPerfectAffectTransform)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_DreamUpdateGeometry);
@@ -367,7 +409,6 @@ void UDreamVisualBatchMesh::UpdateGeometry()
 		{
 			SCOPE_CYCLE_COUNTER(STAT_TransformVertices)
 			DREAMUI_DETAIL_SCOPE(DreamUI_TransformVertices);
-#if 1
 			check(!UIGeometry->bIsCalculating);//this should not happen
 			UIGeometry->bIsCalculating = true;
 			/**
@@ -389,25 +430,22 @@ void UDreamVisualBatchMesh::UpdateGeometry()
 			// Which row of the render layer table the vertices are placed on the canvas through, 0 for none: the record
 			// says it to the vertex shaders (DreamUIRenderLayer.ush), in the same frame as the vertices change space.
 			FillWidgetPropertyDataForMaterial_RenderLayerRow(Canvas->GetWidgetPropertyDataAsTexture(), Params.RenderLayerRow);
-			auto Transform = [Params = MoveTemp(Params), Geometry = this->UIGeometry]()
-			{
-				DREAMUI_DETAIL_SCOPE(DreamUI_TransformVerticesTask);
-				FDreamUIGeometry::TransformVertices(Params, Geometry.Get());
-				Geometry->bIsCalculating = false;
-			};
 			if (UIGeometry->Vertices.Num() < CVarDreamUIAsyncVertexTransformMinVertices.GetValueOnGameThread())
 			{
-				Transform();
+				// No task capture or shared reference needed while the visual owns the call.
+				DREAMUI_DETAIL_SCOPE(DreamUI_TransformVerticesTask);
+				FDreamUIGeometry::TransformVertices(Params, UIGeometry.Get());
+				UIGeometry->bIsCalculating = false;
 			}
 			else
 			{
-				//it is safe to do async calculation because we can be sure it finish in same frame
-				Canvas->PushAsyncFunction_TransformVertices(MoveTemp(Transform));
+				Canvas->PushAsyncFunction_TransformVertices([Params = MoveTemp(Params), Geometry = UIGeometry]()
+				{
+					DREAMUI_DETAIL_SCOPE(DreamUI_TransformVerticesTask);
+					FDreamUIGeometry::TransformVertices(Params, Geometry.Get());
+					Geometry->bIsCalculating = false;
+				});
 			}
-#else
-			CalculateLocalBounds();
-			FDreamUIGeometry::TransformVertices(Canvas, this, this->UIGeometry.Get());
-#endif
 		}
 
 		if (this->GetRequirePropertiesForMaterial_Size() || this->GetRequirePropertiesForMaterial_CenterPosition())
@@ -501,16 +539,43 @@ bool UDreamVisualBatchMesh::GetClipUnderlay(FDreamClipUnderlay& OutUnderlay) con
 
 TSharedPtr<const FDreamUIGeometry> UDreamVisualBatchMesh::GetGeometryForBatching()
 {
+	int32 Copies = 0;
+	TSharedPtr<const FDreamUIGeometry> Result = CollectBatchGeometry(Copies);
+	if (Copies != 0)
+	{
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::GeometryCopies, Copies);
+	}
+	return Result;
+}
+
+TSharedPtr<const FDreamUIGeometry> UDreamVisualBatchMesh::CollectBatchGeometry(int32& InOutCopies)
+{
 	if (!UIGeometry.IsValid())
 	{
 		return nullptr;
 	}
 	if (!GeometryForBatching.IsValid() || !UIGeometry->MatchesDataForPrepare(*GeometryForBatching))
 	{
-		const TSharedRef<FDreamUIGeometry> Copy = MakeShared<FDreamUIGeometry>();
+		// Static visuals pay for no spare. Bound the retained storage to the size of a nine-sliced quad
+		// so a long text or a large mesh never keeps another large buffer alive.
+		TSharedPtr<FDreamUIGeometry> Copy;
+		if (GeometryForBatching.IsValid() && UIGeometry->Vertices.Num() <= 16 && UIGeometry->Triangles.Num() <= 54
+			&& CVarDreamUIRecycleGeometrySnapshots.GetValueOnAnyThread() != 0)
+		{
+			if (!RetiredGeometry.IsValid())
+			{
+				RetiredGeometry = MakeShared<FDreamUIRetiredGeometry>();
+			}
+			Copy = FDreamUIRetiredGeometry::Acquire(RetiredGeometry);
+		}
+		else
+		{
+			RetiredGeometry.Reset();
+			Copy = MakeShared<FDreamUIGeometry>();
+		}
 		Copy->CopyDataForPrepare(*UIGeometry);
-		GeometryForBatching = Copy;
-		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::GeometryCopies, 1);
+		GeometryForBatching = MoveTemp(Copy);
+		++InOutCopies;
 	}
 	return GeometryForBatching;
 }
@@ -550,10 +615,9 @@ void UDreamVisualBatchMesh::SetEdgeAntiAliasing(EDreamEdgeAntiAliasing Value)
 float UDreamVisualBatchMesh::GetEdgeAntiAliasingPixel()const
 {
 	// By default not under MSAA either: the samples smooth the outline already, and a strip on top only softens it.
-	if (EdgeAntiAliasing == EDreamEdgeAntiAliasing::Off
+	if (EdgeAntiAliasing == EDreamEdgeAntiAliasing::Off || !WantsEdgeAntiAliasing()
 		|| (EdgeAntiAliasing == EDreamEdgeAntiAliasing::Default
-			&& (!UDreamUISettings::GetEdgeAntiAliasing() || UDreamUISettings::GetMultisamplesInEffect() > 1))
-		|| !WantsEdgeAntiAliasing())
+			&& (!UDreamUISettings::GetEdgeAntiAliasing() || UDreamUISettings::GetMultisamplesInEffect() > 1)))
 	{
 		return 0.0f;
 	}

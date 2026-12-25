@@ -6,6 +6,9 @@ description: Putting the same widget Blueprint in a level — ADreamWorldWidgetA
 The same class can be a surface in the level instead of a layer on the screen. World space is a first-class render mode
 of a canvas here, not "render to a texture and put it on a quad", and hit testing is right at any angle.
 
+For large groups, see [World UI performance](../guides/world-performance.md).
+For immersive projects, see [XR panels](../guides/xr-panels.md) and [tracked pointers](../guides/xr-input.md).
+
 ## Putting it in a level
 
 Two ways, one result:

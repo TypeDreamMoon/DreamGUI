@@ -4,10 +4,14 @@
 
 #include "CoreMinimal.h"
 #include "Core/DreamWidgetPresenterComponentBase.h"
+#include "Core/DreamWorldLOD.h"
 #include "Engine/EngineTypes.h"
 #include "DreamWorldWidgetComponent.generated.h"
 
 class UDreamUserWidget;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FDreamWorldLODChanged, EDreamWorldLOD, PreviousLOD, EDreamWorldLOD, NewLOD);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FDreamWorldContentRefresh, EDreamWorldLOD, LOD, float, ElapsedSeconds);
 
 /** Which renderer draws a world-space hierarchy. Maps to the root canvas's render mode. */
 UENUM(BlueprintType)
@@ -92,7 +96,32 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "World Widget")
 	TEnumAsByte<ETraceTypeQuery> TraceChannel = TraceTypeQuery1;
 
+	/** Disabled by default. Only the root bounds are considered. Pad them for overflowing children. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "World Widget")
+	FDreamWorldLODSettings WorldLODSettings;
+
 public:
+	UFUNCTION(BlueprintCallable, Category = "DreamGUI|World")
+	void SetWorldLODSettings(const FDreamWorldLODSettings& InSettings);
+
+	UFUNCTION(BlueprintPure, Category = "DreamGUI|World")
+	EDreamWorldLOD GetWorldLOD() const { return CurrentLOD; }
+
+	/** Pin a panel at Full, including before an external interaction can hit a sleeping panel. */
+	UFUNCTION(BlueprintCallable, Category = "DreamGUI|World")
+	void SetWorldInteractionPriority(bool bInPriority);
+
+	/** Coalesced refresh at the next managed UI tick. Also wakes a sleeping panel for that tick. */
+	UFUNCTION(BlueprintCallable, Category = "DreamGUI|World")
+	void RequestWorldContentRefresh();
+
+	UPROPERTY(BlueprintAssignable, Category = "DreamGUI|World")
+	FDreamWorldLODChanged OnWorldLODChanged;
+
+	/** Managed content slot before the binding poll. Transform following is independent of this event. */
+	UPROPERTY(BlueprintAssignable, Category = "DreamGUI|World")
+	FDreamWorldContentRefresh OnWorldContentRefresh;
+
 	UFUNCTION(BlueprintCallable, Category = "DreamGUI|World")
 	void SetWidgetClass(TSubclassOf<UDreamUserWidget> InClass);
 	UFUNCTION(BlueprintCallable, Category = "DreamGUI|World")
@@ -131,6 +160,18 @@ public:
 	TEnumAsByte<ETraceTypeQuery> GetTraceChannel() const { return TraceChannel; }
 
 private:
+	friend class UDreamWorldLODSubsystem;
+	void UpdateLODRegistration();
+	void UpdateLOD(TConstArrayView<FDreamWorldLODView> Views, float DeltaSeconds, bool bInteracting, FDreamWorldLODStats& Stats);
+	void ApplyLOD(EDreamWorldLOD NewLOD);
+
+	EDreamWorldLOD CurrentLOD = EDreamWorldLOD::Full;
+	float SleepCandidateTime = 0.0f;
+	float ContentElapsed = 0.0f;
+	bool bRefreshRequested = false;
+	bool bPollContent = true;
+	bool bInteractionPriority = false;
+
 	/** Push the canvas-level settings onto the loaded root canvas. */
 	void ApplyCanvasSettings();
 	/** Push the geometry -- anchors, pivot, size -- onto the loaded root widget. */

@@ -109,6 +109,9 @@ public:
 
 protected:
 	friend class FDreamVisualBatchMeshCustomization;
+	friend class FDreamUIDrawCall;
+	/** Like GetGeometryForBatching, counting copies locally for a group of visuals refreshed on one task. */
+	TSharedPtr<const FDreamUIGeometry> CollectBatchGeometry(int32& InOutCopies);
 	virtual void BeginPlay() override;
 	virtual void EndPlay() override;
 #if WITH_EDITOR
@@ -118,6 +121,8 @@ protected:
 	TSharedPtr<FDreamUIGeometry> UIGeometry = nullptr;
 	/** The last copy GetGeometryForBatching made. */
 	TSharedPtr<const FDreamUIGeometry> GeometryForBatching;
+	/** One small snapshot's storage, recycled only after the last submit, section and batching reader released it. */
+	TSharedPtr<struct FDreamUIRetiredGeometry> RetiredGeometry;
 	
 	/** Will any geometry modifier change these data? */
 	void GeometryModifierWillChangeVertexData(bool& OutTriangleIndices, bool& OutVertexPosition, bool& OutUV, bool& OutColor);
@@ -152,7 +157,7 @@ public:
 	virtual void MarkAllDirty()override;
 	FDreamUIGeometry* GetGeometry()const { return UIGeometry.Get(); }
 	/**
-	 * The geometry as the draw-call batching is to see it, asked on the game thread once the vertices are transformed:
+	 * The geometry as the draw-call batching is to see it, asked after transforms finish, once per visual at a time:
 	 * the copy made the last time, while the geometry still holds what that copy holds, and a new copy when it does
 	 * not. A copy is never written once made -- the batching reads it on a worker thread, and draw calls keep it -- so
 	 * an element that did not change is handed over again without being copied again.
@@ -263,6 +268,11 @@ protected:
 
 	/** do anything before actually create or update geometry */
 	virtual void OnBeforeCreateOrUpdateGeometry();
+	/**
+	 * Update a tint directly on the existing vertices, before clearing the geometry. Only offered when no other
+	 * vertex data, modifiers or edge strips need rebuilding. False leaves the usual OnUpdateGeometry path in charge.
+	 */
+	virtual bool TryUpdateVertexTint(FDreamUIGeometry& InGeometry) { return false; }
 	/** fill and update ui geometry */
 	virtual void OnUpdateGeometry(FDreamUIGeometry& InGeo, bool InTriangleChanged, bool InVertexPositionChanged, bool InVertexUVChanged, bool InVertexColorChanged);
 	virtual uint8 GetFontMark_WidgetPropertyDataForMaterial(){return 0;}

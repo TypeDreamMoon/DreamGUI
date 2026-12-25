@@ -1,6 +1,7 @@
 // Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
 
 #include "DreamUIRender/DreamUIBaseShaders.h"
+#include "RenderUtils.h"
 
 #include "Engine/Texture.h"
 #include "RenderingThread.h"
@@ -52,5 +53,27 @@ void FDreamUIBuiltInDrawParams::ResolveTextures_RenderThread(const FDreamUIBuilt
 	MaskSampler1RHI = Sampler(InTextures.MaskTexture1);
 }
 
+bool FDreamUIRectVS::SupportsShaderPlatform(EShaderPlatform Platform)
+{
+	// IsVulkanMobilePlatform also includes desktop previews. Only the Android Vulkan target gains ES3.1.
+	return Platform == SP_VULKAN_ES3_1_ANDROID || IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5);
+}
+
+bool FDreamUIRectVS::SupportsRuntime(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel)
+{
+	// A desktop cooker must compile the mobile shaders, but a desktop preview must keep the mesh path.
+	if (Platform == SP_VULKAN_ES3_1_ANDROID)
+	{
+		return PLATFORM_ANDROID && FeatureLevel == ERHIFeatureLevel::ES3_1;
+	}
+	return FeatureLevel >= ERHIFeatureLevel::SM5 && SupportsShaderPlatform(Platform);
+}
+
+bool FDreamUIRectVS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+{
+	return SupportsShaderPlatform(Parameters.Platform);
+}
+
+IMPLEMENT_GLOBAL_SHADER(FDreamUIRectVS, "/Plugin/DreamGUI/Private/DreamUIBase.usf", "MainRectVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDreamUIBaseVS, "/Plugin/DreamGUI/Private/DreamUIBase.usf", "MainVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDreamUIBasePS, "/Plugin/DreamGUI/Private/DreamUIBase.usf", "MainPS", SF_Pixel);

@@ -94,6 +94,8 @@ public:
 	virtual bool IsHovered(const UDreamWidget* InWidget, int32 InUserIndex) const { return false; }
 	/** Whether player InUserIndex's pointer InPointerIndex -- any of them, when negative -- holds InWidget captured. */
 	virtual bool HasMouseCapture(const UDreamWidget* InWidget, int32 InUserIndex, int32 InPointerIndex) const { return false; }
+	/** Roots with focus, hover, capture or a drag on any pointer. Called once per managed world, before LOD. */
+	virtual void GatherInteractionRoots(TSet<const UDreamWidget*>& OutRoots) const {}
 
 	// ---- players and their focus, for FDreamFocusReturn and the popup-like controls
 

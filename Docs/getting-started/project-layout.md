@@ -11,7 +11,7 @@ The UI's six runtime modules load at `PostConfigInit`, so their types and `.dui`
 compiles.
 
 ```text
-L4   DreamGUISamples
+L4   DreamGUISamples      DreamGUIXR
 L3   DreamGUIControls      DreamGUIExtensions
 L2   DreamGUIInput
 L1   DreamGUI (core)
@@ -27,6 +27,7 @@ L0   DreamGUIRenderer      DreamTween
 | `DreamGUIInput` | L2, above the core | The input system: the event systems and their preset actors, the raycasters and input modules, the action router, navigation, drag and drop, tooltips and modals, the selectable base the controls are built on, and the game viewport client |
 | `DreamGUIControls` | L3, above input | The control library: the `Dream*` controls (button, toggle, slider, lists, dialog, tab view, ...), the `UI*` behaviours they are built from, the action bar, style sheets and the UMG interop |
 | `DreamGUIExtensions` | L3, above input | 2D lines, polygons and rings, the static-mesh visual, the retainer box and the render-target helpers, lyrics, the concrete mesh modifiers, and the background blur, pixelate and pixel sort effects |
+| `DreamGUIXR` | L4, above the extensions | Tracked pointers, wrist and floating panels, render-target surfaces and stereo layers. Loads at Default and uses UE tracking interfaces. |
 | `DreamGUISamples` | L4, above the controls | The showcase and the controls gallery |
 | `DreamTween` | L0, independent | Tweens; loads at `Default` |
 | `DreamGUIEditor`, `DreamGUIK2Nodes` | uncooked only | The designer and the asset tools; the Blueprint nodes. Loaded by every process that runs uncooked content, a game started from the editor (`-game`, Standalone Game) included: an editor build drops a Blueprint's saved bytecode on load and rebuilds it from the Blueprint, and the widget Blueprint class and its compiler live here. Outside the editor only the compiler starts |

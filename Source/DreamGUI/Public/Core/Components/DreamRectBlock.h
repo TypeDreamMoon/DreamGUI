@@ -71,6 +71,8 @@ enum class EDreamRectBlockTextureMode : uint8
 
 class UDreamUISpriteData_BaseObject;
 class UDreamShapeBlendGroup;
+struct FDreamRectAnimationData;
+struct FDreamUIRectAnimationBinding;
 
 /**
  * UV channel-
@@ -100,6 +102,16 @@ public:
 	 * its material drew it in a draw call of its own: a world of panels each with a button on it drew twice the panels.
 	 */
 	bool IsDrawnByBuiltInShader() const;
+
+	/**
+	 * Request a hardware instance stream for a run of built-in alpha rectangles. The visual, its geometry and its hit
+	 * testing stay in the widget tree. Ordinary meshes still draw unsupported shapes, materials and debug views.
+	 * Opt in on a whole field of like rectangles. A single one among labels can cost an extra batch.
+	 */
+	void SetUseRectInstancing(bool bEnabled);
+	bool GetUseRectInstancing() const { return bUseRectInstancing; }
+	/** Game-thread eligibility. The renderer also checks each section, view and pass before drawing instances. */
+	bool IsRectInstanceEligible() const;
 
 	/** The texels of a rect block's row before its layer style's record (DreamUIRectBlock.ush's DREAMUI_RECT_BLOCK_STYLE_FIRST). */
 	static constexpr int32 OwnDataTexels = 12;
@@ -465,6 +477,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "DreamGUI-Raycast")
 		bool bRaycastSupportCornerRadius = true;
 
+	bool bUseRectInstancing = false;
 	int DataStartPosition = 0;
 	static FName DataTextureParameterName;
 
@@ -480,6 +493,19 @@ private:
 	virtual void OnUpdateGeometry(FDreamUIGeometry& InGeo, bool InTriangleChanged, bool InVertexPositionChanged, bool InVertexUVChanged, bool InVertexColorChanged)override;
 	virtual void MarkAllDirty()override;
 	virtual bool GetAnythingDirty() const override;
+	virtual bool TryUpdateVertexTint(FDreamUIGeometry& InGeometry) override;
+
+	friend class FDreamRectAnimation;
+	friend struct FDreamRectAnimationData;
+	TWeakPtr<FDreamRectAnimationData> AnimationGroup;
+	TSharedPtr<const FDreamUIRectAnimationBinding, ESPMode::ThreadSafe> VertexAnimation;
+	void DetachRectAnimation();
+	bool CanAnimateRectOnGpu() const;
+	void CheckRectAnimation();
+	virtual void OnRaycastTypeChanged() override { CheckRectAnimation(); }
+	FVector UndoRectAnimation(const FVector& Point) const;
+	virtual void GetGeometryBoundsInLocalSpace(FVector2D& OutMinPoint, FVector2D& OutMaxPoint)const override;
+	virtual void GetGeometryBounds3DInLocalSpace(FVector& OutMinPoint, FVector& OutMaxPoint)const override;
 
 	void MarkNeedUpdateBlockData();
 	uint8 bNeedUpdateBlockData : 1;

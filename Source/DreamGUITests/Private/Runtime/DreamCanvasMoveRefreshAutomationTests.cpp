@@ -5,7 +5,9 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 
+#include "Components/SceneComponent.h"
 #include "Core/Components/DreamCanvas.h"
+#include "Core/Components/DreamRectBlock.h"
 #include "Core/Components/DreamTexture.h"
 #include "Core/Components/DreamVisualBatchMesh.h"
 #include "Core/Components/DreamWidget.h"
@@ -15,7 +17,9 @@
 #include "Core/DreamUIManager.h"
 #include "Core/DreamUIMesh/DreamUIMeshComponent.h"
 #include "DreamUIRender/DreamUIRenderStats.h"
+#include "DreamUIBPLibrary.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Utils/DreamUIUtils.h"
 
 #include "Lifecycle/DreamLifecycleFixtures.h"
@@ -359,6 +363,110 @@ namespace DreamCanvasMoveRefreshTestLocal
 		OutRun.SectionPatches = Snapshot.Counters[static_cast<int32>(DreamUIRenderStats::ECounter::SectionPatches)];
 		return true;
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamCanvasWorldRootRefreshTest,
+	"DreamGUI.Canvas.AWorldRootUpdatesItsSectionAndWorldBoundsWithoutRebatching",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCanvasWorldRootRefreshTest::RunTest(const FString& Parameters)
+{
+	using DreamUIRenderStats::ECounter;
+	using DreamTests::Lifecycle::FScopedConsoleVariable;
+	const FScopedConsoleVariable Moves(TEXT("r.DreamUI.RefreshMovesInPlace"), 1);
+	const FScopedConsoleVariable Roots(TEXT("r.DreamUI.RefreshWorldRootMoves"), 1);
+	const FScopedConsoleVariable SmallInline(TEXT("r.DreamUI.AsyncVertexTransformMinVertices"), 256);
+	DreamTests::Lifecycle::FScopedWorld Scene(EWorldType::Game);
+	UDreamUIManagerWorldSubsystem* Manager = UDreamUIManagerWorldSubsystem::GetInstance(Scene.World);
+	if (!TestNotNull(TEXT("A UI manager"), Manager)) return false;
+	AActor* Actor = Scene.World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("A host actor"), Actor)) return false;
+	USceneComponent* Host = NewObject<USceneComponent>(Actor, TEXT("Host"));
+	Actor->SetRootComponent(Host);
+	Host->RegisterComponent();
+	Host->SetWorldLocation(FVector(200, 10, 20));
+	UDreamWidget* Root = UDreamUIBPLibrary::ConstructWidget(Scene.World, TEXT("WorldRoot"), nullptr);
+	if (!TestNotNull(TEXT("A root widget"), Root)) return false;
+	Root->SetSizeDelta(FVector2D(96, 32));
+	UDreamCanvas* Canvas = Root->AddComponent<UDreamCanvas>();
+	if (!TestNotNull(TEXT("A root canvas"), Canvas)) return false;
+	Canvas->SetRenderMode(EDreamRenderMode::WorldSpace_DreamUI);
+	if (!TestTrue(TEXT("Attached"), UDreamUIBPLibrary::AttachWidgetToSceneComponent(Root, Host))) return false;
+	UDreamRectBlock* Face = Root->CreateNewVisual<UDreamRectBlock>();
+	if (!TestNotNull(TEXT("The root itself draws"), Face)) return false;
+
+	auto Frame = [Manager]()
+	{
+		DreamUIRenderStats::TakeSnapshot(true);
+		++GFrameCounter;
+		Manager->Tick(1.0f / 60.0f);
+		Manager->SubmitCanvasDrawCall();
+		return DreamUIRenderStats::TakeSnapshot(true);
+	};
+	Frame();
+	Frame();
+	Frame();
+	auto CheckPlacement = [this, Canvas, Root, Face]()
+	{
+		const TArray<FDreamUIDrawCall>& Draws = Canvas->GetCurrentDrawCalls();
+		const UDreamUIMeshComponent* Mesh = Canvas->GetUIMesh();
+		if (!TestNotNull(TEXT("Root mesh"), Mesh) || !TestEqual(TEXT("One root draw"), Draws.Num(), 1)) return false;
+		const FDreamUIDrawCall& Draw = Draws[0];
+		if (!TestTrue(TEXT("Live mesh section"), Draw.RenderSection.IsValid() && Draw.RenderSection->Type == EDreamUIRenderSectionType::Mesh)) return false;
+		const auto* Section = static_cast<const FDreamUIRenderSection_Mesh*>(Draw.RenderSection.Get());
+		const FBox Expected = Draw.CanvasBounds.TransformBy(Root->GetWorldTransform());
+		const FBox Actual = Mesh->Bounds.GetBox();
+		TestTrue(TEXT("The mesh follows the root"), Mesh->GetComponentTransform().Equals(Root->GetWorldTransform(), 1.e-5));
+		TestTrue(TEXT("The section follows the root"), Section->BoundingBox.Equals(Expected, 1.e-4));
+		TestTrue(TEXT("World bounds follow even when the local box does not change"),
+			Actual.Min.Equals(Expected.Min, 1.e-3) && Actual.Max.Equals(Expected.Max, 1.e-3));
+		if (!TestEqual(TEXT("All four vertices drawn"), Section->ValidVerticesNum, 4)) return false;
+		TestEqual(TEXT("Tint reaches the mesh"), Section->Vertices[0].Color, Face->GetFinalColor());
+		return true;
+	};
+	if (!CheckPlacement()) return false;
+	const auto InitialSection = Canvas->GetCurrentDrawCalls()[0].RenderSection;
+	Root->SetRenderTranslation(FVector(0, -120, 55));
+	const auto Translation = Frame();
+	TestEqual(TEXT("Translation does not rebuild"), Translation.Counters[int32(ECounter::DrawCallRebuilds)], int64(0));
+	TestEqual(TEXT("Translation refreshes in place"), Translation.Counters[int32(ECounter::InPlaceRefreshes)], int64(1));
+	if (!CheckPlacement()) return false;
+	// Switch a canvas that has only transformed inline to its first asynchronous transform.
+	const FScopedConsoleVariable QueueAll(TEXT("r.DreamUI.AsyncVertexTransformMinVertices"), 0);
+	Root->SetRenderTransformAngle(31.0f);
+	Root->SetRenderScale(FVector(1, 0.73, 0.73));
+	Face->SetColor(FColor::Green);
+	const auto Turn = Frame();
+	TestFalse(TEXT("The transform task finished before the refresh"), Face->GetGeometry()->bIsCalculating.load());
+	TestEqual(TEXT("Tint, rotation and scale together do not rebuild"), Turn.Counters[int32(ECounter::DrawCallRebuilds)], int64(0));
+	TestEqual(TEXT("Exactly one refresh"), Turn.Counters[int32(ECounter::InPlaceRefreshes)], int64(1));
+	if (!CheckPlacement()) return false;
+	TestTrue(TEXT("The initial section is retained"), Canvas->GetCurrentDrawCalls()[0].RenderSection == InitialSection);
+
+	// Move through a tilted host and reverse handedness. Compare all local geometry and world bounds to a forced rebuild.
+	Host->SetWorldRotation(FRotator(7, 19, -4));
+	Root->SetRenderScale(FVector(1, -1, 1));
+	Frame();
+	if (!CheckPlacement()) return false;
+	TestTrue(TEXT("The mirror reaches the mesh"), Canvas->GetUIMesh()->GetComponentTransform().GetDeterminant() < 0);
+	const auto Mirrored = Canvas->GetCurrentDrawCalls()[0].BatchMeshGeometryArray[0];
+	const FBox MirroredBounds = Canvas->GetUIMesh()->Bounds.GetBox();
+	Root->MarkCanvasUpdate(true);
+	Frame();
+	if (!CheckPlacement()) return false;
+	TestTrue(TEXT("A full rebuild agrees on the mirror"), Face->GetGeometry()->MatchesDataForPrepare(*Mirrored)
+		&& Canvas->GetUIMesh()->Bounds.GetBox().Equals(MirroredBounds, 1.e-4));
+
+	Face->SetBlendMode(EDreamUIBlendMode::Additive);
+	Root->SetRenderTransformAngle(45.0f);
+	const auto Material = Frame();
+	TestEqual(TEXT("A concurrent blend change rebuilds"), Material.Counters[int32(ECounter::DrawCallRebuilds)], int64(1));
+	const FScopedConsoleVariable Legacy(TEXT("r.DreamUI.RefreshWorldRootMoves"), 0);
+	Root->SetRenderTranslation(FVector(0, 32, 80));
+	const auto Disabled = Frame();
+	TestEqual(TEXT("The opt-out restores root rebuilds"), Disabled.Counters[int32(ECounter::DrawCallRebuilds)], int64(1));
+	return CheckPlacement();
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(

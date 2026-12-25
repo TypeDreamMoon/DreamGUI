@@ -104,6 +104,17 @@ public:
 };
 DREAMGUIRENDERER_API FVertexDeclarationRHIRef& GetDreamUIMeshVertexDeclaration();
 
+/** Stream 0 is the shared full-screen quad's position. Stream 1 advances once per rectangle. */
+class DREAMGUIRENDERER_API FDreamUIRectInstanceDeclaration : public FRenderResource
+{
+public:
+	FVertexDeclarationRHIRef VertexDeclarationRHI;
+	virtual void InitRHI(FRHICommandListBase& RHICmdList) override;
+	virtual void ReleaseRHI() override;
+	static void MakeElements(FVertexDeclarationElementList& OutElements);
+};
+DREAMGUIRENDERER_API FVertexDeclarationRHIRef& GetDreamUIRectInstanceDeclaration();
+
 class DREAMGUIRENDERER_API FDreamUIMeshVertexBuffer : public FVertexBuffer
 {
 public:

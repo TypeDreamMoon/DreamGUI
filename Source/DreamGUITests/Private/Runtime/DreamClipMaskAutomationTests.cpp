@@ -20,6 +20,7 @@
 #include "Core/DreamUIClipData.h"
 #include "Core/DreamUIClipMask.h"
 #include "Core/DreamUIDataAsTexture.h"
+#include "Core/DreamUIDataTexture.h"
 #include "Core/DreamUIDrawCall.h"
 #include "Core/DreamUIGeometry.h"
 #include "Core/DreamUIManager.h"
@@ -500,6 +501,101 @@ bool FDreamClipMaskBatchingTest::RunTest(const FString& Parameters)
 	TArray<FDreamUIDrawCall> PlainCalls;
 	UDreamCanvas::BatchDrawCallAsync(FVector2D(-500.0, -500.0), FVector2D(500.0, 500.0), Plain, PlainCalls);
 	TestEqual(TEXT("Without masks one draw call takes them all"), PlainCalls.Num(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamClipMaskCompactCanvasTexturesTest,
+	"DreamGUI.ClipMask.CanvasesShareOnlyTheEmptyClipRowWithinOneWorld",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamClipMaskCompactCanvasTexturesTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamClipMaskTestLocal;
+	const DreamTests::Lifecycle::FScopedConsoleVariable Compact(TEXT("r.DreamUI.CompactCanvasTextures"), 1);
+	FStage Stage;
+	FStage OtherWorld;
+	if (!TestTrue(TEXT("Both worlds have canvases"), Stage.IsUsable() && OtherWorld.IsUsable()))return false;
+	UDreamCanvas* Canvas = Stage.Root->GetRenderCanvas();
+	UDreamWidget* Peer = MakeWidget(Stage.World.World, nullptr, TEXT("Peer"), FVector2D(200, 200));
+	UDreamCanvas* PeerCanvas = Peer->AddComponent<UDreamCanvas>();
+	UDreamWidget* Nested = MakeWidget(Stage.World.World, Stage.Root, TEXT("Nested"), FVector2D(150, 150));
+	UDreamCanvas* ChildCanvas = Nested->AddComponent<UDreamCanvas>();
+	if (!TestNotNull(TEXT("Another root"), PeerCanvas) || !TestNotNull(TEXT("A child canvas"), ChildCanvas))return false;
+	UDreamWidget* Block = MakeBlock(Stage.World.World, Nested, TEXT("Block"), FVector2D(100, 100));
+	MakeBlock(Stage.World.World, Peer, TEXT("PeerBlock"), FVector2D(100, 100));
+	Stage.Frames();
+
+	UDreamUIDataTexture* Empty = Cast<UDreamUIDataTexture>(Canvas->GetClipDataTexture());
+	if (!TestNotNull(TEXT("A real texture for unclipped draws"), Empty))return false;
+	TestTrue(TEXT("The roots share a read-only texture"), Empty->IsReadOnly() && PeerCanvas->GetClipDataTexture() == Empty);
+	Empty->Grow(8);
+	TestEqual(TEXT("The shared texture stays one row high"), Empty->GetHeight(), 1);
+	TestTrue(TEXT("Every world owns its own zero row"), OtherWorld.Root->GetRenderCanvas()->GetClipDataTexture() != Empty
+		&& OtherWorld.Root->GetRenderCanvas()->GetClipDataTexture() != nullptr);
+	UDreamUIDataAsTexture* Properties = ChildCanvas->GetWidgetPropertyDataAsTexture();
+	if (!TestNotNull(TEXT("The child canvas has widget rows"), Properties))return false;
+	TestEqual(TEXT("A small canvas starts with eight widget rows"), Properties->GetTextureHeight(), 8);
+	TestTrue(TEXT("Widget rows are private"), Properties != PeerCanvas->GetWidgetPropertyDataAsTexture());
+	UTexture* PropertyTexture = Properties->GetDataTexture();
+
+	Block->SetClipping(EDreamWidgetClipping::ClipToBounds);
+	Stage.Frames();
+	UDreamUIDataTexture* Rows = Cast<UDreamUIDataTexture>(Canvas->GetClipDataTexture());
+	if (!TestNotNull(TEXT("The root now owns clip rows"), Rows))return false;
+	TestTrue(TEXT("The nested canvas promoted its root alone"), Rows != Empty && !Rows->IsReadOnly()
+		&& ChildCanvas->GetClipDataTexture() == Rows && PeerCanvas->GetClipDataTexture() == Empty);
+	TestEqual(TEXT("A private table starts with four rows"), Rows->GetHeight(), 4);
+	TestEqual(TEXT("The empty row has the full width of a clip row"), Empty->GetWidth(), Rows->GetWidth());
+	const TSharedPtr<FDreamUIClipData> First = Block->GetClipData().Pin();
+	if (!TestTrue(TEXT("The first clip was uploaded"), First.IsValid() && First->HasUploaded()))return false;
+	TestEqual(TEXT("Row zero stays reserved"), First->GetBufferStartPos(), 1);
+
+	for (int32 Index = 0; Index < 10; ++Index)
+	{
+		MakeBlock(Stage.World.World, Nested, TEXT("Extra"), FVector2D(4, 4))->SetClipping(EDreamWidgetClipping::ClipToBounds);
+	}
+	Stage.Frames();
+	TestTrue(TEXT("Clip rows grow in place"), Canvas->GetClipDataTexture() == Rows && Rows->GetHeight() >= 12);
+	TestTrue(TEXT("Widget rows grow in place"), Properties->GetDataTexture() == PropertyTexture && Properties->GetTextureHeight() >= 11);
+	TestEqual(TEXT("Growth keeps the first clip in place"), First->GetBufferStartPos(), 1);
+
+	// A group mask can be the first clip, even on a root without any clipping widget.
+	TSharedPtr<FDreamUIClipData> Mask = PeerCanvas->MakeGroupMaskClipData(Peer);
+	if (!TestTrue(TEXT("A group mask took a private row"), Mask.IsValid()))return false;
+	UTexture* PeerRows = PeerCanvas->GetClipDataTexture();
+	TestTrue(TEXT("The two roots write separate tables"), PeerRows != nullptr && PeerRows != Empty && PeerRows != Rows);
+	const int32 MaskRow = Mask->GetBufferStartPos();
+	PeerCanvas->RemoveClipData(Mask);
+	Mask.Reset();
+	Mask = PeerCanvas->MakeGroupMaskClipData(Peer);
+	TestTrue(TEXT("A released mask row and its texture are reused"), Mask.IsValid() && MaskRow > 0
+		&& Mask->GetBufferStartPos() == MaskRow && PeerCanvas->GetClipDataTexture() == PeerRows);
+	PeerCanvas->RemoveClipData(Mask);
+	TestEqual(TEXT("The world's empty row never grew"), Empty->GetHeight(), 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamClipMaskLegacyCanvasTexturesTest,
+	"DreamGUI.ClipMask.CompactCanvasTexturesCanBeDisabledBeforeCreatingACanvas",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamClipMaskLegacyCanvasTexturesTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamClipMaskTestLocal;
+	const DreamTests::Lifecycle::FScopedConsoleVariable Compact(TEXT("r.DreamUI.CompactCanvasTextures"), 0);
+	FStage Stage;
+	if (!TestTrue(TEXT("A canvas"), Stage.IsUsable()))return false;
+	UDreamCanvas* Canvas = Stage.Root->GetRenderCanvas();
+	UDreamUIDataTexture* Rows = Cast<UDreamUIDataTexture>(Canvas->GetClipDataTexture());
+	if (!TestNotNull(TEXT("The canvas already has private rows"), Rows))return false;
+	TestTrue(TEXT("128 writable rows at registration"), !Rows->IsReadOnly() && Rows->GetHeight() == 128);
+	MakeBlock(Stage.World.World, Stage.Root, TEXT("Block"), FVector2D(80, 80))->SetClipping(EDreamWidgetClipping::ClipToBounds);
+	Stage.Frames();
+	TestTrue(TEXT("The first clip keeps that binding"), Canvas->GetClipDataTexture() == Rows);
+	const UDreamUIDataAsTexture* Properties = Canvas->GetWidgetPropertyDataAsTexture();
+	TestTrue(TEXT("The old widget capacity is restored too"), Properties != nullptr && Properties->GetTextureHeight() == 128);
 	return true;
 }
 

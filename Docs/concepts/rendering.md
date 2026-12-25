@@ -79,6 +79,68 @@ Built-in draws keep the paint texture that held their gradient rows when the ren
 world adds enough rows to grow the texture, the next draw uses the taller allocation even on a canvas with its draw
 list frozen. An earlier draw keeps its original allocation until its render pass is finished.
 
+### Updating rectangles without rebuilding the tree
+
+A vertex tint set with `UDreamVisual::SetColor` multiplies the surface colour. It can change every frame without
+rewriting the shape record. Use `UDreamRectBlock::SetBodyColor` to change the surface itself. An explicit body,
+gradient, shadow, corner or size change still writes the record, even when a tint changes in the same frame.
+
+Each world batches rectangle writes per data asset during the root canvas pass. A caller that already opened a
+batch retains ownership. Sparse writes skip untouched rows. For dense bursts the renderer can include small gaps
+in one span from its complete CPU copy. Compare the three levels in `DreamUI.Stats` with `DataTextureUpdates`
+(logical writes), `DataTextureCommands` (commands executed on texture resources) and `DataTextureRegions`
+(actual update spans). `DataTextureRegionBytes` counts those spans, including any gaps. It excludes resource
+creation and growth. `UploadedBytes` counts the submitted payload, including mesh changes.
+
+Unclipped canvases in the same world share one read-only empty clip row. The first real clip or group mask
+allocates four private rows on the root and updates retained sections in the tree. Row zero still means no clip.
+New widget property tables start with eight rows. Each private table grows in place and recycles released rows.
+
+A moving world root can retain its sections when their order, layout, clipping, culling and materials still agree.
+The renderer updates its bounds and transform even when the local vertices stay put. A changed layout or an
+uncertain overlap takes the rebuild path. For large fixed batches the refresh can gather distinct visual snapshots
+on workers. Storage is reusable only after the final reader releases it.
+
+| Setting | Default | Comparison with the setting at zero |
+| --- | ---: | --- |
+| `r.DreamUI.RectTintOnly` | 1 | Rebuild the shape row along with a vertex tint |
+| `r.DreamUI.BatchRectRows` | 1 | Submit rectangle writes immediately, unless a caller owns a batch |
+| `r.DreamUI.CompactCanvasTextures` | 1 | Newly created canvases start with 128 private rows per table |
+| `r.DreamUI.RefreshWorldRootMoves` | 1 | Rebuild on moving a world root |
+| `r.DreamUI.DeferRefreshCombine` | 1 | Combine section geometry before the patch decision |
+| `r.DreamUI.ParallelGeometryRefreshMin` | 1024 | Gather geometry serially within each draw |
+| `r.DreamUI.RecycleGeometrySnapshots` | 1 | Allocate each changed geometry snapshot afresh |
+
+For isolated comparisons call `SetRectRowBatchingOverride` on the world's UI manager and restore the previous
+optional value on shutdown. The override takes precedence over the batching setting. Recreate the test scene
+between runs so existing allocations and eligibility decisions cannot carry over.
+
+### Instancing compatible rectangles
+
+Call `Face->SetUseRectInstancing(true)` on a `UDreamRectBlock` to opt it into the hardware path.
+The widget, its layout, interaction and shape data keep their identities. The renderer uses a shared quad
+and a stream of affine positions, bounding UVs, colour and row indices for compatible sections. A change of
+eligibility invalidates the stream, including when the vertex bytes happen to be unchanged.
+
+This path supports SM5 or higher views and Android Vulkan ES 3.1 on the device. Both the static and
+animated vertex shaders are cooked for Android Vulkan. Desktop ES 3.1 previews and Android OpenGL ES
+use the mesh path. Instancing requires the built-in renderer, an alpha rectangle using the default
+shape asset and a supported quad. A custom material, geometry modifier, shape blend or deformation can
+require the mesh path. The renderer preserves the CPU mesh for unsupported views. Use
+`SetUseRectInstancing(false)` to return to ordinary mesh rendering.
+
+After per-view visibility and transparent sorting, adjacent world rectangles with matching state can
+share one instance draw. The renderer preserves their order. The pass boundaries for depth and compositing
+still apply. Clip masks, private clip rows, transform layers, texture mismatches and incompatible transforms
+prevent cross-canvas merging. A single canvas can still use an instance stream. Measure a representative
+scene before opting it in. A single mesh draw that already batches thousands of moving elements can cost
+less on the CPU than packing an instance stream each frame.
+
+Use `DreamUI.Stats` to inspect `RectInstances`, `RectInstanceDraws` and `RectInstanceSections` for the actual
+instance calls. `VerticesRecorded` counts logical mesh vertices. `RectInstanceUploadBytes` tracks instance
+buffer data separately. `RectInstanceFallbackSections` counts sections already packed but rejected for a
+view. It excludes geometry that never qualified for packing.
+
 ## Render layers
 
 A widget whose render transform keeps changing becomes a **render layer** of its canvas: the canvas keeps the geometry

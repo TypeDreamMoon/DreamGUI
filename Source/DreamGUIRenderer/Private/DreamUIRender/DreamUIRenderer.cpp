@@ -44,6 +44,62 @@ static TAutoConsoleVariable<int32> CVarDreamGUIDumpMaterialDraws(
 
 DEFINE_LOG_CATEGORY(LogDreamGUIRenderer);
 
+bool FDreamUIWorldRectRun::Compatible(const FDreamUIMeshBatchContainer& First, const FDreamUIMeshBatchContainer& Next)
+{
+	if (!First.State->RectInstances->bCanMerge || !Next.State->RectInstances->bCanMerge
+		|| First.State->RectInstances->Animation != Next.State->RectInstances->Animation
+		|| First.Mesh.ReverseCulling != Next.Mesh.ReverseCulling
+		// Avoid losing sub-millimetre detail when two distant canvases share one float-space origin.
+		|| (Next.LocalToWorld.GetOrigin() - First.LocalToWorld.GetOrigin()).GetAbsMax() > 65536.0)
+	{
+		return false;
+	}
+	const auto& A = First.GetBuiltIn();
+	const auto& B = Next.GetBuiltIn();
+	// Unclipped alpha rects only read the widget mark and layer row (both constant here). Shape and paint rows
+	// are world-wide. Neither the private widget texture nor the clip texture may supply per-instance data.
+	return A.BlendMode == EDreamUIBlendMode::Alpha && B.BlendMode == A.BlendMode
+		&& A.MainTextureRHI.GetReference() == B.MainTextureRHI.GetReference()
+		&& A.MainSamplerRHI.GetReference() == B.MainSamplerRHI.GetReference()
+		&& A.RectBlockDataRHI.GetReference() == B.RectBlockDataRHI.GetReference()
+		&& A.PaintDataRHI.GetReference() == B.PaintDataRHI.GetReference()
+		&& First.State->PaintRows.GetReference() == Next.State->PaintRows.GetReference()
+		&& !A.MaskTexture0RHI.IsValid() && !A.MaskTexture1RHI.IsValid()
+		&& !B.MaskTexture0RHI.IsValid() && !B.MaskTexture1RHI.IsValid();
+}
+
+FDreamUIRectInstance FDreamUIWorldRectRun::Rebase(const FDreamUIRectInstance& InInstance, const FMatrix& LocalToWorld,
+	const FVector& Origin, float SharedWidget)
+{
+	FDreamUIRectInstance Out = InInstance;
+	auto XYZ = [](const FVector4f& Value) { return FVector(Value.X, Value.Y, Value.Z); };
+	const FVector Corner = LocalToWorld.TransformPosition(XYZ(InInstance.OriginAndRow));
+	const FVector AxisU = LocalToWorld.TransformVector(XYZ(InInstance.AxisUAndWidget));
+	const FVector AxisV = LocalToWorld.TransformVector(XYZ(InInstance.AxisVAndLayer));
+	Out.OriginAndRow = FVector4f(FVector3f(Corner - Origin), InInstance.OriginAndRow.W);
+	Out.AxisUAndWidget = FVector4f(FVector3f(AxisU), SharedWidget);
+	Out.AxisVAndLayer = FVector4f(FVector3f(AxisV), 0.0f);
+	return Out;
+}
+
+bool FDreamUIWorldRectRun::Matches(TConstArrayView<FDreamUIMeshBatchContainer> Batches) const
+{
+	if (Entries.Num() != Batches.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Batches.Num(); ++Index)
+	{
+		if (Entries[Index].Section != Batches[Index].State->RectInstances
+			|| Entries[Index].LocalToWorld != Batches[Index].LocalToWorld)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+
 namespace DreamUIRendererLocal
 {
 	/**
@@ -114,6 +170,29 @@ FIntRect FDreamUIRenderer::FitViewRectToTarget(const FIntRect& InViewRect, const
 		return FIntRect();
 	}
 	return Fitted;
+}
+
+FIntRect FDreamUIRenderer::ViewOutputRect(const FIntRect& UnscaledRect, const FIntRect& RawRect, EPrimaryScreenPercentageMethod Method, FIntPoint Extent)
+{
+	return FitViewRectToTarget(Method == EPrimaryScreenPercentageMethod::RawOutput ? RawRect : UnscaledRect, Extent);
+}
+
+FVector4f FDreamUIRenderer::ViewTextureScaleOffset(const FIntRect& Rect, FIntPoint Extent)
+{
+	check(Extent.X > 0 && Extent.Y > 0);
+	return FVector4f(float(Rect.Width()) / Extent.X, float(Rect.Height()) / Extent.Y,
+		float(Rect.Min.X) / Extent.X, float(Rect.Min.Y) / Extent.Y);
+}
+
+int32 FDreamUIRenderer::EyeArraySlice(EStereoscopicPass Pass, int32 StereoViewIndex, int32 ArraySize)
+{
+	// PRIMARY and SECONDARY describe draw scheduling. Both eyes can be PRIMARY in a two-pass renderer.
+	// Never clamp an invalid eye to an existing slice, which would overwrite a different eye's image.
+	if (Pass == EStereoscopicPass::eSSP_FULL)
+	{
+		return ArraySize == 1 ? 0 : INDEX_NONE;
+	}
+	return StereoViewIndex >= 0 && StereoViewIndex < ArraySize ? StereoViewIndex : INDEX_NONE;
 }
 
 void FDreamUIRenderer::SetupView(FSceneViewFamily& InViewFamily, FSceneView& InView)
@@ -707,15 +786,111 @@ namespace DreamUIRendererLocal
 		}
 	};
 
-	/** What one collection is about to draw -- its batches from InFirst on -- into the frame's counters. */
-	void CountCollected(const FCollectedMeshBatches& InCollected, int32 InFirst = 0)
+	/** A static section can present the very same buffer on every frame. Only the render thread fills this cache. */
+	FBufferRHIRef UploadRectInstances(FRHICommandListBase& RHICmdList, TConstArrayView<FDreamUIRectInstance> Instances)
+	{
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceUploadBytes,
+			static_cast<int64>(Instances.Num()) * sizeof(FDreamUIRectInstance));
+		return UE::RHIResourceUtils::CreateVertexBufferFromArray(
+			RHICmdList, TEXT("DreamUIRectInstances"), EBufferUsageFlags::Static, Instances);
+	}
+
+	/** At most one view's worth of streams. Match each run by ordered snapshot and transform, never by array slot alone. */
+	struct FWorldRectStreams
+	{
+		TArray<FDreamUIWorldRectRun>& Runs;
+		int32 Used = 0;
+		TArray<FDreamUIRectInstance> Scratch;
+
+		explicit FWorldRectStreams(TArray<FDreamUIWorldRectRun>& InRuns) : Runs(InRuns) {}
+		~FWorldRectStreams() { Runs.SetNum(Used, EAllowShrinking::No); }
+
+		void Merge(FRHICommandListBase& RHICmdList, TArrayView<FDreamUIMeshBatchContainer> Batches, int32 Count)
+		{
+			if (Used == Runs.Num())
+			{
+				Runs.AddDefaulted();
+			}
+			FDreamUIWorldRectRun& Run = Runs[Used++];
+			FDreamUIMeshBatchContainer& First = Batches[0];
+			const FVector Origin = First.LocalToWorld.GetOrigin();
+			if (!Run.Stream.IsValid() || !Run.Matches(Batches))
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_PackWorldRectangles);
+				const float SharedWidget = First.State->RectInstances->Instances[0].AxisUAndWidget.W;
+				Run.Entries.Reset(Batches.Num());
+				Scratch.Reset(Count);
+				for (const FDreamUIMeshBatchContainer& Batch : Batches)
+				{
+					Run.Entries.Add(FDreamUIWorldRectRun::FEntry{ Batch.State->RectInstances, Batch.LocalToWorld });
+					for (const FDreamUIRectInstance& Instance : Batch.State->RectInstances->Instances)
+					{
+						Scratch.Add(FDreamUIWorldRectRun::Rebase(Instance, Batch.LocalToWorld, Origin, SharedWidget));
+					}
+				}
+				Run.Stream = UploadRectInstances(RHICmdList, MakeConstArrayView(Scratch));
+			}
+			First.LocalToWorld = FTranslationMatrix(Origin);
+			First.RectInstanceBuffer = Run.Stream;
+			First.NumRectInstances = Count;
+			First.NumRectSections = Batches.Num();
+		}
+	};
+
+	/** Prepare only the batches a pass actually covers. These are already ordered and culled for this view. */
+	void PrepareDraws(FRHICommandListBase& RHICmdList, const FSceneViewFamily& Family,
+		TArray<FDreamUIMeshBatchContainer>& Batches, int32 First, int32 End, FWorldRectStreams* WorldStreams = nullptr)
 	{
 		int64 Vertices = 0;
-		for (int32 Index = InFirst; Index < InCollected.Batches.Num(); ++Index)
+		int64 Draws = 0;
+		for (int32 Index = First; Index < End; ++Index)
 		{
-			Vertices += InCollected.Batches[Index].NumVerts;
+			FDreamUIMeshBatchContainer& Batch = Batches[Index];
+			++Draws;
+			Vertices += Batch.NumVerts;
+			if (Batch.CanDrawRectInstances(Family))
+			{
+				if (const auto& State = Batch.State->RectInstances->Animation)
+				{
+					Batch.RectAnimationFrame = State->Current;
+				}
+				const auto& Instances = Batch.State->RectInstances->Instances;
+				if (WorldStreams && Batch.State->RectInstances->bCanMerge)
+				{
+					int32 RunEnd = Index + 1;
+					int32 Count = Instances.Num();
+					while (RunEnd < End)
+					{
+						const auto& Next = Batches[RunEnd];
+						if (!Next.CanDrawRectInstances(Family) || !FDreamUIWorldRectRun::Compatible(Batch, Next)
+							|| Next.State->RectInstances->Instances.Num() > 16384 - Count)
+						{
+							break;
+						}
+						Count += Next.State->RectInstances->Instances.Num();
+						Vertices += Next.NumVerts;
+						++RunEnd;
+					}
+					if (RunEnd > Index + 1)
+					{
+						WorldStreams->Merge(RHICmdList, MakeArrayView(Batches.GetData() + Index, RunEnd - Index), Count);
+						Index = RunEnd - 1;
+						continue;
+					}
+				}
+				if (!Batch.State->RectInstanceStream.IsValid())
+				{
+					Batch.State->RectInstanceStream = UploadRectInstances(RHICmdList, MakeConstArrayView(Instances));
+				}
+				Batch.RectInstanceBuffer = Batch.State->RectInstanceStream;
+				Batch.NumRectInstances = Instances.Num();
+			}
+			else if (Batch.State.IsValid() && Batch.State->RectInstances)
+			{
+				DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceFallbackSections, 1);
+			}
 		}
-		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::BatchesRecorded, InCollected.Batches.Num() - InFirst);
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::BatchesRecorded, Draws);
 		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::VerticesRecorded, Vertices);
 	}
 
@@ -777,7 +952,7 @@ namespace DreamUIRendererLocal
 	 * The deferred buffer is read as the scene renderer left it, not made again: by the time a view is done, it holds
 	 * every scene texture. Making one is a whole struct of textures to set up for every renderer and every view, every
 	 * frame, and the render thread paid for it on each of them. The mobile renderer sets its buffer up pass by pass and
-	 * may have left the depth out, so for it one is made that asks for the depth alone.
+	 * may have left the depth out, so for it one is made that asks for the depth and its colour fallback.
 	 */
 	FRDGTextureRef SceneDepthOf(FRDGBuilder& GraphBuilder, const FSceneView& InView)
 	{
@@ -793,9 +968,17 @@ namespace DreamUIRendererLocal
 			else if (Parameters.MobileSceneTextures)
 			{
 				if (const TRDGUniformBufferRef<FMobileSceneTextureUniformParameters> Mobile
-					= CreateMobileSceneTextureUniformBuffer(GraphBuilder, InView, EMobileSceneTextureSetupMode::SceneDepth))
+					= CreateMobileSceneTextureUniformBuffer(GraphBuilder, InView,
+						EMobileSceneTextureSetupMode::SceneDepth | EMobileSceneTextureSetupMode::SceneDepthAux))
 				{
+					// UE binds Depth.Resolve here for both 2D and array views. Tile-only depth can still have a
+					// resolved colour attachment containing device Z. UE leaves a black dummy when both are absent.
 					Depth = Mobile->GetContents()->SceneDepthTexture;
+					if (!Depth || Depth == GSystemTextures.GetDepthDummy(GraphBuilder) || Depth->Desc.NumSamples > 1
+						|| !EnumHasAnyFlags(Depth->Desc.Flags, TexCreate_ShaderResource) || EnumHasAnyFlags(Depth->Desc.Flags, TexCreate_Memoryless))
+					{
+						Depth = Mobile->GetContents()->SceneDepthAuxTexture;
+					}
 				}
 			}
 		}
@@ -819,6 +1002,66 @@ namespace DreamUIRendererLocal
 		Desc.NumSamples = InNumSamples;
 		return Desc;
 	}
+
+	// OpenXR does not require transfer-source usage on the swapchain. Read it as a shader resource and
+	// write through a colour attachment. Loading the destination keeps every other eye and guard band intact.
+	void TransferEye(FRDGBuilder& GraphBuilder, FGlobalShaderMap* ShaderMap, FRDGTextureRef Source,
+		FRDGTextureRef Destination, FIntPoint SourceOrigin, const FIntRect& DestinationRect, int32 Slice, bool bWriteBack)
+	{
+		const bool bReadArray = Source->Desc.IsTextureArray();
+		auto* Parameters = GraphBuilder.AllocParameters<FDreamUIStereoTransferPS::FParameters>();
+		Parameters->EyeTexture = bReadArray ? nullptr : Source;
+		Parameters->EyeTextureArray = bReadArray ? Source : nullptr;
+		Parameters->EyeArraySlice = bReadArray ? Slice : 0;
+		Parameters->EyeSourceOffset = SourceOrigin - DestinationRect.Min;
+		Parameters->RenderTargets[0] = FRenderTargetBinding(Destination,
+			bWriteBack ? ERenderTargetLoadAction::ELoad : ERenderTargetLoadAction::ENoAction,
+			0, Destination->Desc.IsTextureArray() ? IntCastChecked<int16>(Slice) : INDEX_NONE);
+		FDreamUIStereoTransferPS::FPermutationDomain Permutation;
+		Permutation.Set<FDreamUIStereoTransferPS::FReadArray>(bReadArray);
+		TShaderMapRef<FDreamUIStereoTransferPS> Shader(ShaderMap, Permutation);
+		DreamUIPipelines::AddFullscreenPass(GraphBuilder, ShaderMap, RDG_EVENT_NAME("DreamUI Eye %s Slice %d", bWriteBack ? TEXT("Store") : TEXT("Load"), Slice),
+			Shader, Parameters, DestinationRect);
+	}
+}
+
+FRDGTextureRef FDreamUIRenderer::PrepareSceneDepth_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView,
+	FRDGTextureRef Depth, const FIntRect& RawRect, FVector4f& OutScaleOffset)
+{
+	OutScaleOffset = FVector4f(1, 1, 0, 0);
+	if (!Depth || Depth == GSystemTextures.GetDepthDummy(GraphBuilder))
+	{
+		return GSystemTextures.GetDepthDummy(GraphBuilder);
+	}
+	const FRDGTextureDesc& Desc = Depth->Desc;
+	const bool bArray = Desc.Dimension == ETextureDimension::Texture2DArray;
+	const int32 Slice = bArray ? EyeArraySlice(InView.StereoPass, InView.StereoViewIndex, Desc.ArraySize) : 0;
+	if (Slice == INDEX_NONE || (!bArray && Desc.Dimension != ETextureDimension::Texture2D)
+		|| Desc.NumSamples != 1 || EnumHasAnyFlags(Desc.Flags, TexCreate_Memoryless)
+		|| !EnumHasAnyFlags(Desc.Flags, TexCreate_ShaderResource)
+		|| RawRect.IsEmpty() || FitViewRectToTarget(RawRect, Desc.Extent) != RawRect)
+	{
+		// An inaccessible depth attachment cannot occlude UI. Never bind an array or Texture2DMS as Texture2D.
+		return GSystemTextures.GetDepthDummy(GraphBuilder);
+	}
+	if (!bArray && (InView.StereoPass == EStereoscopicPass::eSSP_FULL || RawRect.Size() == Desc.Extent))
+	{
+		OutScaleOffset = ViewTextureScaleOffset(RawRect, Desc.Extent);
+		return Depth;
+	}
+
+	// The fade kernels and the material's bilinear sampler must clamp at this eye's edge, even for a
+	// packed depth buffer. Preserve raw device Z at its own resolution, independent of the colour upscale.
+	if (!GPixelFormats[PF_R32_FLOAT].Supported || !UE::PixelFormat::HasCapabilities(PF_R32_FLOAT, EPixelFormatCapabilities::RenderTarget))
+	{
+		return GSystemTextures.GetDepthDummy(GraphBuilder);
+	}
+	const auto EyeDesc = FRDGTextureDesc::Create2D(RawRect.Size(), PF_R32_FLOAT, FClearValueBinding::None,
+		TexCreate_RenderTargetable | TexCreate_ShaderResource);
+	FRDGTextureRef EyeDepth = GraphBuilder.CreateTexture(EyeDesc, TEXT("DreamUI_EyeDepth"));
+	DreamUIRendererLocal::TransferEye(GraphBuilder, GetGlobalShaderMap(InView.GetFeatureLevel()), Depth, EyeDepth,
+		RawRect.Min, FIntRect(FIntPoint::ZeroValue, RawRect.Size()), Slice, false);
+	return EyeDepth;
 }
 
 /** A screen-space draw's pass: its targets, and the copy of what is behind a draw of a mode that reads it. */
@@ -915,15 +1158,27 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 		}
 	}
 
-	// Set only when it differs from the one the pass's last built-in draw set: nothing else of it changes between draws.
-	if (InOutCache == nullptr || !InOutCache->Pipeline.Matches(BlendMode, bIsDepthValid, Mesh.ReverseCulling, Permutation, NumSamples))
+	const bool bRectInstances = Batch.NumRectInstances > 0;
+	TShaderRef<FDreamUIRectVS> RectVertexShader;
+	if (bRectInstances)
 	{
-		DreamUIPipelines::InitBuiltIn(GraphicsPSOInit, FeatureLevel, VertexShader.GetVertexShader(), PixelShader.GetPixelShader(), BlendMode, bIsDepthValid, Mesh.ReverseCulling);
+		FDreamUIRectVS::FPermutationDomain RectPermutation;
+		RectPermutation.Set<FDreamUIRectVS::FAnimate>(Batch.RectAnimationFrame.IsValid());
+		RectVertexShader = TShaderMapRef<FDreamUIRectVS>(GetGlobalShaderMap(FeatureLevel), RectPermutation);
+	}
+	// The pixel permutation may be shared, but changing the vertex declaration or vertex shader changes the pipeline.
+	const int32 PipelinePermutation = Permutation | (bRectInstances ? 8 : 0) | (Batch.RectAnimationFrame ? 16 : 0);
+	// Set only when it differs from the one the pass's last built-in draw set: nothing else of it changes between draws.
+	if (InOutCache == nullptr || !InOutCache->Pipeline.Matches(BlendMode, bIsDepthValid, Mesh.ReverseCulling, PipelinePermutation, NumSamples))
+	{
+		DreamUIPipelines::InitBuiltIn(GraphicsPSOInit, FeatureLevel,
+			bRectInstances ? RectVertexShader.GetVertexShader() : VertexShader.GetVertexShader(),
+			PixelShader.GetPixelShader(), BlendMode, bIsDepthValid, Mesh.ReverseCulling, bRectInstances);
 		GraphicsPSOInit.NumSamples = NumSamples;
 		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0, EApplyRendertargetOption::CheckApply);
 		if (InOutCache != nullptr)
 		{
-			InOutCache->Pipeline.Remember(BlendMode, bIsDepthValid, Mesh.ReverseCulling, Permutation, NumSamples);
+			InOutCache->Pipeline.Remember(BlendMode, bIsDepthValid, Mesh.ReverseCulling, PipelinePermutation, NumSamples);
 		}
 	}
 
@@ -936,11 +1191,38 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 
 	// Model-view-projection in double precision, demoted once.
 	const FMatrix ViewProjection = DreamGUICompat::WorldToClip(View.ViewMatrices);
-	FDreamUIBaseVS::FParameters VSParameters;
-	VSParameters.DreamUI_MVP = FMatrix44f(Batch.LocalToWorld * ViewProjection);
-	VSParameters.DreamUI_RenderLayerTable = TextureOrFallback(Params.RenderLayerTableRHI.GetReference(), GBlackTexture);
-	VSParameters.DreamUI_RenderLayerWidgetData = TextureOrFallback(Params.WidgetDataTextureRHI.GetReference(), GBlackTexture);
-	SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters);
+	auto SetVertexParameters = [&](auto& Shader, auto& VSParameters)
+	{
+		VSParameters.DreamUI_MVP = FMatrix44f(Batch.LocalToWorld * ViewProjection);
+		VSParameters.DreamUI_RenderLayerTable = TextureOrFallback(Params.RenderLayerTableRHI.GetReference(), GBlackTexture);
+		VSParameters.DreamUI_RenderLayerWidgetData = TextureOrFallback(Params.WidgetDataTextureRHI.GetReference(), GBlackTexture);
+		SetShaderParameters(RHICmdList, Shader, Shader.GetVertexShader(), VSParameters);
+	};
+	if (bRectInstances)
+	{
+		FDreamUIRectVS::FParameters VSParameters;
+		if (const auto& Frame = Batch.RectAnimationFrame)
+		{
+			VSParameters.DreamUI_RectPhase = Frame->Phase;
+			VSParameters.DreamUI_RectAngle = Frame->Angle;
+			VSParameters.DreamUI_RectWave = Frame->Wave;
+			VSParameters.DreamUI_RectPaletteRange = Frame->PaletteRange;
+			VSParameters.DreamUI_RectPulse = Frame->Pulse;
+			VSParameters.DreamUI_RectPulseColor = Frame->PulseColor;
+			VSParameters.DreamUI_RectOverrideIds = Frame->OverrideIds;
+			VSParameters.DreamUI_RectOverrideColors = Frame->OverrideColors;
+			for (int32 I = 0; I < UE_ARRAY_COUNT(Frame->Palette); ++I)
+			{
+				VSParameters.DreamUI_RectPalette[I] = Frame->Palette[I];
+			}
+		}
+		SetVertexParameters(RectVertexShader, VSParameters);
+	}
+	else
+	{
+		FDreamUIBaseVS::FParameters VSParameters;
+		SetVertexParameters(VertexShader, VSParameters);
+	}
 	auto SamplerOrBilinear = [](FRHISamplerState* InSampler) -> FRHISamplerState*
 	{
 		return InSampler != nullptr ? InSampler : TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -975,6 +1257,21 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 	PSParameters.DreamUI_BackdropTex = bBackdrop ? InBackdrop->Texture : GBlackTexture->TextureRHI.GetReference();
 	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParameters);
 
+	if (bRectInstances)
+	{
+		// The section's first six indices are the validated quad (0,3,2,0,1,3), with the original winding.
+		RHICmdList.SetStreamSource(0, GDreamUIFullScreenQuadVertexBuffer.VertexBufferRHI, 0);
+		RHICmdList.SetStreamSource(1, Batch.RectInstanceBuffer, 0);
+		RHICmdList.DrawIndexedPrimitive(Batch.GetIndexBuffer(), 0, 0, 4, 0, 2, Batch.NumRectInstances);
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceDraws, 1);
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstances, Batch.NumRectInstances);
+		if (Batch.RectAnimationFrame)
+		{
+			DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectAnimatedInstances, Batch.NumRectInstances);
+		}
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceSections, Batch.NumRectSections);
+		return;
+	}
 	RHICmdList.SetStreamSource(0, Batch.GetVertexBuffer(), 0);
 	RHICmdList.DrawIndexedPrimitive(Batch.GetIndexBuffer(), 0, 0, Batch.NumVerts, 0, Mesh.Elements[0].NumPrimitives, Mesh.Elements[0].NumInstances);
 }
@@ -1142,9 +1439,7 @@ bool FDreamUIRenderer::PrepareTargets_RenderThread(FRDGBuilder& GraphBuilder, FS
 	// Once for the view: taken from the view the scene renderer made. The copies of it made below for the world- and
 	// screen-space passes are plain FSceneViews and cannot be asked. A render-target canvas draws into a target of its
 	// own and tests nothing against the scene, so it binds the dummy and does not ask at all.
-	const FRDGTextureRef SceneDepth = RendererType == EDreamUIRendererType::RenderTarget
-		? GSystemTextures.GetDepthDummy(GraphBuilder)
-		: DreamUIRendererLocal::SceneDepthOf(GraphBuilder, InView);
+	FRDGTextureRef SceneDepth = GSystemTextures.GetDepthDummy(GraphBuilder);
 	if (RendererType == EDreamUIRendererType::RenderTarget)//render-target mode
 	{
 		if (!bIsMainViewport)//render to scene capture (or other capture)
@@ -1210,15 +1505,67 @@ bool FDreamUIRenderer::PrepareTargets_RenderThread(FRDGBuilder& GraphBuilder, FS
 		ScreenColorRenderTargetTexture = InTargetOverride.IsValid() ? InTargetOverride : InView.Family->RenderTarget->GetRenderTargetTexture();
 		if (ScreenColorRenderTargetTexture == nullptr)return false;//invalid render target
 
-		// Clamp against the actual output before preparing the equally sized HDR working target.
-		// A resize can leave this frame's view larger than the target it will draw into.
-		ViewRect = FitViewRectToTarget(
-			InTargetOverride.IsValid() ? FIntRect(FIntPoint::ZeroValue, InTargetOverride->GetSizeXY()) : InView.UnscaledViewRect,
-			ScreenColorRenderTargetTexture->GetSizeXY());
+		const FIntRect RawRect = InView.bIsViewInfo ? UE::FXRenderingUtils::GetRawViewRectUnsafe(InView) : InView.UnscaledViewRect;
+		const FRHITextureDesc& OutputDesc = ScreenColorRenderTargetTexture->GetDesc();
+		const bool bStereo = InView.StereoPass != EStereoscopicPass::eSSP_FULL;
+		const bool bArray = OutputDesc.Dimension == ETextureDimension::Texture2DArray;
+		// Match SetFinalViewRect on the XR device. An editor override already contains just its view.
+		ViewRect = InTargetOverride.IsValid() ? FIntRect(FIntPoint::ZeroValue, OutputDesc.Extent)
+			: ViewOutputRect(InView.UnscaledViewRect, RawRect, bStereo && InView.bIsViewInfo
+				? InView.PrimaryScreenPercentageMethod : EPrimaryScreenPercentageMethod::SpatialUpscale, OutputDesc.Extent);
 		if (ViewRect.IsEmpty())
 		{
 			return false;
 		}
+
+		// UE dispatches PostRenderView per view even for instanced stereo. Isolate packed subrects too:
+		// whole-screen blur, scaled layers, HDR and UI MSAA can each touch every pixel of their target.
+		if (bArray || bStereo)
+		{
+			const int32 Slice = bArray ? EyeArraySlice(InView.StereoPass, InView.StereoViewIndex, OutputDesc.ArraySize) : 0;
+			const bool bCanBindSlice = !bArray || GRHISupportsBindingTexArrayPerSlice
+				|| EnumHasAnyFlags(OutputDesc.Flags, TexCreate_TargetArraySlicesIndependently);
+			if (Slice == INDEX_NONE || !bCanBindSlice || !OutputDesc.IsTexture2D() || OutputDesc.NumSamples != 1
+				|| !EnumHasAllFlags(OutputDesc.Flags, TexCreate_ShaderResource | TexCreate_RenderTargetable)
+				|| EnumHasAnyFlags(OutputDesc.Flags, TexCreate_Memoryless))
+			{
+				static bool bWarnedAboutStereoTarget = false;
+				if (!bWarnedAboutStereoTarget)
+				{
+					bWarnedAboutStereoTarget = true;
+					UE_LOG(LogDreamGUIRenderer, Warning, TEXT("Skipping DreamUI on unsupported XR output. A readable, resolved render target with a valid, separately bindable eye is required (eye %d, layers %d, samples %d)."),
+						InView.StereoViewIndex, OutputDesc.ArraySize, OutputDesc.NumSamples);
+				}
+				return false;
+			}
+			if (bArray || ViewRect.Size() != OutputDesc.Extent)
+			{
+				const auto EyeDesc = FPooledRenderTargetDesc::Create2DDesc(ViewRect.Size(), OutputDesc.Format, FClearValueBinding::Black,
+					OutputDesc.Flags & TexCreate_SRGB, TexCreate_RenderTargetable | TexCreate_ShaderResource, false);
+				TRefCountPtr<IPooledRenderTarget> EyeTarget;
+				GRenderTargetPool.FindFreeElement(RHICmdList, EyeDesc, EyeTarget, TEXT("DreamUI_EyeColor"));
+				if (!EyeTarget.IsValid())
+				{
+					return false;
+				}
+				Targets.EyeOutput = RegisterExternalTexture(GraphBuilder, ScreenColorRenderTargetTexture, TEXT("DreamUI_EyeOutput"));
+				Targets.EyeOutputRect = ViewRect;
+				Targets.EyeOutputSlice = Slice;
+				Targets.EyeColor = GraphBuilder.RegisterExternalTexture(EyeTarget, TEXT("DreamUI_EyeColor"));
+				ScreenColorRenderTargetTexture = EyeTarget->GetRHI();
+				ViewRect = FIntRect(FIntPoint::ZeroValue, Targets.EyeOutputRect.Size());
+				DreamUIRendererLocal::TransferEye(GraphBuilder, GetGlobalShaderMap(InView.GetFeatureLevel()), Targets.EyeOutput,
+					Targets.EyeColor, Targets.EyeOutputRect.Min, ViewRect, Slice, false);
+			}
+		}
+
+		DepthTextureScaleOffset = FVector4f(1, 1, 0, 0);
+		if (!WorldSpaceRenderCanvasParameterArray.IsEmpty())
+		{
+			SceneDepth = PrepareSceneDepth_RenderThread(GraphBuilder, InView, DreamUIRendererLocal::SceneDepthOf(GraphBuilder, InView),
+				RawRect, DepthTextureScaleOffset);
+		}
+		ColorTextureScaleOffset = ViewTextureScaleOffset(ViewRect, ScreenColorRenderTargetTexture->GetSizeXY());
 
 		if (bIsMainViewport)
 		{
@@ -1255,64 +1602,14 @@ bool FDreamUIRenderer::PrepareTargets_RenderThread(FRDGBuilder& GraphBuilder, FS
 			OrignScreenColorRenderTargetTexture = ScreenColorRenderTargetTexture;
 			ScreenColorRenderTargetTexture = MSAARenderTarget->GetRHI();
 		}
-
-		float ScreenPercentage = 1.0f;//this can affect scale on depth texture
-		if (InView.bIsViewInfo)
-		{
-			ScreenPercentage = (float)UE::FXRenderingUtils::GetRawViewRectUnsafe(InView).Width() / ViewRect.Width();
-		}
-		else
-		{
-			ScreenPercentage = 1.0f;
-		}
-		const FIntVector SceneDepthSize = SceneDepth->Desc.GetSize();
-		switch (InView.StereoPass)
-		{
-		case EStereoscopicPass::eSSP_FULL:
-		{
-			// Clip-space positions span this view, even when its output is part of the family target.
-			// The raw depth rect includes split-screen or constrained-view offsets and the scene's
-			// screen percentage; the output or post-process target's extent does not describe it.
-			const FIntRect DepthRect = InView.bIsViewInfo ? UE::FXRenderingUtils::GetRawViewRectUnsafe(InView) : ViewRect;
-			DepthTextureScaleOffset = FVector4f(
-				(float)DepthRect.Width() / SceneDepthSize.X,
-				(float)DepthRect.Height() / SceneDepthSize.Y,
-				(float)DepthRect.Min.X / SceneDepthSize.X,
-				(float)DepthRect.Min.Y / SceneDepthSize.Y
-			);
-			ColorTextureScaleOffset = FVector4f(1, 1, 0, 0);
-		}
-		break;
-		case EStereoscopicPass::eSSP_PRIMARY:
-		{
-			DepthTextureScaleOffset = FVector4f(
-				(float)ViewRect.Width() / SceneDepthSize.X,//normally ViewRect.Width is half of screen size
-				(float)ViewRect.Height() / SceneDepthSize.Y,
-				0, 0
-			);
-			DepthTextureScaleOffset = DepthTextureScaleOffset * ScreenPercentage;
-			ColorTextureScaleOffset = FVector4f(0.5f, 1, 0, 0);
-		}
-		break;
-		case EStereoscopicPass::eSSP_SECONDARY:
-		{
-			DepthTextureScaleOffset = FVector4f(
-				(float)ViewRect.Width() / SceneDepthSize.X,
-				(float)ViewRect.Height() / SceneDepthSize.Y,
-				0, 0
-			);
-			DepthTextureScaleOffset = DepthTextureScaleOffset * ScreenPercentage;
-			DepthTextureScaleOffset.Z = 0.5f;//right eye offset 0.5
-			ColorTextureScaleOffset = FVector4f(0.5f, 1, 0.5f, 0);
-		}
-		break;
-		}
 	}
 
 	FRDGTextureRef RenderTargetTexture = RegisterExternalTexture(GraphBuilder, ScreenColorRenderTargetTexture, TEXT("DreamUIRendererTargetTexture"));
 	const float EngineGamma = GEngine ? GEngine->GetDisplayGamma() : 2.2f;
 	float GammaValue =
-		(RendererType == EDreamUIRendererType::RenderTarget || !bIsMainViewport || Targets.HDROutput.IsActive()) ? 1.0f : EngineGamma;
+		(RendererType == EDreamUIRendererType::RenderTarget || !bIsMainViewport || Targets.HDROutput.IsActive()
+			|| (InView.StereoPass != EStereoscopicPass::eSSP_FULL && EnumHasAnyFlags(ScreenColorRenderTargetTexture->GetFlags(), TexCreate_SRGB)))
+		? 1.0f : EngineGamma;
 
 	Targets.bIsMainViewport = bIsMainViewport;
 	Targets.bRenderWireframe = bRenderWireframe;
@@ -1334,6 +1631,7 @@ bool FDreamUIRenderer::PrepareTargets_RenderThread(FRDGBuilder& GraphBuilder, FS
 void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView, FRecordTargets& Targets)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_RecordWorldSpace);
+	DreamUIRendererLocal::FWorldRectStreams RectStreams(WorldRectRuns);
 	// The recording's targets, by the names the stages shared when they were one function.
 	bool& bRenderWireframe = Targets.bRenderWireframe;
 	bool& bRenderLit = Targets.bRenderLit;
@@ -1449,6 +1747,8 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 					RenderView->ViewMatrices,
 					FViewMatrices()
 				);
+				// SetupCommon omits the eye index normally filled by FViewInfo.
+				ViewUniformShaderParameters.StereoPassIndex = FMath::Max(RenderView->StereoViewIndex, 0);
 				RenderView->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(ViewUniformShaderParameters, UniformBuffer_SingleFrame);
 			};
 
@@ -1543,6 +1843,11 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 				const FIntRect PassViewport = Stack.GetCurrentViewport();
 				const uint8 PassSamples = Frame.NumSamples;
 				const bool bOpaqueBackdrop = Stack.IsBackdropOpaque();
+				for (const FMeshDrawRun& Run : InDraws->Runs)
+				{
+					DreamUIRendererLocal::PrepareDraws(GraphBuilder.RHICmdList, *RenderView->Family,
+						InDraws->Collected->Batches, Run.FirstBatch, Run.EndBatch, &RectStreams);
+				}
 				auto* PassParameters = GraphBuilder.AllocParameters<FDreamUIWorldRenderPSParameter>();
 				PassParameters->SceneDepthTex = SceneDepth;
 				PassParameters->BackdropTexture = InBackdrop;
@@ -1588,7 +1893,7 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 							const float BlendDepth = Run.BlendDepth;
 							const int DepthFade = Run.DepthFade;
 							const int32 EndOfRun = Run.EndBatch;
-							for (int MeshIndex = Run.FirstBatch; MeshIndex < EndOfRun; MeshIndex++)
+							for (int MeshIndex = Run.FirstBatch; MeshIndex < EndOfRun; MeshIndex += MeshBatchArray[MeshIndex].NumRectSections)
 							{
 								auto& MeshBatchContainer = MeshBatchArray[MeshIndex];
 								const FMeshBatch& Mesh = MeshBatchContainer.Mesh;
@@ -1714,6 +2019,16 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 					PendingDraws = GraphBuilder.AllocObject<FPassDraws>();
 					PendingDraws->Collected = Collecting;
 				}
+				// Depth uniforms change only here. Composition, post-process and backdrop boundaries flush the pass.
+				if (!PendingDraws->Runs.IsEmpty())
+				{
+					FMeshDrawRun& Last = PendingDraws->Runs.Last();
+					if (Last.EndBatch == InFirst && Last.BlendDepth == InBlendDepth && Last.DepthFade == InDepthFade)
+					{
+						Last.EndBatch = InEnd;
+						return;
+					}
+				}
 				PendingDraws->Runs.Add(FMeshDrawRun{ InFirst, InEnd, InBlendDepth, InDepthFade });
 			};
 
@@ -1809,7 +2124,6 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 								FDreamUIMeshElementCollector MeshCollector(RenderView->GetFeatureLevel(), Collected.Allocator, GraphBuilder.RHICmdList);
 								RenderPrimitiveItem.Primitive->DreamUI_GetMeshElements(*RenderView->Family, MeshCollector, RenderPrimitiveItem, Collected.Batches);
 							}
-							DreamUIRendererLocal::CountCollected(Collected, FirstBatch);
 							if (DreamUIRendererLocal::DrawsThroughAMaterial(Collected, bRenderWireframe, FirstBatch))
 							{
 								MakeViewUniformBuffer();
@@ -1842,7 +2156,12 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 							}
 							// The primitive's last run, as every primitive had one before: drawn with the stretch's others.
 							AddRun(RunStart, Collected.Batches.Num(), RenderSequenceItem.BlendDepth, RenderSequenceItem.DepthFade);
-							if (++PendingPrimitives >= MaxPrimitivesPerPass)
+							// A run of small rectangles makes a single hardware draw. Keep more of them together than
+							// ordinary primitives, whose more expensive pass recording still benefits from parallelism.
+							const bool bRectTail = Collected.Batches.Num() == FirstBatch + 1
+								&& Collected.Batches.Last().CanDrawRectInstances(*RenderView->Family)
+								&& Collected.Batches.Last().State->RectInstances->bCanMerge;
+							if (++PendingPrimitives >= (bRectTail ? 1024 : MaxPrimitivesPerPass))
 							{
 								EndStretch();
 							}
@@ -1929,9 +2248,9 @@ void FDreamUIRenderer::RecordScreenSpace_RenderThread(FRDGBuilder& GraphBuilder,
 	FRecordTargets SharedTargets = Targets;
 	if (bSharedAcrossSplitScreen)
 	{
-		// eSSP_FULL colour/depth sampling already maps the whole family target. Keep that target for MSAA
-		// and render scale as well; only the shared drawing's viewport changes.
+		// The shared layer spans the family, unlike a player's layer and its colour reads.
 		SharedTargets.ViewRect = FIntRect(FIntPoint::ZeroValue, Targets.ScreenColorRenderTargetTexture->GetSizeXY());
+		SharedTargets.ColorTextureScaleOffset = FVector4f(1, 1, 0, 0);
 	}
 	if (PlayerParts.Num() == 0)
 	{
@@ -2017,7 +2336,7 @@ void FDreamUIRenderer::RecordScreenSpaceLayer_RenderThread(FRDGBuilder& GraphBui
 
 		// Create a texture to store the resolved scene depth, and a render-targetable surface to hold the unresolved scene depth.
 		FPooledRenderTargetDesc Desc(FPooledRenderTargetDesc::Create2DDesc(
-			InView.Family->RenderTarget->GetRenderTargetTexture()->GetSizeXY()
+			ScreenColorRenderTargetTexture->GetSizeXY()
 			, EPixelFormat::PF_DepthStencil
 			, FClearValueBinding::DepthFar
 			, TexCreate_None, TexCreate_DepthStencilTargetable | textureUAVCreateFlags
@@ -2040,6 +2359,9 @@ void FDreamUIRenderer::RecordScreenSpaceLayer_RenderThread(FRDGBuilder& GraphBui
 	FSceneView* RenderView = GraphBuilder.AllocObject<FSceneView>(InView);
 	auto GlobalShaderMap = GetGlobalShaderMap(RenderView->GetFeatureLevel());
 
+	// This copy draws one canvas in a 2D eye target. Rebuilding a single-pass HMD frustum here would
+	// cull the canvas against the scene camera instead of its own projection and query the headset again.
+	RenderView->bIsSinglePassStereo = false;
 	RenderView->SceneViewInitOptions.ViewOrigin = InLayer.ViewOrigin;
 	RenderView->SceneViewInitOptions.ViewRotationMatrix = InLayer.ViewRotationMatrix;
 	RenderView->SceneViewInitOptions.ProjectionMatrix = InLayer.ProjectionMatrix;
@@ -2176,6 +2498,8 @@ void FDreamUIRenderer::RecordScreenSpaceLayer_RenderThread(FRDGBuilder& GraphBui
 			RenderView->ViewMatrices,
 			FViewMatrices()
 		);
+		// SetupCommon omits the eye index normally filled by FViewInfo.
+		ViewUniformShaderParameters.StereoPassIndex = FMath::Max(RenderView->StereoViewIndex, 0);
 		RenderView->ViewUniformBuffer = TUniformBufferRef<FViewUniformShaderParameters>::CreateUniformBufferImmediate(ViewUniformShaderParameters, UniformBuffer_SingleFrame);
 	};
 
@@ -2266,7 +2590,7 @@ void FDreamUIRenderer::RecordScreenSpaceLayer_RenderThread(FRDGBuilder& GraphBui
 				FDreamUIMeshElementCollector MeshCollector(RenderView->GetFeatureLevel(), Collected->Allocator, GraphBuilder.RHICmdList);
 				RenderSequenceItem.Primitive->DreamUI_GetMeshElements(*RenderView->Family, MeshCollector, RenderSequenceItem, Collected->Batches);
 			}
-			DreamUIRendererLocal::CountCollected(*Collected);
+			DreamUIRendererLocal::PrepareDraws(GraphBuilder.RHICmdList, *RenderView->Family, Collected->Batches, 0, Collected->Batches.Num());
 			if (DreamUIRendererLocal::DrawsThroughAMaterial(*Collected, bRenderWireframe))
 			{
 				MakeViewUniformBuffer();
@@ -2486,6 +2810,11 @@ void FDreamUIRenderer::Resolve_RenderThread(FRDGBuilder& GraphBuilder, FSceneVie
 		DreamUIHDR::AddTransferPass(GraphBuilder,GetGlobalShaderMap(InView.GetFeatureLevel()),Working,Output,
 			Targets.ViewRect,Targets.HDROutput,false);
 	}
+	if (Targets.EyeOutput)
+	{
+		DreamUIRendererLocal::TransferEye(GraphBuilder, GetGlobalShaderMap(InView.GetFeatureLevel()), Targets.EyeColor,
+			Targets.EyeOutput, FIntPoint::ZeroValue, Targets.EyeOutputRect, Targets.EyeOutputSlice, true);
+	}
 }
 
 
@@ -2602,6 +2931,12 @@ void FDreamUIRenderer::RemoveWorldSpacePrimitive_RenderThread(IDreamUIRendererPr
 		else
 		{
 			WorldSpaceRenderCanvasParameterArray.RemoveAt(existIndex);
+			if (WorldSpaceRenderCanvasParameterArray.IsEmpty())
+			{
+				// With no UI left the renderer can return before recording another view, so no recording will trim
+				// the last view's cache. In-flight passes keep their own section states and instance buffer references.
+				WorldRectRuns.Empty();
+			}
 		}
 	}
 	else

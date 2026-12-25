@@ -62,6 +62,7 @@ void UDreamWidget::MarkAllDirty()
 	bFlattenHierarchyIndexDirty = true;
 	bClipDirty = true;
 	MarkWorldRectBoundsDirty();
+	DirtyRayBounds();
 
 	bCacheWidthDirty = true;
 	bCacheHeightDirty = true;
@@ -247,7 +248,18 @@ void UDreamWidget::UnregisterRenderCanvas()
 
 void UDreamWidget::UpdateClip(UDreamUIDataAsTexture* ClipDataTexture, TArray<TSharedPtr<FDreamUIClipData>>& ClipDataList)
 {
+	UpdateClipInternal(ClipDataTexture, ClipDataList, nullptr);
+}
+
+void UDreamWidget::UpdateClipInternal(UDreamUIDataAsTexture* ClipDataTexture, TArray<TSharedPtr<FDreamUIClipData>>& ClipDataList, UDreamCanvas* ClipRoot)
+{
 	if (!bClipDirty)return;
+	// The canvas passes its root even for a widget at the boundary between two canvases. Only a new level
+	// requires storage. Keep UpdateClip's explicit allocator for callers that already have one.
+	auto RequireRows = [ClipDataTexture, ClipRoot]()
+	{
+		return ClipDataTexture != nullptr ? ClipDataTexture : ClipRoot->RequireClipRows();
+	};
 	DREAMUI_DETAIL_SCOPE(DreamUI_UpdateClip);
 	bClipDirty = false;
 
@@ -306,7 +318,7 @@ void UDreamWidget::UpdateClip(UDreamUIDataAsTexture* ClipDataTexture, TArray<TSh
 	else if (UDreamWidget* Underlay = FindClipToBelowUnderlay())
 	{
 		const bool bInside = EffectiveClipping != EDreamWidgetClipping::ClipToBoundsWithoutIntersecting && EffectiveClipping != EDreamWidgetClipping::Disabled;
-		BelowClip = MakeShared<FDreamUIClipData>(bInside ? Underlay->ClipData.Pin() : nullptr, ClipDataTexture, this, FDreamUIClipData::EKind::Below, Underlay);
+		BelowClip = MakeShared<FDreamUIClipData>(bInside ? Underlay->ClipData.Pin() : nullptr, RequireRows(), this, FDreamUIClipData::EKind::Below, Underlay);
 		ClipDataList.Add(BelowClip);
 	}
 	switch (EffectiveClipping)
@@ -318,7 +330,7 @@ void UDreamWidget::UpdateClip(UDreamUIDataAsTexture* ClipDataTexture, TArray<TSh
 		{
 			if (!bOwnsClip)
 			{
-				auto NewClip = MakeShared<FDreamUIClipData>(BelowClip.IsValid() ? BelowClip : ParentClip, ClipDataTexture, this);
+				auto NewClip = MakeShared<FDreamUIClipData>(BelowClip.IsValid() ? BelowClip : ParentClip, RequireRows(), this);
 				ClipDataList.Add(NewClip);
 				this->ClipData = NewClip;
 			}
@@ -328,7 +340,7 @@ void UDreamWidget::UpdateClip(UDreamUIDataAsTexture* ClipDataTexture, TArray<TSh
 		{
 			if (!bOwnsClip)
 			{
-				auto NewClip = MakeShared<FDreamUIClipData>(BelowClip, ClipDataTexture, this);
+				auto NewClip = MakeShared<FDreamUIClipData>(BelowClip, RequireRows(), this);
 				ClipDataList.Add(NewClip);
 				this->ClipData = NewClip;
 			}
@@ -1072,11 +1084,26 @@ UDreamWidget* UDreamWidget::FindClipToBelowUnderlay() const
 
 void UDreamWidget::MarkChildrenClipToBelowDirty() const
 {
+	const UDreamWidget* Underlay = nullptr;
 	for (const UDreamWidget* Child : Children)
 	{
-		if (IsValid(Child) && Child->bClipToBelow)
+		if (!IsValid(Child))
+		{
+			continue;
+		}
+		if (Child->bClipToBelow)
 		{
 			Child->MarkClipDirty(true);
+			if (Underlay)
+			{
+				// A newly used base must draw in the same frame its mask reads, including any rectangle animation.
+				Underlay->MarkCanvasUpdate(false);
+				Underlay = nullptr;
+			}
+		}
+		else
+		{
+			Underlay = Child;
 		}
 	}
 }

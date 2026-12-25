@@ -26,6 +26,9 @@ class UDreamUIInputSubsystem;
 class UDreamWidget;
 class UInputComponent;
 
+/** Derive a device's trigger state from this frame's resolved hit, before the normal pointer dispatch. */
+DECLARE_DELEGATE_RetVal_TwoParams(bool, FDreamUIRayTrigger, const UDreamPointerEventData&, const FDreamUIHitResultContainer&);
+
 /**
  * One player's input: their pointers, what each pointer is doing to the world, the device in their hands,
  * the cursor the UI lent their controller, their settings, and the dispatch of every event their pointers
@@ -119,6 +122,13 @@ public:
 	 * the pointer itself forgotten. After the event being dispatched, when called from a handler.
 	 */
 	void RetirePointer(int32 InPointerID);
+	/**
+	 * Claim a new script pointer for one raycaster. General mouse, touch and screen raycasters must never
+	 * compete for a tracked ray. Returns null if the id is taken. RetirePointer releases the claim.
+	 * InTrigger is optional. A contact sensor may derive its button from the resolved hit; a device with
+	 * a physical button leaves it unbound and feeds QueuePointerButton as usual.
+	 */
+	UDreamPointerEventData* AcquireRayPointer(int32 InPointerID, UDreamBaseRaycaster* InSource, FDreamUIRayTrigger InTrigger = {});
 	/**
 	 * Forget pointer InPointerID without telling anything -- for a caller that has already let go of what it
 	 * held. After the event being dispatched, when called from a handler.
@@ -486,6 +496,14 @@ private:
 	FDreamUIGamepadModelChangedDelegate GamepadModelChangedEvent;
 	FDreamUIFocusVisibleChangedDelegate FocusVisibleChangedEvent;
 
+	struct FRayPointer
+	{
+		TWeakObjectPtr<UDreamBaseRaycaster> Source;
+		FDreamUIRayTrigger Trigger;
+	};
+	TMap<int32, FRayPointer> RayPointers;
+	void ForgetRayPointer(int32 InPointerID);
+
 	struct FQueuedButton
 	{
 		int32 PointerID = 0;
@@ -495,12 +513,15 @@ private:
 		bool bIsTouch = false;
 		/** On the pointer clock (UDreamEventSystem::GetPointerClockSeconds), when it arrived. */
 		double ClockSeconds = 0.0;
+		// A device retired by a handler may already have another edge in the current frame's queue.
+		TWeakObjectPtr<UDreamPointerEventData> RayPointer;
 	};
 	TArray<FQueuedButton> QueuedButtons;
 	struct FQueuedScroll
 	{
 		int32 PointerID = 0;
 		FVector2D AxisValue = FVector2D::ZeroVector;
+		TWeakObjectPtr<UDreamPointerEventData> RayPointer;
 	};
 	TArray<FQueuedScroll> QueuedScrolls;
 

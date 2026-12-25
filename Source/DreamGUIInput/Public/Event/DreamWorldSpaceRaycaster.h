@@ -6,6 +6,24 @@
 #include "Event/DreamBaseRaycaster.h"
 #include "DreamWorldSpaceRaycaster.generated.h"
 
+/** Counts for one pointer query. The index spans all channels, candidates have passed the pointer's channel filter. */
+struct DREAMGUIINPUT_API FDreamWorldRaycastStats
+{
+	int32 RegisteredCanvases = 0;
+	int32 WorldRoots = 0;
+	int32 NonInteractiveRoots = 0;
+	int32 UnboundedRoots = 0;
+	int32 BoundsTested = 0;
+	int32 CandidateRoots = 0;
+	int32 CandidateVisuals = 0;
+	int32 IndexBuilds = 0;
+	int32 IndexRefits = 0;
+	int32 RootsRefit = 0;
+	int32 IndexReuses = 0;
+	int32 WorldTraces = 0;
+	int32 RaysGenerated = 0;
+};
+
 /** Where in the owning player's view a world-space pointer's ray is aimed. */
 UENUM(BlueprintType)
 enum class EDreamWorldPointerSource : uint8
@@ -37,6 +55,9 @@ class DREAMGUIINPUT_API UDreamWorldSpaceRaycaster : public UDreamBaseRaycaster
 
 public:
 	UDreamWorldSpaceRaycaster();
+	/** A tracked, exclusive source cannot service the player's ordinary world pointer. */
+	virtual bool ProvidesDefaultWorldPointer() const { return true; }
+	const FDreamWorldRaycastStats& GetLastRaycastStats() const { return LastRaycastStats; }
 	virtual void BeginPlay()override;
 #if WITH_EDITOR
 	/**
@@ -165,4 +186,8 @@ public:
 	void SetHoldToDrag(bool Value);
 	UFUNCTION(BlueprintCallable, Category = DreamGUI)
 	void SetHoldToDragTime(float Value);
+
+private:
+	friend struct FDreamWorldRayIndex;
+	FDreamWorldRaycastStats LastRaycastStats;
 };

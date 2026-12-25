@@ -3,6 +3,8 @@
 
 #include "Core/Components/DreamRectBlock.h"
 #include "Core/DreamUIManager.h"
+#include "Engine/World.h"
+#include "SceneInterface.h"
 #include "Core/DreamUIWorldContext.h"
 #include "Core/DreamGUISettings.h"
 #include "Core/DreamUISettings.h"
@@ -14,6 +16,7 @@
 #include "Core/DreamUISpriteInfo.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "DreamUIRender/DreamUIBaseShaders.h"
 #include "DreamUIRender/DreamUIMaterialProxy.h"
 #include "Core/Components/DreamTextureBase.h"
 #include "Utils/DreamUIUtils.h"
@@ -24,9 +27,14 @@
 #include "Core/Components/DreamLayerStyle.h"
 #include "Core/DreamUILayerStyleMath.h"
 #include "Core/Components/DreamShapeBlendGroup.h"
+#include "HAL/IConsoleManager.h"
 
 
 #define LOCTEXT_NAMESPACE "DreamRectBlock"
+
+static TAutoConsoleVariable<int32> CVarDreamUIRectTintOnly(
+	TEXT("r.DreamUI.RectTintOnly"), 1,
+	TEXT("Skip unchanged shape records when only a rect's vertex tint changes. 0 uploads them for comparison."));
 
 
 void UDreamRectBlockData::PostInitProperties()
@@ -388,6 +396,7 @@ void UDreamRectBlock::OnRegister()
 	{
 		DataRows = FindDataRows();
 		DataStartPosition = DataRows->RegisterBuffer();
+		bNeedUpdateBlockData = true; // The previous owner of a recycled row may have had a different shape.
 	}
 	else
 	{
@@ -409,6 +418,7 @@ void UDreamRectBlock::OnRegister()
 }
 void UDreamRectBlock::OnUnregister()
 {
+	DetachRectAnimation();
 	Super::OnUnregister();
 	//hand the row back exactly once: leaving DataStartPosition pointing at it meant a second
 	//unregister (re-register/unregister sequences do happen) put the same row on the free list twice,
@@ -576,9 +586,47 @@ void UDreamRectBlock::OnDimensionChanged(bool InPivotChange, bool InWidthChange,
 	Super::OnDimensionChanged(InPivotChange, InWidthChange, InHeightChange);
 }
 
+void UDreamRectBlock::SetUseRectInstancing(bool bEnabled)
+{
+	if (bUseRectInstancing != bEnabled)
+	{
+		bUseRectInstancing = bEnabled;
+		if (UDreamWidget* Widget = GetWidget())
+		{
+			// OnBeforeCreateOrUpdateGeometry refreshes the batching key even on an unchanged quad. Rebuild the
+			// draw calls, without forcing another transform or re-uploading the rectangle's shape texture row.
+			Widget->MarkCanvasUpdate(true);
+		}
+		CheckRectAnimation();
+	}
+}
+
+bool UDreamRectBlock::IsRectInstanceEligible() const
+{
+	// This runs for every colour or transform update. Registration already loaded the data asset, so never
+	// TryLoad a settings path here. The section builder also checks the material actually resolved for the quad.
+	if (!bUseRectInstancing || GetBlendMode() != EDreamUIBlendMode::Alpha || !MeshModifierArray.IsEmpty()
+		|| MaterialOverride != nullptr || DataStartPosition < 0 || IsMeltedIntoShapeBlend()
+		|| !DataRows || !RectBlockData || DataRows.Get() == RectBlockData.Get()
+		|| RectBlockData.Get() != UDreamGUISettings::Get()->DefaultRectBlockData.Get())
+	{
+		return false;
+	}
+	const UDreamWidget* Widget = GetWidget();
+	const UDreamCanvas* Canvas = Widget ? Widget->GetRenderCanvas() : nullptr;
+	const UWorld* World = Widget ? Widget->GetWorld() : nullptr;
+	return World && World->Scene
+		&& FDreamUIRectVS::SupportsRuntime(World->Scene->GetShaderPlatform(), World->Scene->GetFeatureLevel())
+		&& Canvas && UDreamUISettings::GetUseBuiltInUIShader() && Canvas->IsRenderByDreamUIRendererOrUERenderer();
+}
+
 void UDreamRectBlock::OnBeforeCreateOrUpdateGeometry()
 {
-	
+	// A clip can come or go without changing a vertex. Snapshot it alongside the geometry for the batch worker.
+	CheckRectAnimation();
+	UIGeometry->RectAnimation = VertexAnimation;
+	UIGeometry->bUseRectInstancing = IsRectInstanceEligible();
+	UIGeometry->bRectHasClip = UIGeometry->bUseRectInstancing && GetClipDataStartPosition() != 0;
 }
 
 UTexture* UDreamRectBlock::GetTextureToCreateGeometry()
@@ -1284,9 +1332,9 @@ bool UDreamRectBlock::LineTraceUIRect(FDreamUIHitResult& OutHit, const FVector& 
 	const bool bPerspective = Widget->HasPerspectiveApplied();
 	const FMatrix WidgetToWorldMatrix = bPerspective ? Widget->GetWorldMatrix() : FMatrix::Identity;
 	const FMatrix WorldToWidgetMatrix = bPerspective ? WidgetToWorldMatrix.Inverse() : FMatrix::Identity;
-	auto InverseTf = Widget->GetWorldTransform().Inverse();
-	auto LocalSpaceRayOrigin = bPerspective ? FVector(WorldToWidgetMatrix.TransformPosition(Start)) : InverseTf.TransformPosition(Start);
-	auto LocalSpaceRayEnd = bPerspective ? FVector(WorldToWidgetMatrix.TransformPosition(End)) : InverseTf.TransformPosition(End);
+	const FTransform& WidgetToWorld = Widget->GetWorldTransform();
+	const FVector LocalSpaceRayOrigin = bPerspective ? FVector(WorldToWidgetMatrix.TransformPosition(Start)) : WidgetToWorld.InverseTransformPosition(Start);
+	const FVector LocalSpaceRayEnd = bPerspective ? FVector(WorldToWidgetMatrix.TransformPosition(End)) : WidgetToWorld.InverseTransformPosition(End);
 
 	//DrawDebugLine(this->GetWorld(), Start, End, FColor::Red, false);//just for test
 	//start and end point must be different side of X plane
@@ -1296,6 +1344,10 @@ bool UDreamRectBlock::LineTraceUIRect(FDreamUIHitResult& OutHit, const FVector& 
 		// Melted into a shape blend: where the melted shape is, and this the member nearest it -- the shader's formula.
 		const UDreamShapeBlendGroup* Group = IsMeltedIntoShapeBlend() ? ShapeBlendGroup.Get() : nullptr;
 		const FVector WorldResult = bPerspective ? FVector(WidgetToWorldMatrix.TransformPosition(result)) : Widget->GetWorldTransform().TransformPosition(result);
+		if (VertexAnimation)
+		{
+			result = UndoRectAnimation(result);
+		}
 		const bool bOnShape = Group != nullptr
 			? Group->HitTest(this, WorldResult)
 			: (result.Y > Widget->GetLocalSpaceLeft() && result.Y < Widget->GetLocalSpaceRight() && result.Z > Widget->GetLocalSpaceBottom() && result.Z < Widget->GetLocalSpaceTop());
@@ -1305,9 +1357,7 @@ bool UDreamRectBlock::LineTraceUIRect(FDreamUIHitResult& OutHit, const FVector& 
 			OutHit.TraceStart = Start;
 			OutHit.TraceEnd = End;
 			OutHit.Widget = Widget;
-			OutHit.Location = bPerspective
-				? FVector(WidgetToWorldMatrix.TransformPosition(result))
-				: Widget->GetWorldTransform().TransformPosition(result);
+			OutHit.Location = WorldResult;
 			OutHit.Normal = bPerspective
 				? FVector(WidgetToWorldMatrix.TransformVector(FVector(1, 0, 0)))
 				: Widget->GetWorldTransform().TransformVector(FVector(1, 0, 0));
@@ -1325,6 +1375,19 @@ bool UDreamRectBlock::LineTraceUIRect(FDreamUIHitResult& OutHit, const FVector& 
 		}
 	}
 	return false;
+}
+
+bool UDreamRectBlock::TryUpdateVertexTint(FDreamUIGeometry& InGeometry)
+{
+	// A subclass may fill extra channels in OnUpdateGeometry. A simultaneous shape, style or gradient edit
+	// must get its usual row write even when the tint changes as well.
+	if (bNeedUpdateBlockData || CVarDreamUIRectTintOnly.GetValueOnGameThread() == 0 || GetClass() != StaticClass()
+		|| InGeometry.Vertices.Num() != 4 || InGeometry.OriginVertices.Num() != 4 || InGeometry.Triangles.Num() != 6)
+	{
+		return false;
+	}
+	FDreamUIGeometry::UpdateUIColor(&InGeometry, GetFinalColor());
+	return true;
 }
 
 void UDreamRectBlock::OnUpdateGeometry(FDreamUIGeometry& InGeo, bool InTriangleChanged, bool InVertexPositionChanged, bool InVertexUVChanged, bool InVertexColorChanged)
@@ -1368,7 +1431,14 @@ void UDreamRectBlock::OnUpdateGeometry(FDreamUIGeometry& InGeo, bool InTriangleC
 		{
 			vertices[i].TextureCoordinate[3].X = DataStartPosition;
 		}
-		bNeedUpdateBlockData = true;
+		// GetFinalColor() lives on the vertices. The body colour lives in the shape record,
+		// and its setter (like gradient, shadow and style setters) marks that record itself.
+		// Never clear an explicit change made in the same tick as a tint.
+		if (InTriangleChanged || InVertexPositionChanged || InVertexUVChanged
+			|| CVarDreamUIRectTintOnly.GetValueOnGameThread() == 0)
+		{
+			bNeedUpdateBlockData = true;
+		}
 	}
 
 	// No data block means there is nothing to upload into -- see OnRegister.

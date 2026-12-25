@@ -130,6 +130,38 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return true; }
 };
 
+/** Same projection, layer lookup and pixel shader as FDreamUIBaseVS, with one record per rectangle. */
+class DREAMGUIRENDERER_API FDreamUIRectVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDreamUIRectVS);
+	SHADER_USE_PARAMETER_STRUCT(FDreamUIRectVS, FGlobalShader);
+
+	class FAnimate : SHADER_PERMUTATION_BOOL("DREAMUI_ANIMATE_RECT");
+	using FPermutationDomain = TShaderPermutationDomain<FAnimate>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FMatrix44f, DreamUI_MVP)
+		SHADER_PARAMETER_TEXTURE(Texture2D, DreamUI_RenderLayerTable)
+		SHADER_PARAMETER_TEXTURE(Texture2D, DreamUI_RenderLayerWidgetData)
+		SHADER_PARAMETER(FVector4f, DreamUI_RectPhase)
+		SHADER_PARAMETER(FVector4f, DreamUI_RectAngle)
+		SHADER_PARAMETER(FVector4f, DreamUI_RectWave)
+		SHADER_PARAMETER(FVector2f, DreamUI_RectPaletteRange)
+		SHADER_PARAMETER(FVector4f, DreamUI_RectPulse)
+		SHADER_PARAMETER(uint32, DreamUI_RectPulseColor)
+		SHADER_PARAMETER(FUintVector4, DreamUI_RectOverrideIds)
+		SHADER_PARAMETER(FUintVector4, DreamUI_RectOverrideColors)
+		SHADER_PARAMETER_ARRAY(FUintVector4, DreamUI_RectPalette, [64])
+	END_SHADER_PARAMETER_STRUCT()
+
+	/** Both rectangle permutations are cooked on the host for the exact target shader platform. */
+	static bool SupportsShaderPlatform(EShaderPlatform Platform);
+	/** Shared by animation binding, canvas packing and render-thread batch selection. */
+	static bool SupportsRuntime(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel);
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+};
+
 /**
  * Pixel shader of the built-in UI pass. Permutations: depth blend against the scene (world-space
  * canvases) and its multi-sample depth fade, the same two the material-based path has.

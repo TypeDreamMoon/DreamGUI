@@ -19,6 +19,23 @@ a `-game` process on the editor binary.
   `Button_On_Clicked` event (or rows with a `CallAnimation` function), named by `-ScreenWidget`; for the world wall, a level of
   `DreamWorldWidgetActor`s, named by `-Map`. The defaults are the names they have in the development project.
 
+## Generated world workloads
+
+Run from the plugin root in an already built host. No benchmark map or extra assets are required for this pair.
+
+```powershell
+pwsh -NoProfile -File Tools/Bench/bench_world_xr.ps1 -Project '<host>/DreamGUITestHost.uproject' -Engine '<UE_5.8>' -Panels '100,500,1000,3000' -Samples 30 -Warmup 5
+```
+
+One headless session per size measures static, animated content, movement and off-view panels with LOD off and on.
+A second test compares two rays with the spatial index disabled and enabled, including the case in which all roots
+move. The ray test compares hits and excludes pose writes and physics. Both are **game-thread CPU measurements**
+with NullRHI. They cannot establish GPU time, display latency or headset frame rate.
+
+Each session writes fresh samples, a log and an automation index into the run under Saved/DreamGUIBench.
+Read summary.md for the medians and P95s. A missing test, an ensure, stale data or mismatched statistics
+invalidate the session. Turn off debug drawing and avoid competing builds when measuring.
+
 ## Running
 
 ```powershell

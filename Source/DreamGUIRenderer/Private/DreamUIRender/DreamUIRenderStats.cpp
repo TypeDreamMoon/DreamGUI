@@ -33,6 +33,9 @@ namespace DreamUIRenderStats
 			TEXT("SectionUploads"),
 			TEXT("UploadedBytes"),
 			TEXT("DataTextureUpdates"),
+			TEXT("DataTextureCommands"),
+			TEXT("DataTextureRegions"),
+			TEXT("DataTextureRegionBytes"),
 			TEXT("GeometryCopies"),
 			TEXT("SectionReuses"),
 			TEXT("WidgetsUpdated"),
@@ -55,6 +58,12 @@ namespace DreamUIRenderStats
 			TEXT("FontAtlasUploadBytes"),
 			TEXT("GroupsComposited"),
 			TEXT("BackdropCopies"),
+			TEXT("RectInstanceDraws"),
+			TEXT("RectInstances"),
+			TEXT("RectInstanceSections"),
+			TEXT("RectInstanceFallbackSections"),
+			TEXT("RectInstanceUploadBytes"),
+			TEXT("RectAnimatedInstances"),
 		};
 		static_assert(UE_ARRAY_COUNT(CounterNames) == CounterCount, "every counter has its name");
 	}

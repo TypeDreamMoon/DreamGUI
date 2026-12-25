@@ -882,6 +882,34 @@ bool UDreamUIInputSubsystem::HasMouseCapture(const UDreamWidget* InWidget, int32
 	return false;
 }
 
+void UDreamUIInputSubsystem::GatherInteractionRoots(TSet<const UDreamWidget*>& OutRoots) const
+{
+	auto AddRoot = [&OutRoots](const UDreamWidget* Widget)
+	{
+		if (IsValid(Widget))
+		{
+			if (const UDreamWidget* Root = Widget->GetRootWidgetInHierarchy())
+			{
+				OutRoots.Add(Root);
+			}
+		}
+	};
+	for (const TPair<int32, TObjectPtr<UDreamUIInputUser>>& UserEntry : Users)
+	{
+		const UDreamUIInputUser* User = UserEntry.Value.Get();
+		if (!IsValid(User) || User->IsShutDown())continue;
+		AddRoot(User->GetFocusedWidget());
+		for (const TPair<int32, TObjectPtr<UDreamPointerEventData>>& Entry : User->GetPointerEventDataMap())
+		{
+			const UDreamPointerEventData* Pointer = Entry.Value.Get();
+			if (!IsValid(Pointer))continue;
+			AddRoot(Pointer->EnterWidget.Get());
+			if (Pointer->bNowIsTriggerPressed)AddRoot(Pointer->PressWidget.Get());
+			if (Pointer->bIsDragging)AddRoot(Pointer->DragWidget.Get());
+		}
+	}
+}
+
 UDreamPointerEventData* UDreamUIInputSubsystem::FindPointer(int32 InUserIndex, int32 InPointerId) const
 {
 	const UDreamUIInputUser* User = GetUser(InUserIndex);
@@ -1119,9 +1147,9 @@ namespace DreamUIInputSubsystemLocal
 	/** Does this player already have a raycaster of this kind, wherever it was placed? */
 	bool HasRaycasterOfKind(const UDreamBaseRaycaster* InRaycaster, EDreamInteractionKind InKind)
 	{
-		return InKind == EDreamInteractionKind::Screen
-			? InRaycaster->IsA(UDreamScreenSpaceRaycaster::StaticClass())
-			: InRaycaster->IsA(UDreamWorldSpaceRaycaster::StaticClass());
+		if (InKind == EDreamInteractionKind::Screen) return InRaycaster->IsA(UDreamScreenSpaceRaycaster::StaticClass());
+		const UDreamWorldSpaceRaycaster* WorldRay = Cast<UDreamWorldSpaceRaycaster>(InRaycaster);
+		return WorldRay && WorldRay->ProvidesDefaultWorldPointer();
 	}
 }
 

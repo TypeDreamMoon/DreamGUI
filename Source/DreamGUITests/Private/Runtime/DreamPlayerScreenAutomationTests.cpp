@@ -174,6 +174,36 @@ bool FDreamPlayerScreenCustomPlacementTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamScreenPageReverseLookupTest,
+	"DreamGUI.Screen.MovingPagesKeepTheirIdentityThroughRenameForgetAndRebuild",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamScreenPageReverseLookupTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamPlayerScreenTestLocal;
+	FScopedGameWorld TestWorld;
+	UDreamScreenUISubsystem* Screen = GetScreen(TestWorld.World);
+	if (!TestNotNull(TEXT("screen"), Screen)) return false;
+	UDreamWidget* Window = Screen->ShowWidgetOfClass(TEXT("Before"), UDreamUserWidget::StaticClass());
+	if (!TestNotNull(TEXT("a registered window"), Window)) return false;
+	Screen->RegisterUI(TEXT("After"), Window);
+	TestNull(TEXT("old name released"), Screen->GetUI(TEXT("Before")));
+	TestTrue(TEXT("reverse lookup followed rename"), Screen->SetPageHasCustomPlacement(Window, true));
+	TestTrue(TEXT("forget the renamed page"), Screen->ForgetPage(Window));
+	TestFalse(TEXT("no stale registration"), Screen->IsInViewport(Window));
+	Screen->RegisterUI(TEXT("Rebuild"), Window);
+	Screen->ReleasePagesUsing(UDreamUserWidget::StaticClass());
+	TestFalse(TEXT("the old page has gone"), Screen->IsInViewport(Window));
+	Screen->RebuildReleasedPages();
+	UDreamWidget* Replacement = Screen->GetUI(TEXT("Rebuild"));
+	if (!TestNotNull(TEXT("replacement page"), Replacement)) return false;
+	TestTrue(TEXT("new identity"), Screen->IsInViewport(Replacement));
+	Screen->RemoveFromViewport(Replacement);
+	TestEqual(TEXT("no page left"), Screen->GetPageEntryCount(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamPlayerScreenKeyBubbleTest,
 	"DreamGUI.Key.AKeyBubblesUpFromTheFocusedWidgetAndStopsAtWhoeverKeepsIt",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

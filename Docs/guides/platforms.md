@@ -1,15 +1,15 @@
 ---
 title: Platforms and status
-description: What is claimed and what has been run, listed apart — Win64 has the automation suite; Android arm64 has a handset smoke test; the release gate, what mobile and dedicated servers actually amount to, test coverage and the known gaps.
+description: What is claimed and what has been run, listed apart — Win64 has the automation suite; Android arm64 has handset and Quest 3 smoke tests; the release gate, what mobile and dedicated servers actually amount to, test coverage and the known gaps.
 ---
 
-What is *claimed* and what has been *run* are different lists, so both are here. **Win64 has the full automation suite; Android has been tried on one arm64 handset.**
+What is *claimed* and what has been *run* are different lists, so both are here. **Win64 has the full automation suite; Android has been tried on one arm64 handset and one Quest 3.**
 
 | | Compiled | Run |
 | --- | --- | --- |
 | **Win64** | The editor; the game target in Development and Shipping | **The editor with the whole automation suite**; a packaged Development game, once the release gate has run the packaged text smoke test for that version |
 | Mac, Linux | Never | Never — there is no machine or toolchain for them here |
-| Android arm64 | UE 5.8.4 Development game; ETC2 cook for OpenGL ES 3.1 and Vulkan ES 3.1 | A signed demo APK ran on one handset; not a Shipping, Quest or full-suite validation |
+| Android arm64 | UE 5.8.4 Development game, ETC2 handset and ASTC Quest packages | The demo ran on one handset. A [Quest 3 smoke test](#quest-3) exercised OpenXR input. Shipping and the full automation suite remain unverified on both. |
 | iOS | Never | Never |
 | Consoles | No | Not in any module's `PlatformAllowList` |
 | Dedicated server | Never — no server target has been built | No |
@@ -62,6 +62,23 @@ The per-module `PlatformAllowList` and the descriptor's `SupportedTargetPlatform
 written for — Win64, Mac, Linux, IOS, Android — and a test keeps them in step with each other; `DreamGUIEditor` and
 `DreamGUIK2Nodes` list Win64, Mac and Linux only. They say what the build tools will *try* to compile and what the cooker
 will cook. See the table above for the builds and runs actually checked.
+
+## Quest 3
+
+On 2026-12-24 a Development build of the [test panel](xr-panels.md#launch-the-development-test-panel)
+ran on a standalone Quest 3 (Android API 34, arm64). UE 5.8.4 reported Meta Mobile OpenXR,
+Vulkan ES 3.1 and Mobile Multi-View enabled. In the first recorded 95 seconds, the scene logged
+15 left-controller, 12 right-controller and 9 head-gaze clicks. These are dispatched click events.
+Head gaze uses the headset's forward direction. Finger contact, haptics, independent compositor
+layers, PC Link and every-eye visual quality still need device-specific checks.
+
+The cold launch was **not clean**. The runtime returned an error from `xrWaitFrame` on frame 1,
+followed by invalid times in view and hand queries and a call-order error by frame 5.
+Stereo and head tracking recovered. In the 42 subsequent reporting windows through the end of
+that capture, 6012 frames were reported. The median **window average** was 13.89 ms and the slowest
+window averaged 16.32 ms. The two startup windows, 1085.06 and 5811.29 ms per frame, are excluded
+from this steady-state figure. These application intervals include compositor pacing and all other
+work. The data does not establish UI-only GPU cost or individual-frame percentiles.
 
 ## Mobile
 

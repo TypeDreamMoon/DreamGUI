@@ -1,15 +1,64 @@
 ---
 title: Animation
-description: The three ways to animate — tweens from the DreamTween module (RenderOffsetTo, RenderScaleTo, RenderAngleTo, RenderRotationTo, RenderPoseTo and RenderTranslationTo for widgets inside panels, one tween per property at a time, EDreamTweenEase, DreamTween.MaxStepSeconds), widget animations (UDreamWidgetAnimation and Sequencer), and .dui timelines.
+description: Animation with shared rectangle clocks, tweens from the DreamTween module (RenderOffsetTo, RenderScaleTo, RenderAngleTo, RenderRotationTo, RenderPoseTo and RenderTranslationTo for widgets inside panels, one tween per property at a time, EDreamTweenEase, DreamTween.MaxStepSeconds), widget animations (UDreamWidgetAnimation and Sequencer), and .dui timelines.
 ---
 
-There are three ways to make things move in DreamGUI, each for its own kind of job:
+Select the animation system according to how the motion is authored and which parts of the UI it affects.
 
 | Way | Good for | Where |
 | --- | --- | --- |
 | **Tweens** | Motion decided in code: entrances, hovers, a value changing | The `DreamTween` module, `UDreamTweener` |
 | **Widget animations** | Designed animations, edited in Sequencer | `UDreamWidgetAnimation`, embedded in the class |
 | **`.dui` timelines** | Widget animations the text owns, rebuilt on every compile | A `timeline` block in a `.dui` |
+| **Rectangle clocks** | Large groups of simple rectangles moving in sync with distinct phases | `FDreamRectAnimation` in `DreamGUI` |
+
+## Rectangle clocks
+
+Use this C++ path for many leaf buttons with an identical animation formula. Each button keeps its widget and
+events. Include `Core/Components/DreamRectAnimation.h` and `Core/Components/DreamRectBlock.h`. Keep the
+group alive for as long as the animation runs. Start with a registered, centred rectangle.
+
+```cpp
+// The owner stores this group between ticks.
+TSharedPtr<FDreamRectAnimation> Group = MakeShared<FDreamRectAnimation>();
+const TArray<FColor> Ramp{ FColor(45, 95, 213), FColor(90, 230, 195), FColor(244, 255, 175) };
+FDreamRectAnimationParameters Params;
+Params.PhaseRate = -1.5f;
+Params.AngleCosine = 30.f;
+Params.ScaleBase = .7f;
+Params.ScaleCrest = .25f;
+if (Group->SetPalette(Ramp) && Group->SetParameters(Params))
+{
+    Face->SetUseRectInstancing(true);
+    if (!Group->Bind(Face, { PhaseRadians, .5f, 0.f, Centre }))
+    {
+        // Keep this face on the existing animation path.
+    }
+}
+```
+
+Bind the other faces to the same group with their own phase in radians, bias, rest angle in degrees and
+two-dimensional pulse centre. Call `Group->SetFrame(ElapsedSeconds)` once per tick. Holding the time pauses
+the animation. `FrozenPoseTime` holds only the scale and angle while the colour continues. The optional
+`FDreamRectPulse` uses the coordinate system of the centres passed to `Bind`. Use `SetOverride` for up to four
+hover or press colours, and an empty optional to release one.
+
+For eligible [instanced rectangles](rendering.md#instancing-compatible-rectangles) the vertex shader samples a
+shared time, parameters and up to 256 palette colours. It can rotate around the centre and shrink within the
+original bounding sphere. The displayed transform is sampled on demand for the rectangle hit test. Use
+`Sample` for the displayed pose. The layout and authored transform stay unchanged on the GPU path.
+
+Use a positive scale range up to one and a uniform in-plane world scale. Rectangles with children, pixel
+snapping, custom ray geometry, perspective or shear, unsupported materials, clip-source roles, a frozen
+canvas or an incompatible target use CPU setters. A face that loses eligibility stays on the CPU until
+rebound. Release a face with `Unbind`, or call `Reset` before replacing the tree. This restores the original
+render rotation, scale and visual colour. Avoid concurrent tweens on those channels.
+
+`GetGpuCount` reports eligible bindings. `RectAnimatedInstances` in `DreamUI.Stats` reports instances actually
+submitted with the animated shader. The wireframe and mesh-edge debug views use the underlying mesh pose.
+Android Vulkan ES 3.1 uses the same vertex animation when the rectangle qualifies for instancing.
+Android OpenGL ES and desktop ES 3.1 previews use the CPU path. In stereo, the counter can include
+both eyes. Use the number of bindings for logical buttons and the renderer counters for submitted work.
 
 ## Tweens
 

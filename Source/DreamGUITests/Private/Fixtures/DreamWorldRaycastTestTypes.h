@@ -23,6 +23,9 @@ public:
 	FVector Origin = FVector::ZeroVector;
 	FVector Direction = FVector::ForwardVector;
 
+	/** Exercise the same segment gather on an overlay tree without needing a viewport. */
+	using UDreamBaseRaycaster::RaycastUIAlongRay;
+
 	virtual bool GenerateRay(UDreamPointerEventData* InPointerEventData, FVector& OutRayOrigin,
 		FVector& OutRayDirection, FVector& OutRayEnd, float& OutRayLength) override
 	{

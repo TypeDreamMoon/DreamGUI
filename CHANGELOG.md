@@ -13,6 +13,22 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### New
 
+- [Shared rectangle clocks](Docs/concepts/animation.md#rectangle-clocks) animate angle, scale, colour and
+  pulses on eligible hardware instances. CPU sampling keeps pointer hits in step with the displayed pose.
+- [Rectangle instancing](Docs/concepts/rendering.md#instancing-compatible-rectangles) adds an opt-in
+  hardware path on SM5 or higher and on Android Vulkan ES 3.1. Ordered runs merge across compatible
+  world canvases. Per-view counters report actual instance submissions and stream uploads.
+- [Large canvases](Docs/guides/world-performance.md#pointer-cost) use a local ray index with conservative
+  motion bounds and scan fallback. Candidate diagnostics report index maintenance and the number of
+  visuals tested.
+- [World UI scheduling and batching](Docs/guides/world-performance.md) add opt-in panel LOD, projected label
+  clustering and pooling, sparse bar and icon meshes, UE hardware instance streams, overlay diagnostics and
+  self-contained CPU workloads. The world raycaster shares a spatial index across pointers.
+- [XR panels](Docs/guides/xr-panels.md) support floating and wrist placement, render-target planes, cylinders,
+  static meshes and a stereo layer with a plane fallback. [XR pointers](Docs/guides/xr-input.md) route Aim,
+  fingertip contact and gaze through the local player's input system. Stereo composition isolates packed and
+  array views and maps scene depth with each rendered eye's own rectangle.
+
 - **A screen-space marker component that follows a world position.** `UDreamScreenWidgetComponent`
   and `ADreamScreenWidgetActor` host a DreamUI hierarchy on the owning player's screen root and
   project the component location through that player's canvas every frame. The page uses a centred
@@ -463,6 +479,11 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
   `unknown`. The issue forms ask for its output.
 
 ### Changed
+
+- [Rectangle updates](Docs/concepts/rendering.md#updating-rectangles-without-rebuilding-the-tree) separate
+  vertex tint from shape changes and batch shape rows within a world. Unclipped canvases share an empty
+  texture. Stable world roots can retain their draw calls while moving, and large draws can gather changed
+  geometry in parallel. Existing material and geometry fallback paths remain available.
 
 - Shader and Niagara definitions moved to `DreamSource/Shader` and `DreamSource/FX`. The generated assets keep their paths.
 

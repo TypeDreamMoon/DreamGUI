@@ -329,6 +329,8 @@ private:
 	/** The drawer's command: a view of the target alone, and a graph that draws the canvas into it. */
 	void DrawRenderTarget_RenderThread(FRHICommandListImmediate& RHICmdList, class UTextureRenderTarget2D* InRenderTarget, const struct FGameTime& InTime);
 	TArray<FWorldSpaceRenderParameter> WorldSpaceRenderCanvasParameterArray;
+	/** Last view's ordered world instance streams. Render thread only, trimmed to the number used by each view. */
+	TArray<FDreamUIWorldRectRun> WorldRectRuns;
 	FScreenSpaceRenderParameter ScreenSpaceRenderParameter;
 	/** Written on the game thread by UpdateViewParameter_GameThread, for SetupView or the drawer; never read there. */
 	FScreenSpaceViewParameter GameThreadViewParameter;
@@ -369,6 +371,11 @@ private:
 		FTextureRHIRef OrignScreenColorRenderTargetTexture;
 		FTextureRHIRef ScreenColorRenderTargetTexture;
 		TRefCountPtr<IPooledRenderTarget> MSAARenderTarget;
+		/** Stereo stages a single eye. These RDG textures outlive every pass, including the final write after MSAA and HDR. */
+		FRDGTextureRef EyeColor = nullptr;
+		FRDGTextureRef EyeOutput = nullptr;
+		FIntRect EyeOutputRect;
+		int32 EyeOutputSlice = INDEX_NONE;
 		/** HDR scene decoded to linear light before either built-in or material draws blend. */
 		TRefCountPtr<IPooledRenderTarget> HDRWorkingTarget;
 		FTextureRHIRef HDROutputTarget;
@@ -381,6 +388,12 @@ private:
 		FRDGTextureRef RenderTargetTexture = nullptr;
 		float GammaValue = 1.0f;
 	};
+	/** Match the scene renderer's final XR rect. RawOutput leaves the compositor responsible for the upscale. */
+	static FIntRect ViewOutputRect(const FIntRect& UnscaledRect, const FIntRect& RawRect, EPrimaryScreenPercentageMethod Method, FIntPoint Extent);
+	static FVector4f ViewTextureScaleOffset(const FIntRect& Rect, FIntPoint Extent);
+	static int32 EyeArraySlice(EStereoscopicPass Pass, int32 StereoViewIndex, int32 ArraySize);
+	static FRDGTextureRef PrepareSceneDepth_RenderThread(FRDGBuilder& GraphBuilder, const FSceneView& InView,
+		FRDGTextureRef Depth, const FIntRect& RawRect, FVector4f& OutScaleOffset);
 	/** The targets: a render-target canvas's own, the view's otherwise, multisampled when asked. False when there is none to draw into. */
 	bool PrepareTargets_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView, FRecordTargets& Targets, FTextureRHIRef InTargetOverride);
 	/** The world-space canvases, sorted by priority and then distance, each drawn against the scene's depth. */
@@ -398,6 +411,9 @@ private:
 	void Resolve_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView, const FRecordTargets& Targets);
 #if WITH_DEV_AUTOMATION_TESTS
 	friend struct FDreamUIHDRTestAccess;
+	friend class FDreamRectInstanceLastRootTest;
+	friend class FDreamXRStereoLayoutTest;
+	friend struct FDreamXRStereoPixelTestAccess;
 #endif
 #if WITH_EDITORONLY_DATA
 private:

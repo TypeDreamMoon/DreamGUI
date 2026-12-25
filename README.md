@@ -214,7 +214,7 @@ has been *run* are different lists, so both are here:
 | :-- | :-- | :-- |
 | **Win64** | the editor; the game target in Development and Shipping | the editor with the whole automation suite; a packaged Development game, once the release gate has run the packaged text smoke test |
 | Mac, Linux | never | never — there is no machine or toolchain for them here |
-| Android arm64 | UE 5.8.4 Development game and ETC2 cook | demo APK on one handset; not Shipping or Quest |
+| Android arm64 | UE 5.8.4 Development, ETC2 and ASTC | Demo on one handset, [OpenXR panel on Quest 3](Docs/guides/platforms.md#quest-3). Startup timing errors recorded. No Shipping run. |
 | iOS | never | never |
 | Consoles | no | not in any module's `PlatformAllowList` |
 | Dedicated server | never — no server target has been built | no |

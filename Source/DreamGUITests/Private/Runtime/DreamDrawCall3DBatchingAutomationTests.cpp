@@ -82,6 +82,14 @@ bool FDreamDrawCallFlatWidgetsStillBatchTest::RunTest(const FString& Parameters)
 {
 	using namespace DreamDrawCall3DBatchingTestLocal;
 
+	for (double Angle : { -180.0, -94.0, 0.0, 90.0, 180.0, 284.0 })
+	{
+		const FQuat Roll(FVector::ForwardVector, FMath::DegreesToRadians(Angle));
+		TestTrue(TEXT("A spin stays flat even at a half turn"), UDreamCanvas::Is2DUITransform(FTransform(Roll)));
+		TestFalse(TEXT("A spin cannot hide a depth offset"), UDreamCanvas::Is2DUITransform(FTransform(Roll, FVector(25.0, 0.0, 0.0))));
+		TestFalse(TEXT("A spin cannot hide a tilt"), UDreamCanvas::Is2DUITransform(FTransform(Yawed().GetRotation() * Roll)));
+	}
+
 	// The guard rail: teaching the batcher to see 3D must not cost ordinary flat UI its batching.
 	// The two quads overlap, which is the case that forces the batcher to decide here and now rather
 	// than letting the second one drift into some deeper draw-call.

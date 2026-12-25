@@ -532,18 +532,38 @@ void UDreamWidget::RefreshRenderTransformFlag()
 		|| !RenderScale.Equals(FVector::OneVector);
 }
 
+bool UDreamWidget::HasBoundedRayMotion()const
+{
+	return RenderTranslation.IsZero() && RenderScale.GetMin() >= 0.01
+		&& RenderScale.GetMax() <= 1.0 && !RenderScale.ContainsNaN() && !RenderRotation.ContainsNaN()
+		&& RenderTransformPivot == FVector2D(0.5, 0.5) && GetPivot() == RenderTransformPivot;
+}
+
 void UDreamWidget::ApplyRenderTransformChange()
 {
 	RefreshRenderTransformFlag();
 	// Looked up once, and kept: every write of every animated widget comes through here.
-	if (UDreamCanvas* Canvas = KeepRenderCanvas())
+	UDreamCanvas* Canvas = KeepRenderCanvas();
+	if (Canvas)
 	{
 		Canvas->NoteRenderTransformChanged(this);
 	}
 	// Exactly what SetLayoutScale does, and pointedly NOT what SetRelativeLocation does: no
 	// CalculateAnchorFromTransform, no MarkLayoutForRebuild. Those two lines are the reason
 	// animating a laid-out widget's position fights the layout instead of moving it.
-	CalculateObjectToWorldTransform(true);
+	// A centred spin or shrink can change the exact result without changing the enclosing
+	// sphere. Entering or leaving that contract always invalidates, even between two rays.
+	if (!bIsCanvasWidget && Canvas && Canvas->HasRayIndex())
+	{
+		const bool bCovered = HasBoundedRayMotion();
+		if (!bCovered || !bRayMotionEnvelope)Canvas->DirtyRayBounds(this);
+		bRayMotionEnvelope = bCovered;
+	}
+	else
+	{
+		bRayMotionEnvelope = false;
+	}
+	InvalidateWorldTransform();
 }
 const FTransform& UDreamWidget::GetWorldTransform()const
 {
@@ -726,7 +746,27 @@ static TAutoConsoleVariable<int32> CVarDreamUIQuietRenderLayers(
 	TEXT("is walked, as it was."),
 	ECVF_Default);
 
+void UDreamWidget::DirtyRayBounds()
+{
+	bRayMotionEnvelope = false;
+	if (UDreamCanvas* Canvas = GetRenderCanvas())
+	{
+		Canvas->DirtyRayBounds(this);
+	}
+}
+
 void UDreamWidget::CalculateObjectToWorldTransform(bool /*bPropagateToChildren*/)
+{
+	// A canvas's own pose is read on every query. Only transforms below it affect
+	// its local index. Dimension and visual changes still dirty the canvas widget.
+	if (!bIsCanvasWidget)
+	{
+		DirtyRayBounds();
+	}
+	InvalidateWorldTransform();
+}
+
+void UDreamWidget::InvalidateWorldTransform()
 {
 	// No timing scope: this runs for every write of every animated widget, thousands a frame on a busy screen, where one
 	// cost as much as the marking itself.
@@ -734,6 +774,12 @@ void UDreamWidget::CalculateObjectToWorldTransform(bool /*bPropagateToChildren*/
 	// is what the render-layer rules go by: a widget inside a layer is drawn again only when something
 	// between the layer and it moved on its own.
 	bOwnTransformChanged = true;
+	// A second pointer can trace before the flush, or between moves of an already stale render layer.
+	UDreamUIManagerWorldSubsystem* Manager = RegisteredManager.Get();
+	if (Manager != nullptr)
+	{
+		Manager->BumpHitTestBounds(RenderCanvas);
+	}
 	// Already stale and pending means the whole subtree is: a widget animated on several channels, or
 	// laid out and then animated, walks its subtree once however often it is written before it is read.
 	const bool bWasStaleAndPending = bWorldTransformDirty && bTransformChangePending;
@@ -769,7 +815,6 @@ void UDreamWidget::CalculateObjectToWorldTransform(bool /*bPropagateToChildren*/
 		}
 		return;
 	}
-	UDreamUIManagerWorldSubsystem* Manager = RegisteredManager.Get();
 	if (Manager != nullptr && Manager->DefersTransformChanges())
 	{
 		Manager->AddTransformChangeRoot(this);
@@ -929,7 +974,7 @@ void UDreamWidget::ApplyTransformChangeNotice(EDreamTransformChangeNotice InNoti
 	case EDreamTransformChangeNotice::Canvas:
 		if (Canvas != nullptr)
 		{
-			Canvas->MarkWidgetUpdate(this, true);
+			Canvas->MarkCanvasWidgetMoved(this);
 			// The canvas's view is built from where its widget stands -- a render target canvas moved at run
 			// time kept answering hit tests for its old place without this. Marked stale when the move was
 			// marked, for a reader in between, and here as it always was.

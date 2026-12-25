@@ -4,6 +4,16 @@
 #include "Core/DreamUIGeometry.h"
 #include "Core/DreamUIRenderLayerTable.h"
 #include "Core/Components/DreamVisualBatchMesh.h"
+#include "Async/ParallelFor.h"
+#include "DreamUIRender/DreamUIRenderStats.h"
+#include "HAL/IConsoleManager.h"
+#include "Misc/App.h"
+
+static TAutoConsoleVariable<int32> CVarDreamUIParallelGeometryRefreshMin(
+	TEXT("r.DreamUI.ParallelGeometryRefreshMin"),
+	1024,
+	TEXT("Minimum distinct visuals in a draw call for parallel geometry snapshots. 0: collect serially."),
+	ECVF_Default);
 
 namespace DreamUIDrawCallLocal
 {
@@ -57,7 +67,32 @@ namespace DreamUIDrawCallLocal
 	}
 }
 
-bool FDreamUIDrawCall::CopyBatchMeshGeometry()
+void FDreamUIDrawCall::PrepareParallelRefresh()
+{
+	// A visual owns its snapshot cache. A repeated element must never update that cache from two tasks.
+	// The list is fixed from here to the next rebuild. TWeakObjectPtrSetKeyFuncs compares indices and serials.
+	bDistinctRefreshTargets = false;
+	const int32 Minimum = CVarDreamUIParallelGeometryRefreshMin.GetValueOnAnyThread();
+	if (Minimum <= 0 || BatchMeshVisualArray.Num() < Minimum)
+	{
+		return;
+	}
+	using FTarget = TWeakObjectPtr<UDreamVisualBatchMesh>;
+	TSet<FTarget, TWeakObjectPtrSetKeyFuncs<FTarget>> Seen;
+	Seen.Reserve(BatchMeshVisualArray.Num());
+	for (const FTarget& Target : BatchMeshVisualArray)
+	{
+		bool bAlreadySeen = false;
+		Seen.Add(Target, &bAlreadySeen);
+		if (bAlreadySeen)
+		{
+			return;
+		}
+	}
+	bDistinctRefreshTargets = true;
+}
+
+bool FDreamUIDrawCall::CopyBatchMeshGeometry(bool bForSection, bool* OutBoundsChanged)
 {
 	/**
 	 * This is the cheap refresh path: the draw-call layout is left alone and only the vertices are taken again, from
@@ -75,16 +110,57 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry()
 	//triangles, so a refresh that walked every geometry wrote each later one at the wrong offset
 	const bool bSkipTrianglelessGeometry = BatchMeshGeometryArray.Num() != 1;
 	TArray<TSharedPtr<const FDreamUIGeometry>, TInlineAllocator<16>> Latest;
-	Latest.Reserve(BatchMeshGeometryArray.Num());
+	const int32 Num = BatchMeshGeometryArray.Num();
+	if (BatchMeshVisualArray.Num() != Num)
+	{
+		return false;
+	}
+	const int32 Minimum = bDistinctRefreshTargets ? CVarDreamUIParallelGeometryRefreshMin.GetValueOnAnyThread() : 0;
+	const bool bParallel = Minimum > 0 && Num >= Minimum && FApp::ShouldUseThreadingForPerformance();
+	if (bParallel)
+	{
+		// TakeDrawCallBatchData drained the transform tasks. The submit waits here, so these unique visuals
+		// have no other writers. Each task owns disjoint slots. Validation and publication stay in draw order.
+		Latest.SetNum(Num);
+		constexpr int32 ChunkSize = 256;
+		ParallelFor(TEXT("DreamUI_CollectBatchGeometry"), FMath::DivideAndRoundUp(Num, ChunkSize), 1,
+			[this, &Latest, Num](int32 Chunk)
+			{
+				const int32 First = Chunk * ChunkSize;
+				const int32 End = FMath::Min(Num, First + ChunkSize);
+				int32 Copies = 0;
+				for (int32 Index = First; Index < End; ++Index)
+				{
+					if (UDreamVisualBatchMesh* Visual = BatchMeshVisualArray[Index].Get())
+					{
+						Latest[Index] = Visual->CollectBatchGeometry(Copies);
+					}
+				}
+				if (Copies != 0)
+				{
+					DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::GeometryCopies, Copies);
+				}
+			});
+	}
+	else
+	{
+		Latest.Reserve(Num);
+	}
 	bool bAnyChanged = false;
+	bool bSameTriangles = true;
+	bool bBoundsChanged = false;
 	int32 PrevVertCount = 0;
 	for (int geoIndex = 0; geoIndex < BatchMeshGeometryArray.Num(); geoIndex++)
 	{
 		const TSharedPtr<const FDreamUIGeometry>& Built = BatchMeshGeometryArray[geoIndex];
-		if (!Built.IsValid() || !BatchMeshVisualArray.IsValidIndex(geoIndex))return false;
-		UDreamVisualBatchMesh* BatchMeshVisual = BatchMeshVisualArray[geoIndex].Get();
-		if (BatchMeshVisual == nullptr)return false;
-		TSharedPtr<const FDreamUIGeometry> Now = BatchMeshVisual->GetGeometryForBatching();
+		if (!Built.IsValid())return false;
+		if (!bParallel)
+		{
+			UDreamVisualBatchMesh* BatchMeshVisual = BatchMeshVisualArray[geoIndex].Get();
+			if (BatchMeshVisual == nullptr)return false;
+			Latest.Add(BatchMeshVisual->GetGeometryForBatching());
+		}
+		const TSharedPtr<const FDreamUIGeometry>& Now = Latest[geoIndex];
 		if (!Now.IsValid())return false;
 		// Kept in another space than it was batched in -- a render layer came or went -- which only the rebuild that asked
 		// for it can put right.
@@ -103,30 +179,43 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry()
 		{
 			PrevVertCount += VertexCount;
 		}
-		bAnyChanged |= Now != Built;
-		Latest.Add(MoveTemp(Now));
+		if (Now != Built)
+		{
+			bAnyChanged = true;
+			bSameTriangles &= Now->Triangles.Num() == Built->Triangles.Num()
+				&& (Built->Triangles.IsEmpty() || FMemory::Memcmp(Now->Triangles.GetData(), Built->Triangles.GetData(),
+					Built->Triangles.Num() * sizeof(FDreamUIMeshIndex)) == 0);
+			bBoundsChanged |= Now->BoundsMin2DInCanvasSpace != Built->BoundsMin2DInCanvasSpace
+				|| Now->BoundsMax2DInCanvasSpace != Built->BoundsMax2DInCanvasSpace;
+		}
 	}
 	if (!bAnyChanged)
 	{
 		return false;
 	}
-	auto SameTriangles = [](const FDreamUIGeometry& InA, const FDreamUIGeometry& InB)
+	// The section takes vertices straight from these copies. Even a draw call combined on its first frame
+	// can now defer combining to the fallback. Keep the original indices if the topology ever differed.
+	if (!bSameTriangles)
 	{
-		return InA.Triangles.Num() == InB.Triangles.Num()
-			&& (InA.Triangles.Num() == 0 || FMemory::Memcmp(InA.Triangles.GetData(), InB.Triangles.GetData(), InA.Triangles.Num() * sizeof(FDreamUIMeshIndex)) == 0);
-	};
-	// Left to be made, the buffer is made from the copies taken here whenever something reads it -- while their triangles
-	// are the ones built. A copy with other triangles has its vertices written into the buffer as built, as below.
-	if (bCombinePending)
+		CombineIfPending();
+		bTrianglesAsBuilt = false;
+		bBoundsChanged = true;
+	}
+	else if (bForSection && bTrianglesAsBuilt && !bCombinePending)
 	{
-		for (int geoIndex = 0; geoIndex < BatchMeshGeometryArray.Num(); geoIndex++)
-		{
-			if (!SameTriangles(*Latest[geoIndex], *BatchMeshGeometryArray[geoIndex]))
-			{
-				CombineIfPending();
-				break;
-			}
-		}
+		CombinedBatchMeshGeometryVertices.Empty();
+		CombinedBatchMeshGeometryTriangles.Empty();
+		bCombinePending = true;
+	}
+	if (OutBoundsChanged != nullptr)
+	{
+		*OutBoundsChanged = bBoundsChanged;
+	}
+	const bool bUpdateBounds = bForSection && bBoundsChanged;
+	if (bUpdateBounds)
+	{
+		CombinedBounds.Init();
+		LayerBounds.Reset();
 	}
 	// Only vertices go into the buffer; the indices stay as the batch laid them out. The section can stand for these
 	// copies only while their triangles are the ones it holds.
@@ -145,8 +234,18 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry()
 			}
 			PrevVertCount += Now.Vertices.Num();
 		}
-		bTrianglesAsBuilt = bTrianglesAsBuilt && SameTriangles(Now, Built);
-		BatchMeshGeometryArray[geoIndex] = Latest[geoIndex];
+		if (bUpdateBounds && !(bSkipTrianglelessGeometry && Now.Triangles.IsEmpty()))
+		{
+			DreamUIDrawCallLocal::AddGeometryBounds(Now, CombinedBounds, LayerBounds);
+		}
+		if (Latest[geoIndex] != BatchMeshGeometryArray[geoIndex])
+		{
+			BatchMeshGeometryArray[geoIndex] = MoveTemp(Latest[geoIndex]);
+		}
+	}
+	if (bUpdateBounds)
+	{
+		CanvasBounds = CombinedBounds;
 	}
 	return true;
 }
@@ -156,7 +255,17 @@ void FDreamUIDrawCall::CombineIfPending()
 	if (bCombinePending)
 	{
 		bCombinePending = false;
-		ApplyBatchMeshGeometryToCombined();
+		// Both section setup and a whole-section refresh may have placed these local boxes already.
+		if (HasRenderLayerElements())
+		{
+			const FBox PlacedBounds = CanvasBounds;
+			ApplyBatchMeshGeometryToCombined();
+			CanvasBounds = PlacedBounds;
+		}
+		else
+		{
+			ApplyBatchMeshGeometryToCombined();
+		}
 	}
 }
 
@@ -175,27 +284,53 @@ void FDreamUIDrawCall::ApplyBatchMeshBoundsToCombined()
 	CanvasBounds = CombinedBounds;
 }
 
-void FDreamUIDrawCall::PlaceBounds(const UDreamUIRenderLayerTable* InTable)
+void FDreamUIDrawCall::PlaceBounds(const UDreamUIRenderLayerTable* InTable, int32 InParallelMinRuns)
 {
 	FBox Placed = CombinedBounds;
-	for (const FLayerBounds& Entry : LayerBounds)
+	auto PlaceRange = [this, InTable](FBox& OutBox, int32 First, int32 End)
 	{
-		if (!Entry.Bounds.IsValid)
+		for (int32 Index = First; Index < End; ++Index)
 		{
-			continue;
+			const FLayerBounds& Entry = LayerBounds[Index];
+			if (!Entry.Bounds.IsValid)
+			{
+				continue;
+			}
+			/**
+			 * The sphere around the run's box, where the layer's row takes its centre, and as big as the layer's largest scale
+			 * makes it: the box of that on the canvas. A layer turning about the middle of what it holds -- a button spinning
+			 * about its pivot, as animations turn them -- boxes the same every frame, so the section's box, and the mesh's
+			 * with it, are left as they are rather than sent again each frame. A little larger than the turned box itself,
+			 * which only ever makes the mesh less likely to be culled. A table that is gone places nothing: the layer's
+			 * elements are boxed where they would stand in no layer.
+			 */
+			const FMatrix LayerToCanvas(InTable != nullptr ? InTable->ReadRow(Entry.Row) : FMatrix44f::Identity);
+			const FVector Center = LayerToCanvas.TransformPosition(Entry.Bounds.GetCenter());
+			const double Radius = Entry.Bounds.GetExtent().Size() * LayerToCanvas.GetMaximumAxisScale();
+			OutBox += FBox(Center - FVector(Radius), Center + FVector(Radius));
 		}
-		/**
-		 * The sphere around the run's box, where the layer's row takes its centre, and as big as the layer's largest scale
-		 * makes it: the box of that on the canvas. A layer turning about the middle of what it holds -- a button spinning
-		 * about its pivot, as animations turn them -- boxes the same every frame, so the section's box, and the mesh's
-		 * with it, are left as they are rather than sent again each frame. A little larger than the turned box itself,
-		 * which only ever makes the mesh less likely to be culled. A table that is gone places nothing: the layer's
-		 * elements are boxed where they would stand in no layer.
-		 */
-		const FMatrix LayerToCanvas(InTable != nullptr ? InTable->ReadRow(Entry.Row) : FMatrix44f::Identity);
-		const FVector Center = LayerToCanvas.TransformPosition(Entry.Bounds.GetCenter());
-		const double Radius = Entry.Bounds.GetExtent().Size() * LayerToCanvas.GetMaximumAxisScale();
-		Placed += FBox(Center - FVector(Radius), Center + FVector(Radius));
+	};
+	if (InParallelMinRuns > 0 && LayerBounds.Num() >= InParallelMinRuns && FApp::ShouldUseThreadingForPerformance())
+	{
+		// The table's writers have finished. Each task unions its own runs before any slack is applied.
+		constexpr int32 ChunkSize = 256;
+		TArray<FBox, TInlineAllocator<32>> Boxes;
+		Boxes.SetNum(FMath::DivideAndRoundUp(LayerBounds.Num(), ChunkSize));
+		ParallelFor(TEXT("DreamUI_PlaceLayerBounds"), Boxes.Num(), 1, [this, &PlaceRange, &Boxes](int32 Chunk)
+		{
+			const int32 First = Chunk * ChunkSize;
+			FBox Part(ForceInit);
+			PlaceRange(Part, First, FMath::Min(First + ChunkSize, LayerBounds.Num()));
+			Boxes[Chunk] = Part;
+		});
+		for (const FBox& Box : Boxes)
+		{
+			Placed += Box;
+		}
+	}
+	else
+	{
+		PlaceRange(Placed, 0, LayerBounds.Num());
 	}
 	if (LayerBounds.Num() == 0)
 	{
@@ -260,8 +395,10 @@ void FDreamUIDrawCall::ApplyBatchMeshGeometryToCombined()
 	CanvasBounds = CombinedBounds;
 }
 
-bool FDreamUIDrawCall::GeometryListsShareLayout(const TArray<TSharedPtr<const FDreamUIGeometry>>& A, const TArray<TSharedPtr<const FDreamUIGeometry>>& B)
+bool FDreamUIDrawCall::GeometryListsShareLayout(const TArray<TSharedPtr<const FDreamUIGeometry>>& A,
+	const TArray<TSharedPtr<const FDreamUIGeometry>>& B, FSectionPatch* OutPatch)
 {
+	FSectionPatch Patch;
 	if (A.Num() != B.Num() || A.Num() == 0)
 	{
 		return false;
@@ -274,16 +411,43 @@ bool FDreamUIDrawCall::GeometryListsShareLayout(const TArray<TSharedPtr<const FD
 		{
 			return false;
 		}
-		if (GeometryA == GeometryB)
-		{
-			continue;
-		}
-		if (GeometryA->Vertices.Num() != GeometryB->Vertices.Num() || GeometryA->Triangles.Num() != GeometryB->Triangles.Num()
+		if (GeometryA != GeometryB && (GeometryA->Vertices.Num() != GeometryB->Vertices.Num()
+			|| GeometryA->Triangles.Num() != GeometryB->Triangles.Num()
 			|| (GeometryA->Triangles.Num() > 0
-				&& FMemory::Memcmp(GeometryA->Triangles.GetData(), GeometryB->Triangles.GetData(), GeometryA->Triangles.Num() * sizeof(FDreamUIMeshIndex)) != 0))
+				&& FMemory::Memcmp(GeometryA->Triangles.GetData(), GeometryB->Triangles.GetData(), GeometryA->Triangles.Num() * sizeof(FDreamUIMeshIndex)) != 0)))
 		{
 			return false;
 		}
+		// Match ApplyBatchMeshGeometryToCombined: only a single geometry keeps vertices without triangles.
+		if (OutPatch != nullptr && (A.Num() == 1 || !GeometryA->Triangles.IsEmpty()))
+		{
+			const int32 Count = GeometryA->Vertices.Num();
+			// A different transform or box can still round to the exact same vertex stream, especially on
+			// the canvas widget itself. The section will take the new metadata without a GPU upload.
+			// Changing instance eligibility, clip ownership or an animation binding must
+			// also replace the render-thread stream even when all four vertices match.
+			if (GeometryA != GeometryB && Count > 0
+				&& (FMemory::Memcmp(GeometryA->Vertices.GetData(), GeometryB->Vertices.GetData(),
+						Count * sizeof(FDreamUIMeshVertex)) != 0
+					|| ((GeometryA->bUseRectInstancing || GeometryB->bUseRectInstancing)
+						&& !GeometryA->MatchesBatchLayout(*GeometryB))))
+			{
+				if (!Patch.Runs.IsEmpty() && Patch.Runs.Last().Key + Patch.Runs.Last().Value == Patch.SectionVertices)
+				{
+					Patch.Runs.Last().Value += Count;
+				}
+				else
+				{
+					Patch.Runs.Emplace(Patch.SectionVertices, Count);
+				}
+				Patch.ChangedVertices += Count;
+			}
+			Patch.SectionVertices += Count;
+		}
+	}
+	if (OutPatch != nullptr)
+	{
+		*OutPatch = MoveTemp(Patch);
 	}
 	return true;
 }
@@ -291,6 +455,10 @@ bool FDreamUIDrawCall::GeometryListsShareLayout(const TArray<TSharedPtr<const FD
 bool FDreamUIDrawCall::CanConsumeUIGeometryForBatchMesh(const FDreamUIGeometry& geo)const
 {
 	if (this->Type != EDreamUIDrawCallType::BatchMesh)return false;
+	// Keep an explicit opt-in stream separate from ordinary UI sharing the same atlas (including labels).
+	if (!BatchMeshGeometryArray.IsEmpty() && BatchMeshGeometryArray[0].IsValid()
+		&& (BatchMeshGeometryArray[0]->bUseRectInstancing != geo.bUseRectInstancing
+			|| BatchMeshGeometryArray[0]->RectAnimationGroup() != geo.RectAnimationGroup()))return false;
 	// Whatever render layers its elements are in: each vertex is placed through its own layer's row, on the GPU.
 	// Compared as the keys they are, never resolved: this runs on the batching thread, and == and != resolve both weak
 	// pointers whenever they differ, reading the object array while a collection may be under way on the game thread. Two
@@ -313,4 +481,72 @@ bool FDreamUIDrawCall::CanConsumeUIGeometryForBatchMesh(const FDreamUIGeometry& 
 	}
 	if (this->VerticesCount + geo.Vertices.Num() >= LEXUI_MAX_VERTEX_COUNT)return false;
 	return true;
+}
+
+FDreamUIRectInstanceSectionPtr FDreamUIDrawCall::BuildRectInstances(const TArray<TSharedPtr<const FDreamUIGeometry>>& InGeometries)
+{
+	if (InGeometries.IsEmpty() || !InGeometries[0] || !InGeometries[0]->bUseRectInstancing)
+	{
+		return nullptr;
+	}
+	auto Section = MakeShared<FDreamUIRectInstanceSection, ESPMode::ThreadSafe>();
+	if (InGeometries[0]->RectAnimation)
+	{
+		Section->Animation = InGeometries[0]->RectAnimation->State;
+	}
+	Section->Instances.Reserve(InGeometries.Num());
+	constexpr FDreamUIMeshIndex Indices[] = { 0, 3, 2, 0, 1, 3 };
+	for (const TSharedPtr<const FDreamUIGeometry>& Geo : InGeometries)
+	{
+		if (!Geo || !Geo->bUseRectInstancing || !Geo->Material.IsExplicitlyNull()
+			|| Geo->RectAnimationGroup() != Section->Animation.Get()
+			|| Geo->BlendMode != EDreamUIBlendMode::Alpha || Geo->bIsFont
+			|| Geo->Vertices.Num() != 4 || Geo->Triangles.Num() != UE_ARRAY_COUNT(Indices)
+			|| FMemory::Memcmp(Geo->Triangles.GetData(), Indices, sizeof(Indices)) != 0)
+		{
+			return nullptr;
+		}
+		const auto& V = Geo->Vertices;
+		const FVector3f U = V[1].Position - V[0].Position;
+		const FVector3f W = V[2].Position - V[0].Position;
+		// An affine transform can round each corner independently. Do not turn a genuine deformation into a quad.
+		const float Tolerance = FMath::Max(1.0f, V[0].Position.GetAbsMax() + U.GetAbsMax() + W.GetAbsMax()) * 1.e-6f;
+		if (!V[3].Position.Equals(V[0].Position + U + W, Tolerance)
+			|| V[0].TextureCoordinate[1].X < 0.0f || V[0].TextureCoordinate[3].X < 0.0f)
+		{
+			return nullptr;
+		}
+		for (int32 Corner = 1; Corner < 4; ++Corner)
+		{
+			if (V[Corner].Color != V[0].Color || V[Corner].TextureCoordinate[1].X != V[0].TextureCoordinate[1].X
+				|| V[Corner].TextureCoordinate[3].X != V[0].TextureCoordinate[3].X)
+			{
+				return nullptr;
+			}
+		}
+		auto Box = [&](int32 Channel, FVector4f& Out)
+		{
+			const FVector2f A = V[0].TextureCoordinate[Channel], B = V[3].TextureCoordinate[Channel];
+			Out = FVector4f(A.X, A.Y, B.X, B.Y);
+			return V[1].TextureCoordinate[Channel].Equals(FVector2f(B.X, A.Y), 1.e-6f)
+				&& V[2].TextureCoordinate[Channel].Equals(FVector2f(A.X, B.Y), 1.e-6f);
+		};
+		FDreamUIRectInstance& Instance = Section->Instances.AddDefaulted_GetRef();
+		if (!Box(0, Instance.RectUV) || !Box(2, Instance.SpriteUV))
+		{
+			return nullptr;
+		}
+		Instance.OriginAndRow = FVector4f(V[0].Position, V[0].TextureCoordinate[3].X);
+		Instance.AxisUAndWidget = FVector4f(U, V[0].TextureCoordinate[1].X);
+		Instance.AxisVAndLayer = FVector4f(W, static_cast<float>(Geo->RenderLayerRow));
+		Instance.Color = V[0].Color;
+		if (Geo->RectAnimation)
+		{
+			Instance.Motion = Geo->RectAnimation->Motion;
+			Instance.Position = Geo->RectAnimation->Position;
+		}
+		Section->bCanMerge &= !Geo->bRectHasClip && !Geo->IsInRenderLayer() && Geo->RenderLayerRow == 0
+			&& Geo->MaskTextures.IsSameAs(FDreamUIMaskTextures());
+	}
+	return Section;
 }

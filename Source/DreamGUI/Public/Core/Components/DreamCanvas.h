@@ -844,6 +844,11 @@ public:
 	void MarkWidgetCameOrWent(UDreamWidget* InWidget);
 	/** return all DreamWidget that belongs to this canvas. */
 	const TArray<UDreamVisual*>& GetVisualArray()const { return VisualList; }
+	/** A change affecting the entire subtree, before a deferred transform or layout flush. */
+	void DirtyRayBounds(UDreamWidget* Widget);
+	bool HasRayIndex()const { return RayIndex.IsValid(); }
+	/** Reuse the local index for the world broad phase. An invalid box on success means unbounded. */
+	bool TryGetIndexedRayBounds(FBox& OutBounds)const;
 	const TArray<UDreamWidget*>& GetWidgetArray()const { return WidgetList; }
 
 	UDreamUIMeshComponent* GetUIMesh()const { CheckUIMesh(); return UIMesh.Get(); }
@@ -941,6 +946,7 @@ private:
 	mutable FMatrix CacheViewProjectionMatrix = FMatrix::Identity;//cache to prevent multiple calculation in same frame
 	friend class FDreamCanvasHierarchyOrderTest;
 	friend class FDreamHDRPixelTest;
+	friend class FDreamXRStereoPixelsTest;
 	friend class FDreamCanvasVisualChangeRebuildsDrawCallTest;
 	friend class FDreamCanvasSuspendedRebuildKeepsTheRequestTest;
 	friend class FDreamRenderLayerManyOnOneCanvasTest;
@@ -981,6 +987,8 @@ private:
 	TArray<TObjectPtr<UDreamVisual>> VisualList;//Use DreamWidget instead of DreamVisual, because we need DreamWidget to get sub-canvas.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UDreamWidget>> WidgetList;//All DreamWidget that belongs to this canvas
+	friend struct FDreamCanvasRayIndex;
+	TSharedPtr<struct FDreamCanvasRayIndex> RayIndex;
 	TSharedPtr<FDreamUIDrawCall> DrawCallAsChildCanvas = nullptr;//DrawCall that represent this canvas when the canvas is render as child.
 
 	UPROPERTY(Transient)
@@ -991,6 +999,12 @@ private:
 	
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, VisibleAnywhere, Category = "DreamGUI", AdvancedDisplay)
 	TObjectPtr<UDreamUIDataAsTexture> ClipDataAsTexture;//clip coordinate stored in UV1.x
+	/** Until the first clip, the world's read-only row. Kept through teardown like the private texture. */
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
+	TObjectPtr<UTexture> EmptyClipTexture;
+	friend class UDreamWidget;
+	UDreamUIDataAsTexture* RequireClipRows();
+	void InvalidateClipBindings();
 	//widget property data is stored in each canvas (not only root canvas)
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, VisibleAnywhere, Category = "DreamGUI", AdvancedDisplay)
 	TObjectPtr<UDreamUIDataAsTexture> WidgetPropertyDataAsTexture;//widget properties coordinate stored in UV1.y
@@ -999,6 +1013,7 @@ public:
 	void PushAsyncFunction_TransformVertices(TFunction<void()> InFunction);
 	/** Called by DreamWidget to delete clip data */
 	void RemoveClipData(const TSharedPtr<FDreamUIClipData>& InClipData);
+	/** The root's texture. The first clip replaces the shared empty row. Later growth keeps the same texture. */
 	UTexture* GetClipDataTexture()const;
 	/**
 	 * A layer group's mask as a chain of its own in this canvas's root's clip data (FDreamUIClipData::EKind::GroupMask), kept
@@ -1060,6 +1075,8 @@ public:
 	 * the moved vertices and bounds, as they take a colour.
 	 */
 	void MarkWidgetMoved(UDreamWidget* InWidget);
+	/** Moving the canvas widget also moves its mesh, even if all canvas-relative vertices stay put. */
+	void MarkCanvasWidgetMoved(UDreamWidget* InWidget);
 	/**
 	 * InWidget's own render transform changed: what tells the canvas which widgets to keep as render layers. One whose
 	 * RenderLayer is Auto and whose render transform has changed on r.DreamUI.RenderLayerPromoteFrames frames in a row
@@ -1187,6 +1204,7 @@ private:
 	uint32 bPrevAnythingChangedForRenderTarget : 1 = true;//same as upper one, but the prev frame
 	uint32 bHasSetInitialStateForDreamWorldSpaceRenderer : 1 = false;//is DreamGUI world space renderer's initial state set
 	uint32 bNeedToVerifyMaterials : 1 = true;
+	uint32 bClipBindingDirty : 1 = false;
 	uint32 bNeedToGenerateWidgetList : 1 = true;
 
 	uint32 bPrevIsVisible : 1 = true;//is DreamWidget active in prev frame?
@@ -1199,7 +1217,7 @@ private:
 	//clip data is stored in root canvas
 	TArray<TSharedPtr<FDreamUIClipData>> ClipDataList;
 	/** What a ray hits may have changed: the manager this canvas registered with traces again (BumpHitTestGeneration). */
-	void BumpHitTestGeneration() const;
+	void BumpHitTestGeneration(bool bBoundsOnly = false) const;
 	/** The draw calls are to be sorted by render priority at the next tick (ConsumePendingRenderPrioritySort); the manager is told. */
 	void RequestRenderPrioritySort();
 	/** Whether r.DreamUI.RenderLayers was on when this canvas last looked. */
@@ -1255,6 +1273,9 @@ private:
 	static FMatrix44f GetLayerToCanvas(const UDreamWidget* InLayer, const FTransform& InCanvasInverse);
 	/** Set by MarkWidgetMoved; the next update decides whether the moves need a rebuild. */
 	bool bWidgetsMovedSinceUpdate = false;
+	/** The canvas widget moved. A successful in-place update passes this on to submit, where world boxes are refreshed. */
+	bool bWorldRootMovedSinceUpdate = false;
+	bool bRefreshWorldRootTransform = false;
 	/** What RefreshDrawCallVertices leaves to FinishDrawCallBatchData: whether a draw call's bounds moved, and the draw calls whose section it could not patch. */
 	bool bRefreshMovedBounds = false;
 	TArray<int32, TInlineAllocator<4>> DrawCallsLeftToUpdate;

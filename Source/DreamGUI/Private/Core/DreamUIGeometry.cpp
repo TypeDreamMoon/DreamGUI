@@ -54,6 +54,19 @@ bool FDreamUIGeometry::ReadDrawnQuadLines(FDrawnQuadLines& OutLines) const
 
 bool FDreamUIGeometry::MatchesDataForPrepare(const FDreamUIGeometry& InPrepared) const
 {
+	// The common animation cases differ in their bounds or their first tint. All other fields and vertices
+	// still participate before the snapshot can be reused.
+	return Vertices.Num() == InPrepared.Vertices.Num()
+		&& (Vertices.IsEmpty() || Vertices[0].Color == InPrepared.Vertices[0].Color)
+		&& BoundsMin2DInCanvasSpace == InPrepared.BoundsMin2DInCanvasSpace
+		&& BoundsMax2DInCanvasSpace == InPrepared.BoundsMax2DInCanvasSpace
+		&& TransformRelativeToCanvas.Equals(InPrepared.TransformRelativeToCanvas, 0.0)
+		&& MatchesBatchLayout(InPrepared)
+		&& (Vertices.IsEmpty() || FMemory::Memcmp(Vertices.GetData(), InPrepared.Vertices.GetData(), Vertices.Num() * sizeof(FDreamUIMeshVertex)) == 0);
+}
+
+bool FDreamUIGeometry::MatchesBatchLayout(const FDreamUIGeometry& InPrepared) const
+{
 	// The weak pointers are compared by what they point at, without resolving them.
 	return Vertices.Num() == InPrepared.Vertices.Num()
 		&& Triangles.Num() == InPrepared.Triangles.Num()
@@ -62,14 +75,13 @@ bool FDreamUIGeometry::MatchesDataForPrepare(const FDreamUIGeometry& InPrepared)
 		&& Material.HasSameIndexAndSerialNumber(InPrepared.Material)
 		&& bIsFont == InPrepared.bIsFont
 		&& bSupportDrawcallBatching == InPrepared.bSupportDrawcallBatching
+		&& bUseRectInstancing == InPrepared.bUseRectInstancing
+		&& bRectHasClip == InPrepared.bRectHasClip
+		&& RectAnimation == InPrepared.RectAnimation
 		&& BlendMode == InPrepared.BlendMode
 		&& MaskTextures.IsSameAs(InPrepared.MaskTextures)
 		&& RenderLayer == InPrepared.RenderLayer
 		&& RenderLayerRow == InPrepared.RenderLayerRow
-		&& BoundsMin2DInCanvasSpace == InPrepared.BoundsMin2DInCanvasSpace
-		&& BoundsMax2DInCanvasSpace == InPrepared.BoundsMax2DInCanvasSpace
-		&& TransformRelativeToCanvas.Equals(InPrepared.TransformRelativeToCanvas, 0.0)
-		&& (Vertices.Num() == 0 || FMemory::Memcmp(Vertices.GetData(), InPrepared.Vertices.GetData(), Vertices.Num() * sizeof(FDreamUIMeshVertex)) == 0)
 		&& (Triangles.Num() == 0 || FMemory::Memcmp(Triangles.GetData(), InPrepared.Triangles.GetData(), Triangles.Num() * sizeof(FDreamUIMeshIndex)) == 0);
 }
 
@@ -409,8 +421,10 @@ void FDreamUIGeometry::UpdateRectBlockVertex(FDreamUIGeometry* uiGeo,
 			auto& Vert2 = vertices[2];
 			auto& Vert3 = vertices[3];
 			
-			float oneDivideWidth = 1.0f / width;
-			float oneDivideHeight = 1.0f / height;
+			// A layout can collapse one axis to zero. Keep that axis's UV finite while its face is
+			// off the animated stream; a NaN would invalidate the entire section's rectangle packing.
+			const float oneDivideWidth = width > UE_SMALL_NUMBER ? 1.0f / width : 0.0f;
+			const float oneDivideHeight = height > UE_SMALL_NUMBER ? 1.0f / height : 0.0f;
 			
 			auto uv0_Offset = FVector2f((OriginVert0.Position.Y - minX) * oneDivideWidth, -(OriginVert0.Position.Z - minY) * oneDivideHeight);
 			auto uv1_Offset = FVector2f((OriginVert1.Position.Y - maxX) * oneDivideWidth, -(OriginVert1.Position.Z - minY) * oneDivideHeight);

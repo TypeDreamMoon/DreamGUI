@@ -33,3 +33,22 @@ public:
 
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return true; }
 };
+
+/** One eye to or from an ordinary 2D target. Array indexing is explicit even on multiview shader platforms. */
+class FDreamUIStereoTransferPS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDreamUIStereoTransferPS);
+	SHADER_USE_PARAMETER_STRUCT(FDreamUIStereoTransferPS, FGlobalShader);
+
+	class FReadArray : SHADER_PERMUTATION_BOOL("DREAMUI_READ_ARRAY");
+	using FPermutationDomain = TShaderPermutationDomain<FReadArray>;
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, EyeTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2DArray, EyeTextureArray)
+		SHADER_PARAMETER(FIntPoint, EyeSourceOffset)
+		SHADER_PARAMETER(int32, EyeArraySlice)
+		RENDER_TARGET_BINDING_SLOTS()
+	END_SHADER_PARAMETER_STRUCT()
+};

@@ -200,7 +200,7 @@ Unreal Engine **5.8**，源码引擎和 Launcher 安装版都行。"声称支持
 | :-- | :-- | :-- |
 | **Win64** | 编辑器；Development 和 Shipping 的游戏目标 | 编辑器跑完整个自动化测试；发布门槛跑过打包文字冒烟测试之后的打包 Development 游戏 |
 | Mac、Linux | 从未 | 从未——这里没有对应的机器和工具链 |
-| Android arm64 | UE 5.8.4 Development 游戏和 ETC2 烹饪 | 演示 APK 在一台手机上跑过；不含 Shipping 和 Quest |
+| Android arm64 | UE 5.8.4 Development，ETC2 与 ASTC | 一台手机运行过演示 APK。[Quest 3 独立运行](Docs/guides/platforms.md#quest-3)已验证双手柄与头向注视点击，冷启动有时序错误。未验证 Shipping。 |
 | iOS | 从未 | 从未 |
 | 主机平台 | 否 | 不在任何模块的 `PlatformAllowList` 里 |
 | 专用服务器 | 从未——没有编译过服务器目标 | 否 |

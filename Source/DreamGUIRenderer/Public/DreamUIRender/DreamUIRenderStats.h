@@ -49,6 +49,10 @@ namespace DreamUIRenderStats
 		UploadedBytes,
 		/** Game thread: texture updates the data textures enqueued. */
 		DataTextureUpdates,
+		/** Render thread: commands that reached the data textures, then actual UpdateTexture2D operations and bytes. */
+		DataTextureCommands,
+		DataTextureRegions,
+		DataTextureRegionBytes,
 		/** Game thread: element geometries copied for the batching. One that did not change is not copied again. */
 		GeometryCopies,
 		/** Game thread: mesh sections a rebuilt canvas took back as they were, their vertices already on the GPU. */
@@ -93,6 +97,17 @@ namespace DreamUIRenderStats
 		GroupsComposited,
 		/** Render thread: copies of what is behind, made for a draw or a group to blend over. */
 		BackdropCopies,
+		/** RHI recording: indexed hardware instance draws and rectangle instances submitted by them. */
+		RectInstanceDraws,
+		RectInstances,
+		/** Logical sections represented by those instance draws. One draw may span several world canvases. */
+		RectInstanceSections,
+		/** Packed sections drawn as ordinary meshes in this view. */
+		RectInstanceFallbackSections,
+		/** Bytes uploaded to instance vertex streams. Reusing a cached stream adds nothing. */
+		RectInstanceUploadBytes,
+		/** Instances actually submitted with a vertex animation snapshot (a subset of RectInstances). */
+		RectAnimatedInstances,
 		Num
 	};
 

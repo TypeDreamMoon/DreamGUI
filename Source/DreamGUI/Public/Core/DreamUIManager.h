@@ -201,7 +201,36 @@ public:
 	 * moved since its last trace -- an idle screen costs no raycasts.
 	 */
 	uint64 GetHitTestGeneration()const{ return HitTestGeneration; }
-	void BumpHitTestGeneration(){ ++HitTestGeneration; }
+	void BumpHitTestGeneration(){ ++HitTestGeneration; HitBoundsTrackedSince = MAX_uint64; }
+	/** An exact hit shape moved inside its unchanged conservative bounds. Re-trace stationary pointers only. */
+	void BumpHitTestPose(){ ++HitTestGeneration; }
+	/**
+	 * Placement changes can refit just the affected trees of the shared world ray index.
+	 * The ordinary generation still moves for every reader. Keep a bounded list only after
+	 * a query asks for it. Structural changes or a burst of motion force a full gather.
+	 */
+	void BumpHitTestBounds(const TWeakObjectPtr<UDreamCanvas>& Canvas)
+	{
+		++HitTestGeneration;
+		if (HitBoundsTrackedSince == MAX_uint64)return;
+		if (Canvas.IsExplicitlyNull() || HitBoundsChanged.Num() >= 256)
+		{
+			HitBoundsTrackedSince = MAX_uint64;
+		}
+		else if (HitBoundsChanged.IsEmpty() || HitBoundsChanged.Last() != Canvas)
+		{
+			HitBoundsChanged.Add(Canvas);
+		}
+	}
+	const TArray<TWeakObjectPtr<UDreamCanvas>>* GetHitBoundsChangedSince(uint64 Generation) const
+	{
+		return Generation != MAX_uint64 && HitBoundsTrackedSince == Generation ? &HitBoundsChanged : nullptr;
+	}
+	void TrackHitBoundsChanges()
+	{
+		HitBoundsTrackedSince = HitTestGeneration;
+		HitBoundsChanged.Reset();
+	}
 	/** BumpHitTestGeneration on InWorldContext's manager, when it has one. */
 	static void BumpHitTestGenerationFor(const UObject* InWorldContext);
 
@@ -263,11 +292,18 @@ public:
 	 * (UDreamRectBlock::IsDrawnByBuiltInShader); null until a rect block of the default data made them.
 	 */
 	UTexture* GetBuiltInRectBlockRowsTexture() const;
+	/** Optional world-local override for capture and diagnostics. An unset value follows r.DreamUI.BatchRectRows. */
+	void SetRectRowBatchingOverride(TOptional<bool> InOverride) { RectRowBatchingOverride = InOverride; }
+	TOptional<bool> GetRectRowBatchingOverride() const { return RectRowBatchingOverride; }
+	/** Canvas update passes in which this manager owned at least one rectangle row batch. */
+	uint64 GetRectRowBatchPasses() const { return RectRowBatchPasses; }
 	/**
 	 * Where this world's render layers stand on their canvases, for the shaders (UDreamUIRenderLayerTable): made when the
 	 * first canvas makes a layer, and gone with the world. Flushed once a frame, after the canvases placed their layers.
 	 */
 	UDreamUIRenderLayerTable* GetRenderLayerTable();
+	/** One read-only zero row for canvases that have never needed a clip. Game thread only. */
+	UTexture* GetEmptyClipTexture();
 
 	/*
 	 * PAINT ROWS: the world's gradients for painted text (FDreamTextPaint), as one RGBA32F texture of rows
@@ -341,9 +377,17 @@ private:
 	/** See GetRectBlockDataRows. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TMap<TObjectPtr<UDreamRectBlockData>, TObjectPtr<UDreamUIDataAsTexture>> RectBlockDataRows;
+
+	void BeginRectRowStore(UDreamUIDataAsTexture* Store);
+	TOptional<bool> RectRowBatchingOverride;
+	TArray<TWeakObjectPtr<UDreamUIDataAsTexture>, TInlineAllocator<2>> OwnedRectRowStores;
+	uint64 RectRowBatchPasses = 0;
+	bool bUpdatingRectRows = false;
 	/** See GetRenderLayerTable. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TObjectPtr<UDreamUIRenderLayerTable> RenderLayerTable;
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
+	TObjectPtr<UTexture> EmptyClipTexture;
 	/** See CreatePaintRows: the rows, the manager's, and never saved, duplicated or copied, as the rect block rows. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TObjectPtr<UDreamUIDataAsTexture> PaintRows;
@@ -471,6 +515,8 @@ private:
 	void RunLayoutPasses(int32& InOutPassesThisTick);
 	/** See GetHitTestGeneration. */
 	uint64 HitTestGeneration = 0;
+	uint64 HitBoundsTrackedSince = MAX_uint64;
+	TArray<TWeakObjectPtr<UDreamCanvas>> HitBoundsChanged;
 	/**
 	 * The widgets whose own transform changed since the last flush, in the order they changed, weakly and
 	 * with repeats: a flush skips one it has already reached. See FlushTransformChanges.

@@ -4,10 +4,12 @@
 
 #include "CoreMinimal.h"
 #include "SceneManagement.h"
+#include "SceneView.h"
 #include "MeshBatch.h"
 #include "RHIResources.h"
 #include "GlobalShader.h"
 #include "DreamUIRender/DreamUIBaseShaders.h"
+#include "DreamUIRender/DreamUIRectInstance.h"
 
 class FDreamUIRenderer;
 class FSceneViewFamily;
@@ -38,6 +40,9 @@ using FDreamVisualPostProcessRenderProxyPtr = TSharedPtr<FDreamVisualPostProcess
 class FDreamUISectionDrawState : public FRefCountedObject
 {
 public:
+	FDreamUIRectInstanceSectionPtr RectInstances;
+	/** Only the collecting render thread touches this cache. Each pass takes a reference of its own. */
+	mutable FBufferRHIRef RectInstanceStream;
 	FBufferRHIRef VertexBufferRHI;
 	/**
 	 * The index buffer to draw with. Mesh.Elements[0].IndexBuffer points into the section proxy that owns it, which a
@@ -62,6 +67,11 @@ struct FDreamUIMeshBatchContainer
 	/** See FDreamUISectionDrawState: one reference for the section's buffers and built-in parameters. */
 	TRefCountPtr<const FDreamUISectionDrawState> State;
 	int32 NumVerts = 0;
+	/** Bound in addition to the shared four corners. Empty for a draw of the ordinary section mesh. */
+	FBufferRHIRef RectInstanceBuffer;
+	TSharedPtr<const FDreamUIRectAnimationFrame, ESPMode::ThreadSafe> RectAnimationFrame;
+	int32 NumRectInstances = 0;
+	int32 NumRectSections = 1;
 	/** Drawn with the built-in UI shader instead of Mesh.MaterialRenderProxy: the section's say, in any view but a wireframe. */
 	bool bBuiltIn = false;
 	/** Primitive transform, for the built-in path (the material path reads it from the primitive uniform buffer). */
@@ -80,9 +90,39 @@ struct FDreamUIMeshBatchContainer
 
 	FDreamUIMeshBatchContainer() {}
 
+	bool CanDrawRectInstances(const FSceneViewFamily& Family) const
+	{
+		return State.IsValid() && State->RectInstances && bBuiltIn && GetBuiltIn().BlendMode == EDreamUIBlendMode::Alpha
+			&& FDreamUIRectVS::SupportsRuntime(Family.GetShaderPlatform(), Family.GetFeatureLevel())
+			&& Family.ViewMode != VMI_Wireframe
+			&& !Family.EngineShowFlags.MeshEdges && !Mesh.bWireframe
+			&& State->RectInstances->Instances.Num() * 4 == NumVerts;
+	}
 	const FDreamUIBuiltInDrawParams& GetBuiltIn() const { return State->BuiltIn; }
 	FRHIBuffer* GetVertexBuffer() const { return State->VertexBufferRHI; }
 	FRHIBuffer* GetIndexBuffer() const { return State->IndexBufferRHI; }
+};
+
+/**
+ * Render-thread cache for one consecutive run of visible world rectangles. The pass holds its own buffer even
+ * after another eye, view or frame replaces this entry. No primitive or game-thread object is retained.
+ */
+struct DREAMGUIRENDERER_API FDreamUIWorldRectRun
+{
+	struct FEntry
+	{
+		FDreamUIRectInstanceSectionPtr Section;
+		FMatrix LocalToWorld;
+	};
+	TArray<FEntry> Entries;
+	FBufferRHIRef Stream;
+
+	/** Called within one sorted pass, with matching depth settings and two independently eligible sections. */
+	static bool Compatible(const FDreamUIMeshBatchContainer& First, const FDreamUIMeshBatchContainer& Next);
+	/** Pack relative to Origin in double precision before demoting, including nonuniform scales and tilted roots. */
+	static FDreamUIRectInstance Rebase(const FDreamUIRectInstance& InInstance, const FMatrix& LocalToWorld,
+		const FVector& Origin, float SharedWidget);
+	bool Matches(TConstArrayView<FDreamUIMeshBatchContainer> Batches) const;
 };
 
 enum class EDreamUIRendererPrimitiveType :uint8

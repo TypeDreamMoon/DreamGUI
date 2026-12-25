@@ -6,6 +6,7 @@
 #include "Components/MeshComponent.h"
 #include "DreamUIRender/DreamUIMeshIndex.h"
 #include "DreamUIRender/DreamUIMeshVertex.h"
+#include "DreamUIRender/DreamUIRectInstance.h"
 #include "DreamUIRender/DreamUIBaseShaders.h"
 #include "DreamUIRender/DreamUICompositor.h"
 #include "DreamUIMeshComponent.generated.h"
@@ -331,6 +332,7 @@ private:
 	struct UpdateMeshSectionDataStruct
 	{
 		TArray<FDreamUIMeshVertex> VertexBufferData;
+		FDreamUIRectInstanceSectionPtr RectInstances;
 		int32 NumVerts;
 		int32 NumTriangles;
 		TArray<FDreamUIMeshIndex> IndexBufferData;

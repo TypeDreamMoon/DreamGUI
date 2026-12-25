@@ -52,12 +52,18 @@
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Misc/App.h"
-#include <atomic>
 #include "Core/DreamUIRuntimeObject.h"
 #include "Core/Components/DreamLayout.h"
 
 
 #define LOCTEXT_NAMESPACE "DreamCanvas"
+
+static TAutoConsoleVariable<int32> CVarDreamUICompactCanvasTextures(
+	TEXT("r.DreamUI.CompactCanvasTextures"),
+	1,
+	TEXT("1: new canvases share their world's empty clip row until the first clip and start with small data textures. ")
+	TEXT("0: allocate 128 private clip and widget rows as before. Existing allocations keep their size."),
+	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarDreamUIVerifyPartialPrepare(
 	TEXT("r.DreamUI.VerifyPartialPrepare"),
@@ -72,6 +78,20 @@ static TAutoConsoleVariable<int32> CVarDreamUIRefreshMovesInPlace(
 	1,
 	TEXT("1: a canvas whose widgets only moved keeps its draw calls and refreshes their vertices and bounds, when the move ")
 	TEXT("cannot change how its elements batch. 0: every move rebuilds the draw calls, as it used to."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarDreamUIRefreshWorldRootMoves(
+	TEXT("r.DreamUI.RefreshWorldRootMoves"),
+	1,
+	TEXT("1: let a moving world root refresh a stable mesh batch in place, including world bounds and root transform. ")
+	TEXT("0: rebuild the canvas on each root move."),
+	ECVF_Default);
+
+static TAutoConsoleVariable<int32> CVarDreamUIDeferRefreshCombine(
+	TEXT("r.DreamUI.DeferRefreshCombine"),
+	1,
+	TEXT("1: refresh existing mesh sections directly from geometry snapshots and combine only on fallback. ")
+	TEXT("0: maintain the combined buffer on refresh for draw calls initially combined."),
 	ECVF_Default);
 
 static TAutoConsoleVariable<int32> CVarDreamUIRenderLayers(
@@ -108,7 +128,8 @@ static TAutoConsoleVariable<int32> CVarDreamUIParallelLayerRowsMin(
 	TEXT("r.DreamUI.ParallelLayerRowsMin"),
 	2048,
 	TEXT("A canvas holding at least this many render layers works out where they stand, and writes their rows of the render ")
-	TEXT("layer table, on as many threads as there are. 0: always on the thread placing the canvas."),
+	TEXT("layer table, on as many threads as there are. Also distributes bounds for draws with this many layer runs. ")
+	TEXT("0: always on the thread placing the canvas."),
 	ECVF_Default);
 
 namespace DreamCanvasLocal
@@ -500,11 +521,6 @@ void UDreamCanvas::OnRegister()
 		DrawCallProcessingRunnable = MakeUnique<FDreamCanvasDrawCallProcessingRunnable>();
 		DrawCallProcessingRunnable->Start();
 	}
-	if (TransformVerticesAsyncFunctionRunnable == nullptr)
-	{
-		TransformVerticesAsyncFunctionRunnable = MakeUnique<FDreamCanvasAsyncFunctionRunnable>();
-		TransformVerticesAsyncFunctionRunnable->Start();
-	}
 	if (auto DreamWidget = GetWidget())
 	{
 		DreamWidget->RegisterRenderCanvas(this);
@@ -516,9 +532,13 @@ void UDreamCanvas::OnRegister()
 
 	if (!IsValid(ClipDataAsTexture))
 	{
-		ClipDataAsTexture = NewObject<UDreamUIDataAsTexture>(this, UDreamUIDataAsTexture::StaticClass(), NAME_None, DreamUI::RuntimeObjectFlags);
-		ClipDataAsTexture->Init(FDreamUIClipData::BlockSizeInBytes, EDreamUIDataAsTexturePixelFormat::R32G32B32A32, 128);
-		ClipDataAsTexture->RegisterBuffer();//register a zero position as a placeholder for not clipping type.
+		EmptyClipTexture = RegisteredWithManager != nullptr && CVarDreamUICompactCanvasTextures.GetValueOnGameThread() != 0
+			? RegisteredWithManager->GetEmptyClipTexture() : nullptr;
+		if (!IsValid(EmptyClipTexture))
+		{
+			// A canvas without a world manager can still draw.
+			RequireClipRows();
+		}
 	}
 
 	RegisterCanvasScaler();
@@ -703,6 +723,7 @@ void UDreamCanvas::SetParentCanvas(UDreamCanvas* InParentCanvas)
 			ParentCanvas->MarkCanvasUpdate(true);
 		}
 		ParentCanvas = InParentCanvas;
+		BumpHitTestGeneration();
 		if (ParentCanvas.IsValid())
 		{
 			ParentCanvas->bNeedToGenerateWidgetList = true;
@@ -960,12 +981,31 @@ void UDreamCanvas::MarkWidgetMoved(UDreamWidget* InWidget)
 	MarkWidgetUpdate(InWidget, false);
 }
 
+void UDreamCanvas::MarkCanvasWidgetMoved(UDreamWidget* InWidget)
+{
+	// CheckUIMesh still applies the current world transform during UpdateCanvasDrawCall. A self-contained world
+	// mesh can retain its sections once the same movement, culling and overlap checks as a child move pass.
+	// Child canvases need their section boxes propagated through the hierarchy. Composites, direct meshes and
+	// post processes keep the original rebuild path, as do canvases that may still present an earlier frame.
+	if (IsOwnRoot() && IsRenderToWorldSpace() && !bForceRenderToTarget && ChildrenCanvasArray.IsEmpty()
+		&& !bHasCompositeDrawCalls && !bAllowDropFrame && !bDrawCallRebuildSuspended && IsValid(UIMesh)
+		&& InWidget != nullptr && InWidget == GetCanvasWidget() && CVarDreamUIRefreshWorldRootMoves.GetValueOnGameThread() != 0)
+	{
+		bWorldRootMovedSinceUpdate = true;
+		bWidgetsMovedSinceUpdate = true;
+		MarkWidgetUpdate(InWidget, false);
+		return;
+	}
+	MarkWidgetUpdate(InWidget, true);
+}
+
 void UDreamCanvas::NoteRenderTransformChanged(UDreamWidget* InWidget)
 {
 	// This runs for every render transform change of every widget: what it counts is kept on the widget, which the write
 	// that got here has in hand already, and anything else is only looked at when the widget may be due to be made a layer.
 	// A canvas of thousands of turning widgets used to look each one up in a map, and ask its mesh, every time.
-	if (InWidget == nullptr)
+	// Canvas widgets can never be render layers (CanBeRenderLayer).
+	if (InWidget == nullptr || InWidget->IsCanvasWidget())
 	{
 		return;
 	}
@@ -1029,18 +1069,25 @@ void UDreamCanvas::MarkRenderLayerMoved(UDreamWidget* InLayer)
 		{
 			RootCanvas->bAnythingChangedForRenderTarget = true;
 		}
-		BumpHitTestGeneration();
+		BumpHitTestGeneration(/*bBoundsOnly*/true);
 	}
 }
 
-void UDreamCanvas::BumpHitTestGeneration() const
+void UDreamCanvas::BumpHitTestGeneration(bool bBoundsOnly) const
 {
 	// Through the manager this canvas registered with, which it holds. A canvas that moves asks this a few times a frame --
 	// updated, layers marked moved, layers placed -- and looking up its widget and the manager that registered was two more
 	// reads from memory each time, for every panel of a world of them.
 	if (RegisteredWithManager != nullptr)
 	{
-		RegisteredWithManager->BumpHitTestGeneration();
+		if (bBoundsOnly)
+		{
+			RegisteredWithManager->BumpHitTestBounds(RootCanvas);
+		}
+		else
+		{
+			RegisteredWithManager->BumpHitTestGeneration();
+		}
 		return;
 	}
 	const UDreamWidget* Widget = GetWidget();
@@ -1479,7 +1526,7 @@ void UDreamCanvas::PlaceRenderLayerDrawCalls(bool bInAll)
 			continue;
 		}
 		const FBox Before = DrawCall.CanvasBounds;
-		DrawCall.PlaceBounds(Table);
+		DrawCall.PlaceBounds(Table, CVarDreamUIParallelLayerRowsMin.GetValueOnAnyThread());
 		if (!(DrawCall.CanvasBounds == Before))
 		{
 			// The section's box, and through it the mesh's, follow (FinishDrawCallBatchData).
@@ -1598,37 +1645,48 @@ void UDreamCanvas::PlaceRenderLayers()
 		}
 	}
 	const FTransform CanvasInverse = CanvasWidget != nullptr ? CanvasWidget->GetWorldTransform().Inverse() : FTransform::Identity;
-	std::atomic<int32> Moved{ 0 };
-	auto Place = [this, Table, &CanvasInverse, &Moved, bLayersRaw](int32 InIndex)
+	auto PlaceRange = [this, Table, &CanvasInverse, bLayersRaw](int32 First, int32 End)
 	{
-		FRenderLayerRecord& Record = RenderLayers[InIndex];
-		const UDreamWidget* Layer = bLayersRaw ? Record.LayerRaw : Record.Layer.Get();
-		if (Layer == nullptr)
+		int32 Moved = 0;
+		for (int32 Index = First; Index < End; ++Index)
 		{
-			//gone, and what was under it with it: the rebuild that asked for comes with its draw calls' replacements
-			return;
+			FRenderLayerRecord& Record = RenderLayers[Index];
+			const UDreamWidget* Layer = bLayersRaw ? Record.LayerRaw : Record.Layer.Get();
+			if (Layer == nullptr)
+			{
+				continue;
+			}
+			const FMatrix44f LayerToCanvas = GetLayerToCanvas(Layer, CanvasInverse);
+			if (LayerToCanvas != Record.Placed)
+			{
+				Record.Placed = LayerToCanvas;
+				Table->WriteRow(Record.Row, LayerToCanvas);
+				++Moved;
+			}
 		}
-		const FMatrix44f LayerToCanvas = GetLayerToCanvas(Layer, CanvasInverse);
-		if (LayerToCanvas == Record.Placed)
-		{
-			return;
-		}
-		Record.Placed = LayerToCanvas;
-		Table->WriteRow(Record.Row, LayerToCanvas);
-		Moved.fetch_add(1, std::memory_order_relaxed);
+		return Moved;
 	};
+	int32 MovedCount = 0;
 	if (bParallel)
 	{
-		ParallelFor(TEXT("DreamUI_PlaceRenderLayerRows"), RenderLayers.Num(), 256, Place);
+		// Count locally instead of making every moving layer contend for one atomic on the same cache line.
+		constexpr int32 ChunkSize = 256;
+		TArray<int32, TInlineAllocator<32>> Counts;
+		Counts.SetNumUninitialized(FMath::DivideAndRoundUp(RenderLayers.Num(), ChunkSize));
+		ParallelFor(TEXT("DreamUI_PlaceRenderLayerRows"), Counts.Num(), 1, [this, &PlaceRange, &Counts](int32 Chunk)
+		{
+			const int32 First = Chunk * ChunkSize;
+			Counts[Chunk] = PlaceRange(First, FMath::Min(First + ChunkSize, RenderLayers.Num()));
+		});
+		for (int32 Count : Counts)
+		{
+			MovedCount += Count;
+		}
 	}
 	else
 	{
-		for (int32 Index = 0; Index < RenderLayers.Num(); ++Index)
-		{
-			Place(Index);
-		}
+		MovedCount = PlaceRange(0, RenderLayers.Num());
 	}
-	const int32 MovedCount = Moved.load(std::memory_order_relaxed);
 	if (MovedCount > 0)
 	{
 		PlaceRenderLayerDrawCalls(/*bInAll*/ false);
@@ -1727,6 +1785,10 @@ bool UDreamCanvas::CanRefreshDrawCallsInPlace()
 	for (int32 DrawCallIndex = 0; DrawCallIndex < CurrentDrawCallData.DrawCallArray.Num(); ++DrawCallIndex)
 	{
 		const FDreamUIDrawCall& DrawCall = CurrentDrawCallData.DrawCallArray[DrawCallIndex];
+		if (bWorldRootMovedSinceUpdate && (DrawCall.Type != EDreamUIDrawCallType::BatchMesh || !DrawCall.RenderSection.IsValid()))
+		{
+			return false;
+		}
 		switch (DrawCall.Type)
 		{
 		case EDreamUIDrawCallType::ChildCanvas:
@@ -1747,8 +1809,11 @@ bool UDreamCanvas::CanRefreshDrawCallsInPlace()
 				const UDreamVisualBatchMesh* Visual = DrawCall.BatchMeshVisualArray.IsValidIndex(Index) ? DrawCall.BatchMeshVisualArray[Index].Get() : nullptr;
 				const FDreamUIGeometry* Now = Visual != nullptr ? Visual->GetGeometry() : nullptr;
 				if (Batched == nullptr || Now == nullptr
+					|| Now->bUseRectInstancing != Batched->bUseRectInstancing
+					|| Now->RectAnimation != Batched->RectAnimation
 					|| Now->Vertices.Num() != Batched->Vertices.Num() || Now->Triangles.Num() != Batched->Triangles.Num()
-					|| Now->RenderLayer != Batched->RenderLayer || Now->RenderLayerRow != Batched->RenderLayerRow)
+					|| Now->RenderLayer != Batched->RenderLayer || Now->RenderLayerRow != Batched->RenderLayerRow
+					|| (bWorldRootMovedSinceUpdate && !Now->MatchesBatchLayout(*Batched)))
 				{
 					return false;
 				}
@@ -2044,6 +2109,7 @@ void UDreamCanvas::PostEditChangeProperty(FPropertyChangedEvent& PropertyChanged
 {
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 	// The details panel and an undo write the render mode past its setter.
+	BumpHitTestGeneration();
 	UDreamUIManagerWorldSubsystem::InvalidateRootCanvasOrder();
 
 	if (auto DreamWidget = GetWidget())
@@ -2233,6 +2299,8 @@ void UDreamCanvas::RegisterVisual(UDreamVisual* InVisual)
 	VisualList.AddUnique(InVisual);
 	CheckWidgetPropertyData();
 	if (bAlreadyRegisteredHere)return;
+	RayIndex.Reset();
+	BumpHitTestGeneration();
 	//a visual arriving needs a draw-call of its own (or a place in someone else's), which only the
 	//rebuild pass can work out -- the refresh path just re-copies vertices into the existing layout.
 	//Its widget asks for that; the canvas's other widgets stay as they are.
@@ -2243,7 +2311,11 @@ void UDreamCanvas::RegisterVisual(UDreamVisual* InVisual)
 
 void UDreamCanvas::UnregisterVisual(UDreamVisual* InVisual)
 {
-	VisualList.Remove(InVisual);
+	if (VisualList.Remove(InVisual) != 0)
+	{
+		RayIndex.Reset();
+		BumpHitTestGeneration();
+	}
 	auto WidgetPropertyDataStartPosition = InVisual->GetWidgetPropertyDataStartPosition();
 	if (WidgetPropertyDataStartPosition > INDEX_NONE)
 	{
@@ -2266,6 +2338,7 @@ void UDreamCanvas::RemoveDreamWidget(UDreamWidget* InWidget)
 
 void UDreamCanvas::MarkWidgetCameOrWent(UDreamWidget* InWidget)
 {
+	RayIndex.Reset();
 	// Its place in a tree is where GetRenderLayer looks for its layer, and every widget under it, which came or went with it.
 	UDreamWidget::InvalidateRenderLayerCaches();
 	bNeedToGenerateWidgetList = true;
@@ -2291,7 +2364,14 @@ bool UDreamCanvas::Is2DUITransform(const FTransform& Transform)
 	{
 		return false;
 	}
-	const auto rotation = Transform.GetRotation().Rotator();
+	// A pure roll spins in the canvas plane. Its pitch and yaw are exactly zero at any angle.
+	// Use the usual threshold test for any tilt, including round-off in a relative transform.
+	const FQuat Orientation = Transform.GetRotation();
+	if (Orientation.Y == 0.0 && Orientation.Z == 0.0)
+	{
+		return true;
+	}
+	const auto rotation = Orientation.Rotator();
 	if (FMath::Abs(rotation.Yaw) > threshold || FMath::Abs(rotation.Pitch) > threshold)//rotate
 	{
 		return false;
@@ -3052,6 +3132,7 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 			{
 				continue;
 			}
+			DrawCallItem.PrepareParallelRefresh();
 			if (TakesASectionBack[DrawCallIndex])
 			{
 				DrawCallItem.ApplyBatchMeshBoundsToCombined();
@@ -3105,7 +3186,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 		RootCanvas->bAnythingChangedForRenderTarget = true;
 		// Whatever made this canvas update -- layout, a transform, geometry, a sort -- may have moved what a
 		// ray would hit on it.
-		BumpHitTestGeneration();
+		BumpHitTestGeneration(/*bBoundsOnly*/true);
 		CheckUIMesh();
 		struct LOCAL
 		{
@@ -3155,7 +3236,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 				if (Root != nullptr)
 				{
 					DREAMUI_DETAIL_SCOPE(DreamUI_UpdateWidgetClip);
-					Widget->UpdateClip(Root->ClipDataAsTexture, Root->ClipDataList);
+					Widget->UpdateClipInternal(Root->ClipDataAsTexture, Root->ClipDataList, Root);
 				}
 				if (Widget->GetRenderCanvas() != this)
 				{
@@ -3199,7 +3280,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 						}
 						for (int32 Index = Parents.Num() - 1; Index >= 0; --Index)
 						{
-							Parents[Index]->UpdateClip(Root->ClipDataAsTexture, Root->ClipDataList);
+							Parents[Index]->UpdateClipInternal(Root->ClipDataAsTexture, Root->ClipDataList, Root);
 							ClipsUpToDate.Add(Parents[Index]);
 						}
 					}
@@ -3249,6 +3330,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 			{
 				if (CVarDreamUIRefreshMovesInPlace.GetValueOnGameThread() != 0 && CanRefreshDrawCallsInPlace())
 				{
+					bRefreshWorldRootTransform |= bWorldRootMovedSinceUpdate;
 					DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::InPlaceRefreshes, 1);
 				}
 				else
@@ -3256,6 +3338,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 					bShouldRebuildDrawCall = true;
 				}
 			}
+			bWorldRootMovedSinceUpdate = false;
 		}
 
 		if (bShouldRebuildDrawCall && !bDrawCallRebuildSuspended)
@@ -3263,6 +3346,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 			bShouldRebuildDrawCall = false;
 			// The prepare below takes every vertex change asked for until now.
 			bHasPendingUpdateData = false;
+			bRefreshWorldRootTransform = false;
 			NewestDrawCallFrameNumber = GFrameCounter;
 			DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::DrawCallRebuilds, 1);
 
@@ -3347,15 +3431,14 @@ void UDreamCanvas::TakeDrawCallBatchData(TArray<UDreamCanvas*>& OutToRefresh, TA
 			UpdateDrawCallMesh();
 			//update draw-call material
 			UpdateDrawCallMaterial();
-
-			if (bNeedToVerifyMaterials)
-			{
-				bNeedToVerifyMaterials = false;
-				UIMesh->VerifyMaterials();
-			}
-
 			MarkFinishUpdateCanvasDrawCall();
 		}
+	}
+	// A retained section can start reading a clip through its widget row without a new batch, including
+	// while rebuilds are suspended. A new batch above has already refreshed the binding.
+	if (bClipBindingDirty)
+	{
+		UpdateDrawCallMaterial();
 	}
 	/**
 	 * A vertex refresh asked for since the draw calls in hand were prepared, once they are the newest asked for: a
@@ -3379,26 +3462,46 @@ void UDreamCanvas::TakeDrawCallBatchData(TArray<UDreamCanvas*>& OutToRefresh, TA
 void UDreamCanvas::RefreshDrawCallVertices()
 {
 	DREAMUI_DETAIL_SCOPE(DreamUI_RefreshDrawCallVertices);
-	bRefreshMovedBounds = false;
+	const bool bReposition = bRefreshWorldRootTransform;
+	bRefreshWorldRootTransform = false;
+	// Even a turn around the centre of a square may change only the matrix (and its determinant).
+	// Finish must send the transform even if the box happens to be identical.
+	bRefreshMovedBounds = bReposition;
 	DrawCallsLeftToUpdate.Reset();
 	UDreamUIMeshComponent* const Mesh = UIMesh.Get();
 	for (int i = 0; i < CurrentDrawCallData.DrawCallArray.Num(); i++)
 	{
 		auto& DrawCallItem = CurrentDrawCallData.DrawCallArray[i];
 		// Only a draw call one of whose elements changed is copied and goes up again.
-		if (DrawCallItem.Type != EDreamUIDrawCallType::BatchMesh || !DrawCallItem.CopyBatchMeshGeometry())
+		if (DrawCallItem.Type != EDreamUIDrawCallType::BatchMesh)
 		{
+			continue;
+		}
+		const FBox BoundsBefore = DrawCallItem.CanvasBounds;
+		const bool bForSection = DrawCallItem.RenderSection.IsValid() && CVarDreamUIDeferRefreshCombine.GetValueOnAnyThread() != 0;
+		bool bBoundsChanged = false;
+		if (!DrawCallItem.CopyBatchMeshGeometry(bForSection, &bBoundsChanged))
+		{
+			if (bReposition)
+			{
+				// A patched section gets this in TryPatchMeshSection, a full update in UpdateMeshSection.
+				// Unchanged vertices still have a new world-space box.
+				Mesh->UpdateMeshSectionBounds(DrawCallItem.RenderSection, DrawCallItem);
+			}
 			continue;
 		}
 		// An element that moved (MarkWidgetMoved) takes the draw call's bounds with it: the section's box, and through it
 		// the mesh's, follow. A layer's elements are boxed where its row places them; nothing writes the rows meanwhile.
-		const FBox BoundsBefore = DrawCallItem.CanvasBounds;
-		DrawCallItem.ApplyBatchMeshBoundsToCombined();
-		if (DrawCallItem.HasRenderLayerElements())
+		if (!bForSection)
+		{
+			DrawCallItem.ApplyBatchMeshBoundsToCombined();
+		}
+		// A tint keeps the placed box. A moving layer gets its new box in PlaceRenderLayers after this refresh.
+		if ((!bForSection || bBoundsChanged) && DrawCallItem.HasRenderLayerElements())
 		{
 			// Placed from the box it had, which it keeps while that still holds its layers (PlaceBounds).
 			DrawCallItem.CanvasBounds = BoundsBefore;
-			DrawCallItem.PlaceBounds(RenderLayerTable.Get());
+			DrawCallItem.PlaceBounds(RenderLayerTable.Get(), CVarDreamUIParallelLayerRowsMin.GetValueOnAnyThread());
 		}
 		bRefreshMovedBounds |= !(DrawCallItem.CanvasBounds == BoundsBefore);
 		if (!Mesh->TryPatchMeshSection(DrawCallItem.RenderSection, &DrawCallItem))
@@ -3444,7 +3547,7 @@ void UDreamCanvas::FinishDrawCallBatchData()
 		{
 			RootCanvas->bAnythingChangedForRenderTarget = true;
 		}
-		BumpHitTestGeneration();
+		BumpHitTestGeneration(/*bBoundsOnly*/true);
 	}
 	for (const int32 Index : DrawCallsLeftToUpdate)
 	{
@@ -3864,6 +3967,8 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 {
 	SCOPE_CYCLE_COUNTER(STAT_UpdateDrawCallMaterial);
 	TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_UpdateDrawCallMaterial);
+	bClipBindingDirty = false;
+	UTexture* const ClipTexture = GetClipDataTexture();
 
 	// The proxies taken last rebuild go back to their pools, and a pool's tail that went unused for a whole decay window is
 	// let go of: a screenful of one-off materials is not rent paid forever. The window keeps a transiently hidden panel
@@ -3984,7 +4089,7 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 				FDreamUIMaterialParameters Parameters;
 				Parameters.SetScalar(DreamUI_IsRenderByDreamUIRenderer_MaterialParameterName, this->IsRenderByDreamUIRendererOrUERenderer() ? 1.0f : 0.0f);
 				Parameters.SetTexture(DreamUI_WidgetPropertyDataTexture_MaterialParameterName, this->WidgetPropertyDataAsTexture->GetDataTexture());
-				Parameters.SetTexture(DreamUI_ClipDataTexture_MaterialParameterName, RootCanvas->ClipDataAsTexture->GetDataTexture());
+				Parameters.SetTexture(DreamUI_ClipDataTexture_MaterialParameterName, ClipTexture);
 				Parameters.SetTexture(DreamUI_MainTextureMaterialParameterName, DrawCallItem.Texture.Get());
 				Parameters.SetTexture(DreamUI_FontTextureMaterialParameterName, DrawCallItem.FontTexture.Get());
 				// A world with no paint rows leaves the material its own default, which MF_DreamUI_Shade makes black: no paint.
@@ -4020,7 +4125,7 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 				BuiltIn.MainTexture = DrawCallItem.Texture.Get();
 				BuiltIn.FontTexture = DrawCallItem.FontTexture.Get();
 				BuiltIn.WidgetDataTexture = WidgetPropertyDataAsTexture->GetDataTexture();
-				BuiltIn.ClipDataTexture = RootCanvas->ClipDataAsTexture->GetDataTexture();
+				BuiltIn.ClipDataTexture = ClipTexture;
 				BuiltIn.RenderLayerTable = LayerTableTexture;
 				BuiltIn.RectBlockData = RectBlockRowsTexture;
 				BuiltIn.PaintData = PaintRowsTexture;
@@ -4083,6 +4188,11 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 			}
 		}
 	}
+	if (bNeedToVerifyMaterials)
+	{
+		bNeedToVerifyMaterials = false;
+		UIMesh->VerifyMaterials();
+	}
 }
 
 void UDreamCanvas::MarkNeedVerifyMaterials()
@@ -4119,7 +4229,13 @@ void UDreamCanvas::SetDrawCallRebuildSuspended(bool Value)
 	if (bDrawCallRebuildSuspended != Value)
 	{
 		bDrawCallRebuildSuspended = Value;
-		if (!bDrawCallRebuildSuspended)
+		if (bDrawCallRebuildSuspended)
+		{
+			// Recheck the entire canvas together. Rectangle clocks must switch to CPU updates as a group
+			// before a partial unbind or style change can mix clock states in a batch that cannot split.
+			MarkCanvasUpdate(false);
+		}
+		else
 		{
 			/**
 			 * Releasing is what makes the deferral safe: bShouldRebuildDrawCall was never cleared while
@@ -4173,8 +4289,20 @@ void UDreamCanvas::SetRenderTargetUpdateMode(EDreamCanvasRenderTargetUpdateMode 
 {
 	if (RenderTargetUpdateMode != Value)
 	{
+		const bool bWasContinuous = RenderTargetUpdateMode == EDreamCanvasRenderTargetUpdateMode::Always;
 		RenderTargetUpdateMode = Value;
 		bAnythingChangedForRenderTarget = true;
+		if (bWasContinuous)
+		{
+			// Clock-only updates cannot wake a dormant target. Let all rectangles drawing to it switch
+			// to ordinary updates, including those in a child canvas that inherits this target.
+			TArray<UDreamCanvas*> Affected;
+			CollectChildrenCanvas(this, Affected);
+			for (UDreamCanvas* Canvas : Affected)
+			{
+				Canvas->MarkCanvasUpdate(false);
+			}
+		}
 	}
 }
 
@@ -4695,6 +4823,7 @@ void UDreamCanvas::SetRenderMode(EDreamRenderMode Value)
 	if (RenderMode != Value)
 	{
 		RenderMode = Value;
+		BumpHitTestGeneration();
 		UDreamUIManagerWorldSubsystem::InvalidateRootCanvasOrder();
 		MarkCanvasUpdate(true);
 		CheckRenderMode(true);
@@ -4709,6 +4838,7 @@ void UDreamCanvas::SetForceRenderToTarget(bool Value)
 	if (bForceRenderToTarget != Value)
 	{
 		bForceRenderToTarget = Value;
+		BumpHitTestGeneration();
 		// A canvas that renders to its own target is a root of its own, and one that stops is part of
 		// its parent's root again: the draw calls built for the other arrangement are dropped, and the
 		// root is looked up afresh rather than taken from the cache.
@@ -4886,12 +5016,21 @@ void UDreamCanvas::CheckWidgetPropertyData()
 	if (!IsValid(WidgetPropertyDataAsTexture))
 	{
 		WidgetPropertyDataAsTexture = NewObject<UDreamUIDataAsTexture>(this, UDreamUIDataAsTexture::StaticClass(), NAME_None, DreamUI::RuntimeObjectFlags);
-		WidgetPropertyDataAsTexture->Init(UDreamVisual::WidgetPropertyDataLength, EDreamUIDataAsTexturePixelFormat::R32, 128);
+		WidgetPropertyDataAsTexture->Init(UDreamVisual::WidgetPropertyDataLength, EDreamUIDataAsTexturePixelFormat::R32,
+			CVarDreamUICompactCanvasTextures.GetValueOnGameThread() != 0 ? 8 : 128);
 	}
 }
 
 void UDreamCanvas::PushAsyncFunction_TransformVertices(TFunction<void()> InFunction)
 {
+	// Keep the transform queue absent on canvases that only transform small meshes inline. There is
+	// then no drain-task lock to take at prepare, move validation or submit. The batching queue spans
+	// exactly the registered lifetime during which we may start asynchronous transforms.
+	if (IsInGameThread() && !TransformVerticesAsyncFunctionRunnable.IsValid() && DrawCallProcessingRunnable.IsValid())
+	{
+		TransformVerticesAsyncFunctionRunnable = MakeUnique<FDreamCanvasAsyncFunctionRunnable>();
+		TransformVerticesAsyncFunctionRunnable->Start();
+	}
 	//if there is no worker to take it, run it here. The caller has already flagged its geometry as
 	//being calculated, and a function that is silently dropped leaves that flag set for ever, so
 	//every later wait on that geometry would never return.
@@ -4919,9 +5058,43 @@ void UDreamCanvas::RemoveClipData(const TSharedPtr<FDreamUIClipData>& InClipData
 		Level = Outer;
 	}
 }
+
+UDreamUIDataAsTexture* UDreamCanvas::RequireClipRows()
+{
+	if (!IsValid(ClipDataAsTexture))
+	{
+		ClipDataAsTexture = NewObject<UDreamUIDataAsTexture>(this, NAME_None, DreamUI::RuntimeObjectFlags);
+		ClipDataAsTexture->Init(FDreamUIClipData::BlockSizeInBytes, EDreamUIDataAsTexturePixelFormat::R32G32B32A32,
+			CVarDreamUICompactCanvasTextures.GetValueOnGameThread() != 0 ? 4 : 128);
+		ClipDataAsTexture->RegisterBuffer(); // Zero always means unclipped in DreamUIClip.ush.
+		// Keep these rows once made. FDreamUIClipData returns its row on destruction, so a mask that comes and
+		// goes reuses both the row and the binding. Only this first change of texture needs to reach old draws.
+		if (EmptyClipTexture != nullptr)
+		{
+			EmptyClipTexture = nullptr;
+			InvalidateClipBindings();
+		}
+	}
+	return ClipDataAsTexture;
+}
+
+void UDreamCanvas::InvalidateClipBindings()
+{
+	bClipBindingDirty = CurrentDrawCallData.DrawCallArray.Num() > 0;
+	for (const TWeakObjectPtr<UDreamCanvas>& Child : ChildrenCanvasArray)
+	{
+		if (UDreamCanvas* Canvas = Child.Get(); Canvas != nullptr && !Canvas->bForceRenderToTarget)
+		{
+			Canvas->InvalidateClipBindings();
+		}
+	}
+}
+
 UTexture* UDreamCanvas::GetClipDataTexture()const
 {
-	return IsValid(RootCanvas->ClipDataAsTexture) ? RootCanvas->ClipDataAsTexture->GetDataTexture() : nullptr;
+	const UDreamCanvas* Root = RootCanvas.Get();
+	if (Root == nullptr)return nullptr;
+	return IsValid(Root->ClipDataAsTexture) ? Root->ClipDataAsTexture->GetDataTexture() : Root->EmptyClipTexture.Get();
 }
 
 const TArray<FDreamUIDrawCall>& UDreamCanvas::GetCurrentDrawCalls() const
@@ -4931,11 +5104,11 @@ const TArray<FDreamUIDrawCall>& UDreamCanvas::GetCurrentDrawCalls() const
 
 TSharedPtr<FDreamUIClipData> UDreamCanvas::MakeGroupMaskClipData(UDreamWidget* InWidget)
 {
-	if (!CheckRootCanvas() || !IsValid(RootCanvas->ClipDataAsTexture) || InWidget == nullptr)
+	if (!CheckRootCanvas() || InWidget == nullptr)
 	{
 		return nullptr;
 	}
-	TSharedPtr<FDreamUIClipData> Clip = MakeShared<FDreamUIClipData>(nullptr, RootCanvas->ClipDataAsTexture, InWidget, FDreamUIClipData::EKind::GroupMask);
+	TSharedPtr<FDreamUIClipData> Clip = MakeShared<FDreamUIClipData>(nullptr, RootCanvas->RequireClipRows(), InWidget, FDreamUIClipData::EKind::GroupMask);
 	RootCanvas->ClipDataList.Add(Clip);
 	return Clip;
 }
