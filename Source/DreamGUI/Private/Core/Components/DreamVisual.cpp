@@ -426,6 +426,13 @@ void UDreamVisual::NotifyHitGeometryChanged() const
 {
 	if (IsRegisteredToCanvas())
 	{
+		if (UDreamWidget* Widget = GetWidget())
+		{
+			if (UDreamCanvas* Canvas = Widget->GetRenderCanvas())
+			{
+				Canvas->DirtyRayBounds(Widget);
+			}
+		}
 		UDreamUIManagerWorldSubsystem::BumpHitTestGenerationFor(GetWidget());
 	}
 }

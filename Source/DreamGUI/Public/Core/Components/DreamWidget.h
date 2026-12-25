@@ -531,6 +531,12 @@ private:
 	uint32 bRenderLayerRefused : 1 = false;
 	/** Listed with its canvas as one to make a layer at the canvas's next update. */
 	uint32 bRenderLayerCandidate : 1 = false;
+	friend struct FDreamCanvasRayIndex;
+	/** Rotation and shrink about the widget origin, covered by a single envelope. */
+	uint32 bRayMotionEnvelope : 1 = false;
+	void DirtyRayBounds();
+	bool HasBoundedRayMotion()const;
+	void InvalidateWorldTransform();
 	/** See GetLayerHoldsCoverageText. */
 	uint32 bLayerHoldsCoverageText : 1 = false;
 	/** See GetRenderLayerRow: held for it by the canvas that made it a layer. */

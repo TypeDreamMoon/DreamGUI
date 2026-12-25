@@ -844,6 +844,11 @@ public:
 	void MarkWidgetCameOrWent(UDreamWidget* InWidget);
 	/** return all DreamWidget that belongs to this canvas. */
 	const TArray<UDreamVisual*>& GetVisualArray()const { return VisualList; }
+	/** A change affecting the entire subtree, before a deferred transform or layout flush. */
+	void DirtyRayBounds(UDreamWidget* Widget);
+	bool HasRayIndex()const { return RayIndex.IsValid(); }
+	/** Reuse the local index for the world broad phase. An invalid box on success means unbounded. */
+	bool TryGetIndexedRayBounds(FBox& OutBounds)const;
 	const TArray<UDreamWidget*>& GetWidgetArray()const { return WidgetList; }
 
 	UDreamUIMeshComponent* GetUIMesh()const { CheckUIMesh(); return UIMesh.Get(); }
@@ -982,6 +987,8 @@ private:
 	TArray<TObjectPtr<UDreamVisual>> VisualList;//Use DreamWidget instead of DreamVisual, because we need DreamWidget to get sub-canvas.
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UDreamWidget>> WidgetList;//All DreamWidget that belongs to this canvas
+	friend struct FDreamCanvasRayIndex;
+	TSharedPtr<struct FDreamCanvasRayIndex> RayIndex;
 	TSharedPtr<FDreamUIDrawCall> DrawCallAsChildCanvas = nullptr;//DrawCall that represent this canvas when the canvas is render as child.
 
 	UPROPERTY(Transient)

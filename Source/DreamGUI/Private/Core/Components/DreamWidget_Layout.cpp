@@ -920,6 +920,7 @@ void UDreamWidget::MarkDimensionChanged(bool InPivotChanged, bool InWidthChanged
 	// changed, and several callers pass a size change through as false because the value they diffed
 	// was an anchor offset. A cache that trusted them would go stale on exactly those paths.
 	MarkWorldRectBoundsDirty();
+	DirtyRayBounds();
 	// A pointer may arrive before the next canvas update, even between two size writes.
 	if (UDreamUIManagerWorldSubsystem* Manager = RegisteredManager.Get())
 	{

@@ -2297,6 +2297,7 @@ void UDreamCanvas::RegisterVisual(UDreamVisual* InVisual)
 	VisualList.AddUnique(InVisual);
 	CheckWidgetPropertyData();
 	if (bAlreadyRegisteredHere)return;
+	RayIndex.Reset();
 	BumpHitTestGeneration();
 	//a visual arriving needs a draw-call of its own (or a place in someone else's), which only the
 	//rebuild pass can work out -- the refresh path just re-copies vertices into the existing layout.
@@ -2310,6 +2311,7 @@ void UDreamCanvas::UnregisterVisual(UDreamVisual* InVisual)
 {
 	if (VisualList.Remove(InVisual) != 0)
 	{
+		RayIndex.Reset();
 		BumpHitTestGeneration();
 	}
 	auto WidgetPropertyDataStartPosition = InVisual->GetWidgetPropertyDataStartPosition();
@@ -2334,6 +2336,7 @@ void UDreamCanvas::RemoveDreamWidget(UDreamWidget* InWidget)
 
 void UDreamCanvas::MarkWidgetCameOrWent(UDreamWidget* InWidget)
 {
+	RayIndex.Reset();
 	// Its place in a tree is where GetRenderLayer looks for its layer, and every widget under it, which came or went with it.
 	UDreamWidget::InvalidateRenderLayerCaches();
 	bNeedToGenerateWidgetList = true;

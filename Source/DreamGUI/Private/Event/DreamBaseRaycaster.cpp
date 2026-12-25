@@ -3,6 +3,7 @@
 
 #include "Event/DreamBaseRaycaster.h"
 #include "DreamGUI.h"
+#include "Event/DreamCanvasRayIndex.h"
 #include "Core/DreamUIWorldContext.h"
 #include "Core/DreamUIManager.h"
 #include "Core/Components/DreamVisual.h"
@@ -53,7 +54,7 @@ namespace DreamBaseRaycasterLocal
 	/**
 	 * Could this ray reach this visual at all? A coarse reject, run before the exact hit test.
 	 *
-	 * Every active raycaster walks EVERY visual under the root canvas on every pointer update, and the
+	 * After the optional canvas index, or for every visual on the scan path, the
 	 * exact test is not cheap: UDreamVisual::LineTraceUIRect inverts the widget's FTransform -- a
 	 * quaternion conjugate and three reciprocals -- then transforms two points before it has anything
 	 * to compare. A segment-to-point distance is a dot product and a subtraction, and on a real screen
@@ -281,24 +282,34 @@ void UDreamBaseRaycaster::GatherRaycastCandidates(UDreamCanvas* InRootCanvas, co
 	// A canvas, then each of its children and theirs in turn, as the hits have always been collected.
 	for (int32 Index = 0; Index < Canvases.Num(); ++Index)
 	{
-		const UDreamCanvas* Canvas = Canvases[Index];
+		UDreamCanvas* Canvas = Canvases[Index];
 		const TArray<UDreamVisual*>& Visuals = Canvas->GetVisualArray();
 		Stats.Visuals += Visuals.Num();
-		Stats.VisualsTested += Visuals.Num();
-		++Stats.FallbackCanvases;
-		const int32 MinParallel = CVarDreamUIParallelRaycastMinVisuals.GetValueOnAnyThread();
-		if (MinParallel > 0 && Visuals.Num() >= MinParallel && FApp::ShouldUseThreadingForPerformance())
+		const auto Consider = [&](UDreamVisual* Visual)
 		{
-			DreamBaseRaycasterLocal::GatherCandidatesInParallel(Visuals, InRayOrigin, InRayEnd, OutCandidates);
+			if (DreamBaseRaycasterLocal::IsRaycastCandidate(Visual, InRayOrigin, InRayEnd))
+			{
+				OutCandidates.Add(Visual);
+			}
+		};
+		TArray<int32> Selected;
+		if (FDreamCanvasRayIndex::Select(*Canvas, InRayOrigin, InRayEnd, Selected, Stats))
+		{
+			Stats.VisualsTested += Selected.Num();
+			for (const int32 Slot : Selected)Consider(Visuals[Slot]);
 		}
 		else
 		{
-			for (UDreamVisual* Visual : Visuals)
+			Stats.VisualsTested += Visuals.Num();
+			++Stats.FallbackCanvases;
+			const int32 MinParallel = CVarDreamUIParallelRaycastMinVisuals.GetValueOnAnyThread();
+			if (MinParallel > 0 && Visuals.Num() >= MinParallel && FApp::ShouldUseThreadingForPerformance())
 			{
-				if (DreamBaseRaycasterLocal::IsRaycastCandidate(Visual, InRayOrigin, InRayEnd))
-				{
-					OutCandidates.Add(Visual);
-				}
+				DreamBaseRaycasterLocal::GatherCandidatesInParallel(Visuals, InRayOrigin, InRayEnd, OutCandidates);
+			}
+			else
+			{
+				for (UDreamVisual* Visual : Visuals)Consider(Visual);
 			}
 		}
 		int32 InsertAt = Index + 1;

@@ -62,6 +62,7 @@ void UDreamWidget::MarkAllDirty()
 	bFlattenHierarchyIndexDirty = true;
 	bClipDirty = true;
 	MarkWorldRectBoundsDirty();
+	DirtyRayBounds();
 
 	bCacheWidthDirty = true;
 	bCacheHeightDirty = true;

@@ -179,6 +179,8 @@ Source/DreamGUI/Private/DreamUILayoutLibrary.cpp,DreamGUI,core
 Source/DreamGUI/Private/DreamUIUtils.cpp,DreamGUI,core
 Source/DreamGUI/Private/DreamUIWidgetGeometryLibrary.cpp,DreamGUI,core
 Source/DreamGUI/Private/DreamUIWidgetLibrary.cpp,DreamGUI,core
+Source/DreamGUI/Private/Event/DreamCanvasRayIndex.h,DreamGUI,canvas-local ray broad phase
+Source/DreamGUI/Private/Event/DreamCanvasRayIndex.cpp,DreamGUI,canvas-local ray broad phase
 Source/DreamGUI/Private/Event/DreamBaseRaycaster.cpp,DreamGUI,contract + core hit-testing: abstract raycaster referenced by UDreamPointerEventData and the UI manager registry
 Source/DreamGUIInput/Private/Event/DreamEnhancedInputEventSystemActor.cpp,DreamGUIInput,Enhanced Input event system actor
 Source/DreamGUIInput/Private/Event/DreamEventSystem.cpp,DreamGUIInput,event system component + actor
