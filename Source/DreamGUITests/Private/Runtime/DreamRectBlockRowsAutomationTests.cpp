@@ -5,7 +5,10 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 
+#include "Core/Components/DreamCanvas.h"
 #include "Core/Components/DreamRectBlock.h"
+#include "DreamUIRender/DreamUIRenderStats.h"
+#include "HAL/IConsoleManager.h"
 #include "Core/Components/DreamWidget.h"
 #include "Core/DreamUIDataAsTexture.h"
 #include "Core/DreamUIManager.h"
@@ -79,6 +82,60 @@ bool FDreamRectBlockRowsPerWorldTest::RunTest(const FString& Parameters)
 		FirstRows != PropertyOf(FirstBlock, TEXT("RectBlockData")) && SecondRows != PropertyOf(SecondBlock, TEXT("RectBlockData")));
 	const UDreamUIDataAsTexture* Rows = Cast<UDreamUIDataAsTexture>(FirstRows);
 	TestTrue(TEXT("The rows have a texture to draw with"), Rows != nullptr && Rows->GetDataTexture() != nullptr);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRectTintRowsTest,
+	"DreamGUI.RectBlock.VertexTintPreservesTheShapeRowAndConcurrentEdits",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamRectTintRowsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamUIRenderStats;
+	DreamTests::Lifecycle::FScopedWorld Scene(EWorldType::Game);
+	auto* Manager = UDreamUIManagerWorldSubsystem::GetInstance(Scene.World);
+	if (!TestNotNull(TEXT("UI manager"), Manager)) return false;
+	UDreamWidget* Root = NewObject<UDreamWidget>(Scene.World, NAME_None, RF_Transient);
+	Root->SetSizeDelta(FVector2D(400, 400));
+	Root->OnRegister();
+	UDreamCanvas* Canvas = Root->AddComponent<UDreamCanvas>();
+	Canvas->SetRenderMode(EDreamRenderMode::WorldSpace_DreamUI);
+	UDreamWidget* Child = NewObject<UDreamWidget>(Scene.World, NAME_None, RF_Transient);
+	Child->SetSizeDelta(FVector2D(80, 40));
+	Child->OnRegister();
+	Child->TrySetParent(Root, false);
+	UDreamRectBlock* Face = Child->CreateNewVisual<UDreamRectBlock>();
+	auto Frame = [Manager]()
+	{
+		constexpr int32 RowWrites = static_cast<int32>(ECounter::DataTextureUpdates);
+		const int64 Before = TakeSnapshot(false).Counters[RowWrites];
+		++GFrameCounter;
+		Manager->Tick(1.0f / 60.0f);
+		Manager->SubmitCanvasDrawCall();
+		return TakeSnapshot(false).Counters[RowWrites] - Before;
+	};
+	Frame();
+	Frame();
+	Frame();
+	const int64 Still = Frame();
+	Face->SetColor(FColor::Blue);
+	const int64 Recoloured = Frame();
+	IConsoleVariable* FastTint = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DreamUI.RectTintOnly"));
+	if (!TestNotNull(TEXT("Fast tint switch"), FastTint)) return false;
+	if (FastTint->GetInt() != 0)
+	{
+		TestEqual(TEXT("Vertex-only tint does not upload the shape"), Recoloured, Still);
+	}
+	Face->SetBodyColor(FColor::Green);
+	Face->SetColor(FColor::White);
+	TestTrue(TEXT("Tint preserves a simultaneous body colour write"), Frame() > Still);
+	Face->SetColor(FColor::Blue);
+	Face->SetCornerRadius(FVector4(4, 5, 6, 7));
+	TestTrue(TEXT("An explicit shape edit survives a tint in the same frame"), Frame() > Still);
+	Child->SetWidth(96.0f);
+	TestTrue(TEXT("A resize updates dimensions in the row"), Frame() > Still);
+	TestEqual(TEXT("No repeated upload on the next unchanged frame"), Frame(), Still);
 	return true;
 }
 

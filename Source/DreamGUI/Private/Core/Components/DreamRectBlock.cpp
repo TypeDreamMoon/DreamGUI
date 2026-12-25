@@ -24,9 +24,14 @@
 #include "Core/Components/DreamLayerStyle.h"
 #include "Core/DreamUILayerStyleMath.h"
 #include "Core/Components/DreamShapeBlendGroup.h"
+#include "HAL/IConsoleManager.h"
 
 
 #define LOCTEXT_NAMESPACE "DreamRectBlock"
+
+static TAutoConsoleVariable<int32> CVarDreamUIRectTintOnly(
+	TEXT("r.DreamUI.RectTintOnly"), 1,
+	TEXT("Skip unchanged shape records when only a rect's vertex tint changes. 0 uploads them for comparison."));
 
 
 void UDreamRectBlockData::PostInitProperties()
@@ -388,6 +393,7 @@ void UDreamRectBlock::OnRegister()
 	{
 		DataRows = FindDataRows();
 		DataStartPosition = DataRows->RegisterBuffer();
+		bNeedUpdateBlockData = true; // The previous owner of a recycled row may have had a different shape.
 	}
 	else
 	{
@@ -1368,7 +1374,14 @@ void UDreamRectBlock::OnUpdateGeometry(FDreamUIGeometry& InGeo, bool InTriangleC
 		{
 			vertices[i].TextureCoordinate[3].X = DataStartPosition;
 		}
-		bNeedUpdateBlockData = true;
+		// GetFinalColor() lives on the vertices. The body colour lives in the shape record,
+		// and its setter (like gradient, shadow and style setters) marks that record itself.
+		// Never clear an explicit change made in the same tick as a tint.
+		if (InTriangleChanged || InVertexPositionChanged || InVertexUVChanged
+			|| CVarDreamUIRectTintOnly.GetValueOnGameThread() == 0)
+		{
+			bNeedUpdateBlockData = true;
+		}
 	}
 
 	// No data block means there is nothing to upload into -- see OnRegister.
