@@ -57,7 +57,7 @@ namespace DreamUIDrawCallLocal
 	}
 }
 
-bool FDreamUIDrawCall::CopyBatchMeshGeometry()
+bool FDreamUIDrawCall::CopyBatchMeshGeometry(bool bForSection)
 {
 	/**
 	 * This is the cheap refresh path: the draw-call layout is left alone and only the vertices are taken again, from
@@ -77,6 +77,8 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry()
 	TArray<TSharedPtr<const FDreamUIGeometry>, TInlineAllocator<16>> Latest;
 	Latest.Reserve(BatchMeshGeometryArray.Num());
 	bool bAnyChanged = false;
+	bool bSameTriangles = true;
+	bool bBoundsChanged = false;
 	int32 PrevVertCount = 0;
 	for (int geoIndex = 0; geoIndex < BatchMeshGeometryArray.Num(); geoIndex++)
 	{
@@ -103,30 +105,40 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry()
 		{
 			PrevVertCount += VertexCount;
 		}
-		bAnyChanged |= Now != Built;
+		if (Now != Built)
+		{
+			bAnyChanged = true;
+			bSameTriangles &= Now->Triangles.Num() == Built->Triangles.Num()
+				&& (Built->Triangles.IsEmpty() || FMemory::Memcmp(Now->Triangles.GetData(), Built->Triangles.GetData(),
+					Built->Triangles.Num() * sizeof(FDreamUIMeshIndex)) == 0);
+			bBoundsChanged |= Now->BoundsMin2DInCanvasSpace != Built->BoundsMin2DInCanvasSpace
+				|| Now->BoundsMax2DInCanvasSpace != Built->BoundsMax2DInCanvasSpace;
+		}
 		Latest.Add(MoveTemp(Now));
 	}
 	if (!bAnyChanged)
 	{
 		return false;
 	}
-	auto SameTriangles = [](const FDreamUIGeometry& InA, const FDreamUIGeometry& InB)
+	// The section takes vertices straight from these copies. Even a draw call combined on its first frame
+	// can now defer combining to the fallback. Keep the original indices if the topology ever differed.
+	if (!bSameTriangles)
 	{
-		return InA.Triangles.Num() == InB.Triangles.Num()
-			&& (InA.Triangles.Num() == 0 || FMemory::Memcmp(InA.Triangles.GetData(), InB.Triangles.GetData(), InA.Triangles.Num() * sizeof(FDreamUIMeshIndex)) == 0);
-	};
-	// Left to be made, the buffer is made from the copies taken here whenever something reads it -- while their triangles
-	// are the ones built. A copy with other triangles has its vertices written into the buffer as built, as below.
-	if (bCombinePending)
+		CombineIfPending();
+		bTrianglesAsBuilt = false;
+		bBoundsChanged = true;
+	}
+	else if (bForSection && bTrianglesAsBuilt && !bCombinePending)
 	{
-		for (int geoIndex = 0; geoIndex < BatchMeshGeometryArray.Num(); geoIndex++)
-		{
-			if (!SameTriangles(*Latest[geoIndex], *BatchMeshGeometryArray[geoIndex]))
-			{
-				CombineIfPending();
-				break;
-			}
-		}
+		CombinedBatchMeshGeometryVertices.Empty();
+		CombinedBatchMeshGeometryTriangles.Empty();
+		bCombinePending = true;
+	}
+	const bool bUpdateBounds = bForSection && bBoundsChanged;
+	if (bUpdateBounds)
+	{
+		CombinedBounds.Init();
+		LayerBounds.Reset();
 	}
 	// Only vertices go into the buffer; the indices stay as the batch laid them out. The section can stand for these
 	// copies only while their triangles are the ones it holds.
@@ -145,8 +157,18 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry()
 			}
 			PrevVertCount += Now.Vertices.Num();
 		}
-		bTrianglesAsBuilt = bTrianglesAsBuilt && SameTriangles(Now, Built);
-		BatchMeshGeometryArray[geoIndex] = Latest[geoIndex];
+		if (bUpdateBounds && !(bSkipTrianglelessGeometry && Now.Triangles.IsEmpty()))
+		{
+			DreamUIDrawCallLocal::AddGeometryBounds(Now, CombinedBounds, LayerBounds);
+		}
+		if (Latest[geoIndex] != BatchMeshGeometryArray[geoIndex])
+		{
+			BatchMeshGeometryArray[geoIndex] = MoveTemp(Latest[geoIndex]);
+		}
+	}
+	if (bUpdateBounds)
+	{
+		CanvasBounds = CombinedBounds;
 	}
 	return true;
 }

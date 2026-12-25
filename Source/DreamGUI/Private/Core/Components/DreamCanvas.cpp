@@ -81,6 +81,13 @@ static TAutoConsoleVariable<int32> CVarDreamUIRefreshMovesInPlace(
 	TEXT("cannot change how its elements batch. 0: every move rebuilds the draw calls, as it used to."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarDreamUIDeferRefreshCombine(
+	TEXT("r.DreamUI.DeferRefreshCombine"),
+	1,
+	TEXT("1: refresh existing mesh sections directly from geometry snapshots and combine only on fallback. ")
+	TEXT("0: maintain the combined buffer on refresh for draw calls initially combined."),
+	ECVF_Default);
+
 static TAutoConsoleVariable<int32> CVarDreamUIRenderLayers(
 	TEXT("r.DreamUI.RenderLayers"),
 	1,
@@ -3416,14 +3423,22 @@ void UDreamCanvas::RefreshDrawCallVertices()
 	{
 		auto& DrawCallItem = CurrentDrawCallData.DrawCallArray[i];
 		// Only a draw call one of whose elements changed is copied and goes up again.
-		if (DrawCallItem.Type != EDreamUIDrawCallType::BatchMesh || !DrawCallItem.CopyBatchMeshGeometry())
+		if (DrawCallItem.Type != EDreamUIDrawCallType::BatchMesh)
+		{
+			continue;
+		}
+		const FBox BoundsBefore = DrawCallItem.CanvasBounds;
+		const bool bForSection = DrawCallItem.RenderSection.IsValid() && CVarDreamUIDeferRefreshCombine.GetValueOnAnyThread() != 0;
+		if (!DrawCallItem.CopyBatchMeshGeometry(bForSection))
 		{
 			continue;
 		}
 		// An element that moved (MarkWidgetMoved) takes the draw call's bounds with it: the section's box, and through it
 		// the mesh's, follow. A layer's elements are boxed where its row places them; nothing writes the rows meanwhile.
-		const FBox BoundsBefore = DrawCallItem.CanvasBounds;
-		DrawCallItem.ApplyBatchMeshBoundsToCombined();
+		if (!bForSection)
+		{
+			DrawCallItem.ApplyBatchMeshBoundsToCombined();
+		}
 		if (DrawCallItem.HasRenderLayerElements())
 		{
 			// Placed from the box it had, which it keeps while that still holds its layers (PlaceBounds).

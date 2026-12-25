@@ -216,8 +216,10 @@ public:
 	 * put them -- or, when the batching left that buffer to be made (bCombinePending), only taken: the buffer is made
 	 * from them should anything read it. False, and nothing taken, when no visual changed -- the draw call then has
 	 * nothing to upload -- or when the layout no longer holds, which the coming rebuild fixes.
+	 * bForSection updates the bounds here as well and lets an existing section take the copies directly,
+	 * leaving the combined buffers to be made only if the section cannot be patched.
 	 */
-	bool CopyBatchMeshGeometry();
+	bool CopyBatchMeshGeometry(bool bForSection = false);
 	/** Whether every copy this draw call now holds has the triangles of the copy it was built from: see CopyBatchMeshGeometry. */
 	bool bTrianglesAsBuilt = true;
 	/**

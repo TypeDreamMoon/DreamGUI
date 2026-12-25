@@ -350,6 +350,77 @@ bool FDreamDrawCallRefreshLeavesUnchangedDrawCallsTest::RunTest(const FString& P
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamDrawCallDeferredSectionRefreshTest,
+	"DreamGUI.Canvas.ASectionRefreshDefersCombiningAndPreservesEveryVertexOnFallback",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamDrawCallDeferredSectionRefreshTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamDrawCallPipelineTestLocal;
+	FDreamUIDrawCall Draw(EDreamUIDrawCallType::BatchMesh);
+	for (int32 Index = 0; Index < 64; ++Index)
+	{
+		FDreamUIGeometry Quad = MakeQuad(FVector2D(Index, 0), FVector2D(Index + 1, 1));
+		if (Index == 13)
+		{
+			Quad.Triangles.Reset();
+		}
+		UDreamVisualBatchMesh* Visual = MakeVisualWithGeometry(Quad);
+		Draw.BatchMeshVisualArray.Add(Visual);
+		Draw.BatchMeshGeometryArray.Add(Visual->GetGeometryForBatching());
+		Draw.VerticesCount += Quad.Vertices.Num();
+		Draw.IndicesCount += Quad.Triangles.Num();
+	}
+	Draw.ApplyBatchMeshGeometryToCombined();
+	const auto OriginalIndices = Draw.CombinedBatchMeshGeometryTriangles;
+	const FBox OriginalBounds = Draw.CanvasBounds;
+	const auto FirstSnapshot = Draw.BatchMeshGeometryArray[0];
+	Draw.BatchMeshVisualArray[0]->GetGeometry()->Vertices[0].Color = FColor::Blue;
+	TestTrue(TEXT("A colour refresh reaches the section"), Draw.CopyBatchMeshGeometry(true));
+	TestTrue(TEXT("Colour alone preserves the box"), Draw.CanvasBounds == OriginalBounds);
+	TestTrue(TEXT("Both combined buffers released"), Draw.bCombinePending
+		&& Draw.CombinedBatchMeshGeometryVertices.IsEmpty() && Draw.CombinedBatchMeshGeometryTriangles.IsEmpty());
+	TestFalse(TEXT("The same snapshots produce no patch"), Draw.CopyBatchMeshGeometry(true));
+
+	for (int32 Index = 0; Index < Draw.BatchMeshVisualArray.Num(); ++Index)
+	{
+		FDreamUIGeometry& Geometry = *Draw.BatchMeshVisualArray[Index]->GetGeometry();
+		const double Offset = Index == 13 ? 1000.0 : 25.0;
+		Geometry.BoundsMin2DInCanvasSpace.X += Offset;
+		Geometry.BoundsMax2DInCanvasSpace.X += Offset;
+		for (auto& Vertex : Geometry.Vertices)
+		{
+			Vertex.Position.Y += static_cast<float>(Offset);
+		}
+	}
+	TestTrue(TEXT("All moves taken together"), Draw.CopyBatchMeshGeometry(true));
+	TestTrue(TEXT("Still deferred"), Draw.bCombinePending);
+	TestEqual(TEXT("No box from the element with no triangles"), Draw.CanvasBounds.Max.Y, 89.0);
+	const FBox MovedBounds = Draw.CanvasBounds;
+	Draw.CombineIfPending();
+	TestTrue(TEXT("Bounds match a full combine"), Draw.CanvasBounds == MovedBounds);
+	TestTrue(TEXT("Indices match the initial batch"), Draw.CombinedBatchMeshGeometryTriangles == OriginalIndices);
+	if (!TestEqual(TEXT("All and only the drawable quads"), Draw.CombinedBatchMeshGeometryVertices.Num(), 63 * 4))
+	{
+		return false;
+	}
+	TestEqual(TEXT("Retained snapshot still in its original position"), FirstSnapshot->Vertices[0].Position.Y, 0.0f);
+	TestEqual(TEXT("Earlier colour change survives fallback"), Draw.CombinedBatchMeshGeometryVertices[0].Color, FColor::Blue);
+	TestEqual(TEXT("Next drawable element follows the gap"), Draw.CombinedBatchMeshGeometryVertices[13 * 4].Position.Y, 39.0f);
+
+	Draw.BatchMeshVisualArray[0]->GetGeometry()->Vertices[0].Color = FColor::Red;
+	Draw.BatchMeshVisualArray.Last()->GetGeometry()->RenderLayerRow = 1;
+	TestFalse(TEXT("A layer row change rejects the entire refresh"), Draw.CopyBatchMeshGeometry(true));
+	TestEqual(TEXT("No partial update"), Draw.CombinedBatchMeshGeometryVertices[0].Color, FColor::Blue);
+	Draw.BatchMeshVisualArray.Last()->GetGeometry()->RenderLayerRow = 0;
+	TestTrue(TEXT("A stable layout defers again"), Draw.CopyBatchMeshGeometry(true) && Draw.bCombinePending);
+	Draw.BatchMeshVisualArray.Last()->GetGeometry()->Triangles = { 0, 1, 3, 0, 3, 2 };
+	TestTrue(TEXT("A topology change recovers the original buffer"), Draw.CopyBatchMeshGeometry(true)
+		&& !Draw.bCombinePending && !Draw.bTrianglesAsBuilt && Draw.CombinedBatchMeshGeometryTriangles == OriginalIndices);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamDrawCallCombineLeftForATakenBackSectionTest,
 	"DreamGUI.Canvas.TheBatchingLeavesUncombinedADrawCallWhoseSectionWillBeTakenBackAsItIs",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
