@@ -58,21 +58,17 @@ description: UDreamScreenWidgetComponent 和 ADreamScreenWidgetActor —— 一�
 
 ## 绑定 ViewModel 目标
 
-要显示标记到目标的距离，可以让页面的视图模型提供 `SetTarget(USceneComponent*)`，并将组件的 `ViewModelName` 设为对应的条目名，例如 `TargetVM`。标记组件会把自身传给这个函数。要使用其他函数名，请设置 `TargetSetterFunctionName`。
+对于距离读数，请为页面提供一个带有 `SetTarget(USceneComponent*)` 函数的视图模型。将 `ViewModelName` 设为条目名（例如 `TargetVM`）。默认值 `None` 会使绑定保持禁用状态。使用 `TargetSetterFunctionName` 可以选择其他函数。
 
-启用绑定时请注意以下几点。
+在页面初始化期间，标记会在页面解析完其视图模型之后、在其 `OnInitialized` 和首次属性绑定求值之前，将自身传给 setter。通用的注册前回调运行得更晚，在该求值之后。仅在初始化之后才提供的视图模型无法接收这次一次性调用。请用 `IsValid` 保护 getter，并为模板、预览和未绑定的目标提供安全的默认值。
 
-- `ViewModelName` 默认为 `None`。普通控件会跳过绑定。
-- setter 应为实例函数，只接收一个按值传递的场景组件对象指针，没有输出参数、引用参数或返回值。参数类型必须能接收当前标记组件。例如 `UCameraComponent*` 无法接收屏幕标记组件。
-- 缺少视图模型时记录 `Verbose`。找不到 setter 或签名不匹配时，组件记录 `Warning` 并跳过调用。标记仍可正常显示。
-
-`CreateDreamWidget` 的常规注册前回调在 `Initialize()` 返回后执行，此时页面的属性绑定可能已经求过一次值。若要让页面第一次读取时就拿到目标，必须在视图模型解析后、首次属性绑定求值前注入。请在 getter 中用 `IsValid` 检查目标，为空时返回安全的默认值。类默认对象、设计器预览和未绑定的页面也需要这项保护。
+setter 必须是实例函数，只有一个按值传递、能接受此标记的场景组件对象输入参数，没有输出或引用参数，也没有返回值。例如，相机组件参数无法接受屏幕标记。缺少条目时会在 `Verbose` 级别记录日志。setter 缺失或不兼容时会记录警告。两者都会留下普通标记。
 
 <a id="projection-failure-and-off-screen-targets"></a>
 
 ## 投影失败与屏幕外目标
 
-当 `ProjectWorldToAnchoredPosition` 返回 `false` 时（目标位于相机后方或世界到屏幕的转换失败），如果 `bHideWhenProjectionFails` 处于开启状态，`SetShown(false)` 会折叠该控件。对于位于相机前方的点，即使它投影到视口矩形之外，API 仍返回 `true`，因此**该标志不会剔除屏幕外的目标**；针对刚刚离开边缘的目标的标记仍会显示在其投影位置。如果需要边缘钳制或屏幕外剔除，请在控件中实现相应逻辑。
+当 `ProjectWorldToAnchoredPosition` 返回 `false` 时（目标位于相机后方或世界到屏幕的转换失败），如果 `SetShown(false)` 处于开启状态，`bHideWhenProjectionFails` 会折叠该控件。对于位于相机前方的点，即使它投影到视口矩形之外，API 仍返回 `true`，因此**该标志不会剔除屏幕外的目标**；针对刚刚离开边缘的目标的标记仍会显示在其投影位置。如果需要边缘钳制或屏幕外剔除，请在控件中实现相应逻辑。
 
 <a id="automated-verification"></a>
 
@@ -80,8 +76,8 @@ description: UDreamScreenWidgetComponent 和 ADreamScreenWidgetActor —— 一�
 
 `Source/DreamGUITests` 中的 `DreamGUI.ScreenWidget.*` 使用编译好的 `.dui` 夹具、游戏实例上真实的本地玩家以及由 `NewObject` 创建的组件，覆盖上述四项约定：
 
-- `SplitScreenOwnershipAndHandPlacedGeometry` —— `PlayerIndex=1` 使页面归属于玩家 1 的所属控制器和屏幕根，点锚点 / 居中轴心 / `MarkerSize` 在屏幕栈压入和弹出后保持不变，VM 目标在层级注册时已绑定，`SetTarget` 已运行一次，并且 `EndPlay` 会移除该页面。
-- `SetterSignatureIsCheckedAndDefaultSkipsBinding` —— 默认的 `ViewModelName=None` 不会发起绑定调用，而 `WrongArity`、`WrongReturn`、`WrongType` 以及缺失的函数都会被拒绝且不会被调用；匹配的 `SetTarget` 会被调用一次。
+- `SplitScreenOwnershipAndHandPlacedGeometry` —— `PlayerIndex=1` 使页面归属于玩家 1 的所属控制器和屏幕根，点锚点 / 居中轴心 / `MarkerSize` 在屏幕栈压入和弹出后保持不变，首个 getter 和层级注册都能看到目标，`SetTarget` 已运行一次，并且 `EndPlay` 会移除该页面。
+- `SetterSignatureIsCheckedAndDefaultSkipsBinding` —— 默认的 `ViewModelName=None` 不会发起绑定调用，而 `WrongArity`、`WrongReturn`、`WrongType`、`WrongComponent` 以及缺失的函数都会被拒绝且不会被调用；匹配的 `SetTarget` 会被调用一次。
 - `ProjectionFailureRespectsHideFlagOnly` —— 投影失败时，如果 `bHideWhenProjectionFails` 开启则折叠该页面，如果关闭则保持显示。
 
 使用以下命令运行它们：`UnrealEditor-Cmd.exe <project>.uproject -ExecCmds="Automation RunTests DreamGUI.ScreenWidget" -unattended -nopause -NullRHI -TestExit="Automation Test Queue Empty"`

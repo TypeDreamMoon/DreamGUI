@@ -22,6 +22,23 @@ DreamGUI 自己的渲染器是 `FDreamUIRenderer`，一个场景视图扩展（`
 
 在两种世界空间后端之间如何选择见[世界空间 UI](world-space.md)。渲染器不能共享渲染数据：一个画布挂到渲染模式与之不兼容的另一个画布下时，其渲染数据会被重新创建。
 
+<a id="flicker-with-fsr-frame-generation"></a>
+
+### FSR 帧生成时的闪烁
+
+如果 `ScreenSpaceOverlay` 画布在隔帧消失，而 UMG 保持可见，请在独立游戏中尝试 `r.FidelityFX.FI.Enabled 0`。保持超分辨率启用。如果闪烁停止，请重新开启帧生成并尝试 `r.FidelityFX.FI.CaptureDebugUI 1`。请在 PIE 之外的游戏窗口中测试。FSR 4.1.2 插件在编辑器视口中跳过帧插值。
+
+在 UE 5.8 搭配 FSR 4.1.2 和 DX12 时，即使选择了 UI Extraction，引擎交换链（`r.FidelityFX.FI.OverrideSwapChainDX12=0`）每个游戏帧仍会重绘 Slate 两次。使用 FSR 自己的交换链时，只有在 UI Extraction 和异步工作负载都关闭时，它才会重绘 Slate。第二次绘制包含 UMG，但不会重新运行 DreamGUI 的场景视图扩展。`CaptureDebugUI` 允许 FSR 将覆盖层从第一次绘制复制到第二次绘制。FSR 4.1.2 默认在 Shipping 中关闭此设置，在开发构建中开启。
+
+在使用此路径的独立 DX12 游戏中，DreamGUI 会检查是否存在带有一个可视元素或子控件的活动屏幕空间根。如果 FSR 默认未开启捕获，DreamGUI 会将其启用，直到最后一个此类根消失或帧生成停止。显式的项目值（包括零）优先。
+
+即使没有活动的 DreamGUI 覆盖层也要保持捕获启用，请在 `Config/DefaultEngine.ini` 中的 `[ConsoleVariables]` 下添加此设置。请在 UI 后方有移动内容的打包构建中检查。
+
+```ini
+[ConsoleVariables]
+r.FidelityFX.FI.CaptureDebugUI=1
+```
+
 <a id="batching"></a>
 
 ## 批处理
@@ -35,6 +52,8 @@ DreamGUI 自己的渲染器是 `FDreamUIRenderer`，一个场景视图扩展（`
 - 诸如 `StaticMesh` 之类的直接网格视觉元素各占一个绘制调用。
 
 一次更新只遍历请求更改的控件，原地修补几何体发生变化的区段，并且当控件只是移动时保留其绘制调用，并将移动后的顶点和边界交给它们。`DreamUI.Stats` 统计每帧执行的是其中哪一种（参见[画布](canvas.md)）。
+
+内置绘制会保留渲染器收集批次时用于存放其渐变行的绘制纹理。如果世界添加足够多的行以使纹理增长，即使画布的绘制列表已冻结，下一次绘制也会使用更高的分配。较早的绘制会保留其原始分配，直到其渲染通道完成。
 
 <a id="render-layers"></a>
 
