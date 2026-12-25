@@ -835,6 +835,29 @@ bool FDreamRenderLayerParallelPlacementTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRenderLayerDeferredBoundsTest,
+	"DreamGUI.RenderLayer.CombiningForASectionFallbackKeepsThePlacedLayerBox",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamRenderLayerDeferredBoundsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRenderLayerTestLocal;
+	DreamTests::Lifecycle::FScopedWorld World(EWorldType::Game);
+	const TStrongObjectPtr<UDreamWidget> Layer(NewObject<UDreamWidget>(World.World, NAME_None, RF_Transient));
+	FDreamUIDrawCall Draw(EDreamUIDrawCallType::BatchMesh);
+	Draw.BatchMeshGeometryArray.Add(MakeShared<FDreamUIGeometry>(MakeQuad(FVector2D(-20, -10), FVector2D(20, 10), Layer.Get(), 1)));
+	Draw.ApplyBatchMeshBoundsToCombined();
+	Draw.bCombinePending = true;
+	Draw.PlaceBounds(nullptr);
+	const FBox Placed = Draw.CanvasBounds;
+	TestTrue(TEXT("The layer box is placed even without a table"), Placed.IsValid != 0);
+	Draw.CombineIfPending();
+	TestTrue(TEXT("Fallback retains the placed layer box"), Draw.CanvasBounds == Placed);
+	TestEqual(TEXT("And materializes all vertices"), Draw.CombinedBatchMeshGeometryVertices.Num(), 4);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamRenderLayerManyOnOneCanvasTest,
 	"DreamGUI.RenderLayer.ManyTurningWidgetsOnOneCanvasAreLayersDrawnTogether",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

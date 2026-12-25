@@ -2255,10 +2255,7 @@ void UDreamUIMeshComponent::UpdateMeshSection(const TSharedPtr<FDreamUIRenderSec
 	}
 	auto MeshSectionPtr = static_cast<FDreamUIRenderSection_Mesh*>(InRenderSection.Get());
 	// Every vertex, from the combined buffer, made now if the batching left it to be made.
-	const FBox PlacedBounds = InDrawCallData->CanvasBounds;
 	InDrawCallData->CombineIfPending();
-	// Combining also computes bounds in layer space. The canvas has already placed them through the current rows.
-	InDrawCallData->CanvasBounds = PlacedBounds;
 	// The refreshed copies' vertices go in now, with the indices the section already holds: it stands for those copies
 	// while their triangles are the ones it holds, and for nothing a rebuild could claim otherwise.
 	if (InDrawCallData->bTrianglesAsBuilt)

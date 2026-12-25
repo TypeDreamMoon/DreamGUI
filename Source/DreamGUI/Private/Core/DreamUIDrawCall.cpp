@@ -92,7 +92,7 @@ void FDreamUIDrawCall::PrepareParallelRefresh()
 	bDistinctRefreshTargets = true;
 }
 
-bool FDreamUIDrawCall::CopyBatchMeshGeometry(bool bForSection)
+bool FDreamUIDrawCall::CopyBatchMeshGeometry(bool bForSection, bool* OutBoundsChanged)
 {
 	/**
 	 * This is the cheap refresh path: the draw-call layout is left alone and only the vertices are taken again, from
@@ -207,6 +207,10 @@ bool FDreamUIDrawCall::CopyBatchMeshGeometry(bool bForSection)
 		CombinedBatchMeshGeometryTriangles.Empty();
 		bCombinePending = true;
 	}
+	if (OutBoundsChanged != nullptr)
+	{
+		*OutBoundsChanged = bBoundsChanged;
+	}
 	const bool bUpdateBounds = bForSection && bBoundsChanged;
 	if (bUpdateBounds)
 	{
@@ -251,7 +255,17 @@ void FDreamUIDrawCall::CombineIfPending()
 	if (bCombinePending)
 	{
 		bCombinePending = false;
-		ApplyBatchMeshGeometryToCombined();
+		// Both section setup and a whole-section refresh may have placed these local boxes already.
+		if (HasRenderLayerElements())
+		{
+			const FBox PlacedBounds = CanvasBounds;
+			ApplyBatchMeshGeometryToCombined();
+			CanvasBounds = PlacedBounds;
+		}
+		else
+		{
+			ApplyBatchMeshGeometryToCombined();
+		}
 	}
 }
 

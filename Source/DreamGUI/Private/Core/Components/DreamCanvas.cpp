@@ -3430,7 +3430,8 @@ void UDreamCanvas::RefreshDrawCallVertices()
 		}
 		const FBox BoundsBefore = DrawCallItem.CanvasBounds;
 		const bool bForSection = DrawCallItem.RenderSection.IsValid() && CVarDreamUIDeferRefreshCombine.GetValueOnAnyThread() != 0;
-		if (!DrawCallItem.CopyBatchMeshGeometry(bForSection))
+		bool bBoundsChanged = false;
+		if (!DrawCallItem.CopyBatchMeshGeometry(bForSection, &bBoundsChanged))
 		{
 			continue;
 		}
@@ -3440,7 +3441,8 @@ void UDreamCanvas::RefreshDrawCallVertices()
 		{
 			DrawCallItem.ApplyBatchMeshBoundsToCombined();
 		}
-		if (DrawCallItem.HasRenderLayerElements())
+		// A tint keeps the placed box. A moving layer gets its new box in PlaceRenderLayers after this refresh.
+		if ((!bForSection || bBoundsChanged) && DrawCallItem.HasRenderLayerElements())
 		{
 			// Placed from the box it had, which it keeps while that still holds its layers (PlaceBounds).
 			DrawCallItem.CanvasBounds = BoundsBefore;

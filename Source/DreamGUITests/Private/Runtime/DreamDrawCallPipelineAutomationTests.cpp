@@ -476,7 +476,9 @@ bool FDreamDrawCallDeferredSectionRefreshTest::RunTest(const FString& Parameters
 	const FBox OriginalBounds = Draw.CanvasBounds;
 	const auto FirstSnapshot = Draw.BatchMeshGeometryArray[0];
 	Draw.BatchMeshVisualArray[0]->GetGeometry()->Vertices[0].Color = FColor::Blue;
-	TestTrue(TEXT("A colour refresh reaches the section"), Draw.CopyBatchMeshGeometry(true));
+	bool bBoundsChanged = true;
+	TestTrue(TEXT("A colour refresh reaches the section"), Draw.CopyBatchMeshGeometry(true, &bBoundsChanged));
+	TestFalse(TEXT("A tint needs no layer placement"), bBoundsChanged);
 	TestTrue(TEXT("Colour alone preserves the box"), Draw.CanvasBounds == OriginalBounds);
 	TestTrue(TEXT("Both combined buffers released"), Draw.bCombinePending
 		&& Draw.CombinedBatchMeshGeometryVertices.IsEmpty() && Draw.CombinedBatchMeshGeometryTriangles.IsEmpty());
@@ -493,7 +495,8 @@ bool FDreamDrawCallDeferredSectionRefreshTest::RunTest(const FString& Parameters
 			Vertex.Position.Y += static_cast<float>(Offset);
 		}
 	}
-	TestTrue(TEXT("All moves taken together"), Draw.CopyBatchMeshGeometry(true));
+	TestTrue(TEXT("All moves taken together"), Draw.CopyBatchMeshGeometry(true, &bBoundsChanged));
+	TestTrue(TEXT("Moved local boxes need placing"), bBoundsChanged);
 	TestTrue(TEXT("Still deferred"), Draw.bCombinePending);
 	TestEqual(TEXT("No box from the element with no triangles"), Draw.CanvasBounds.Max.Y, 89.0);
 	const FBox MovedBounds = Draw.CanvasBounds;
