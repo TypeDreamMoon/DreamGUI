@@ -498,6 +498,29 @@ bool FDreamDrawCallGeometryListsShareLayoutTest::RunTest(const FString& Paramete
 	TestFalse(TEXT("Not one with more vertices"), FDreamUIDrawCall::GeometryListsShareLayout(FList{ First, Second }, FList{ First, SecondGrown }));
 	TestFalse(TEXT("Not one with fewer geometries"), FDreamUIDrawCall::GeometryListsShareLayout(FList{ First, Second }, FList{ First }));
 	TestFalse(TEXT("Not two empty lists: nothing is laid out"), FDreamUIDrawCall::GeometryListsShareLayout(FList{}, FList{}));
+
+	FDreamUIGeometry Gap = *First;
+	Gap.Triangles.Reset();
+	const auto Skipped = Shared(Gap);
+	FDreamUIDrawCall::FSectionPatch Patch;
+	TestTrue(TEXT("Sparse edits keep their offsets around skipped geometry"), FDreamUIDrawCall::GeometryListsShareLayout(
+		FList{ First, Skipped, Second, First, Second }, FList{ SecondMoved, Skipped, First, First, SecondMoved }, &Patch));
+	TestEqual(TEXT("The section excludes the skipped quad"), Patch.SectionVertices, 16);
+	TestEqual(TEXT("Only three quads are uploaded"), Patch.ChangedVertices, 12);
+	if (TestEqual(TEXT("Two runs separated by the unchanged quad"), Patch.Runs.Num(), 2))
+	{
+		TestTrue(TEXT("First two changes coalesce"), Patch.Runs[0].Key == 0 && Patch.Runs[0].Value == 8);
+		TestTrue(TEXT("The final quad keeps its offset"), Patch.Runs[1].Key == 12 && Patch.Runs[1].Value == 4);
+	}
+	TestTrue(TEXT("All changes fit in one run"), FDreamUIDrawCall::GeometryListsShareLayout(
+		FList{ First, Second }, FList{ Second, First }, &Patch) && Patch.Runs.Num() == 1
+		&& Patch.Runs[0].Key == 0 && Patch.Runs[0].Value == 8 && Patch.ChangedVertices == Patch.SectionVertices);
+	TestTrue(TEXT("An unchanged list needs no upload"), FDreamUIDrawCall::GeometryListsShareLayout(
+		FList{ First }, FList{ First }, &Patch) && Patch.Runs.IsEmpty() && Patch.ChangedVertices == 0);
+	TestTrue(TEXT("A single triangleless element keeps its vertices"), FDreamUIDrawCall::GeometryListsShareLayout(
+		FList{ Skipped }, FList{ Shared(Gap) }, &Patch) && Patch.SectionVertices == 4 && Patch.ChangedVertices == 4);
+	TestFalse(TEXT("Index changes reject a patch"), FDreamUIDrawCall::GeometryListsShareLayout(
+		FList{ First, Second }, FList{ SecondMoved, SecondTurned }, &Patch));
 	return true;
 }
 

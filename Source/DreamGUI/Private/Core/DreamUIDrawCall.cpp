@@ -282,8 +282,10 @@ void FDreamUIDrawCall::ApplyBatchMeshGeometryToCombined()
 	CanvasBounds = CombinedBounds;
 }
 
-bool FDreamUIDrawCall::GeometryListsShareLayout(const TArray<TSharedPtr<const FDreamUIGeometry>>& A, const TArray<TSharedPtr<const FDreamUIGeometry>>& B)
+bool FDreamUIDrawCall::GeometryListsShareLayout(const TArray<TSharedPtr<const FDreamUIGeometry>>& A,
+	const TArray<TSharedPtr<const FDreamUIGeometry>>& B, FSectionPatch* OutPatch)
 {
+	FSectionPatch Patch;
 	if (A.Num() != B.Num() || A.Num() == 0)
 	{
 		return false;
@@ -296,16 +298,35 @@ bool FDreamUIDrawCall::GeometryListsShareLayout(const TArray<TSharedPtr<const FD
 		{
 			return false;
 		}
-		if (GeometryA == GeometryB)
-		{
-			continue;
-		}
-		if (GeometryA->Vertices.Num() != GeometryB->Vertices.Num() || GeometryA->Triangles.Num() != GeometryB->Triangles.Num()
+		if (GeometryA != GeometryB && (GeometryA->Vertices.Num() != GeometryB->Vertices.Num()
+			|| GeometryA->Triangles.Num() != GeometryB->Triangles.Num()
 			|| (GeometryA->Triangles.Num() > 0
-				&& FMemory::Memcmp(GeometryA->Triangles.GetData(), GeometryB->Triangles.GetData(), GeometryA->Triangles.Num() * sizeof(FDreamUIMeshIndex)) != 0))
+				&& FMemory::Memcmp(GeometryA->Triangles.GetData(), GeometryB->Triangles.GetData(), GeometryA->Triangles.Num() * sizeof(FDreamUIMeshIndex)) != 0)))
 		{
 			return false;
 		}
+		// Match ApplyBatchMeshGeometryToCombined: only a single geometry keeps vertices without triangles.
+		if (OutPatch != nullptr && (A.Num() == 1 || !GeometryA->Triangles.IsEmpty()))
+		{
+			const int32 Count = GeometryA->Vertices.Num();
+			if (GeometryA != GeometryB && Count > 0)
+			{
+				if (!Patch.Runs.IsEmpty() && Patch.Runs.Last().Key + Patch.Runs.Last().Value == Patch.SectionVertices)
+				{
+					Patch.Runs.Last().Value += Count;
+				}
+				else
+				{
+					Patch.Runs.Emplace(Patch.SectionVertices, Count);
+				}
+				Patch.ChangedVertices += Count;
+			}
+			Patch.SectionVertices += Count;
+		}
+	}
+	if (OutPatch != nullptr)
+	{
+		*OutPatch = MoveTemp(Patch);
 	}
 	return true;
 }

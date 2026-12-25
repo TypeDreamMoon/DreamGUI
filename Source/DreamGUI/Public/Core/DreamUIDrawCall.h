@@ -237,10 +237,18 @@ public:
 	void ApplyBatchMeshBoundsToCombined();
 	void ApplyBatchMeshGeometryToCombined();
 	bool CanConsumeUIGeometryForBatchMesh(const FDreamUIGeometry& geo)const;
+	/** Vertex offsets in a section and in the tightly packed upload of its changed runs. */
+	struct FSectionPatch
+	{
+		int32 SectionVertices = 0;
+		int32 ChangedVertices = 0;
+		TArray<TPair<int32, int32>> Runs;
+	};
 	/**
 	 * Whether a mesh built from A holds B's triangles and a place for each of B's vertices: as many geometries, each with
 	 * the vertex count and the triangles of the one in its place. Only vertices can differ, and B's can be written over
-	 * A's where they are.
+	 * A's where they are. On success OutPatch, when supplied, describes the runs that changed.
 	 */
-	static bool GeometryListsShareLayout(const TArray<TSharedPtr<const FDreamUIGeometry>>& A, const TArray<TSharedPtr<const FDreamUIGeometry>>& B);
+	static bool GeometryListsShareLayout(const TArray<TSharedPtr<const FDreamUIGeometry>>& A,
+		const TArray<TSharedPtr<const FDreamUIGeometry>>& B, FSectionPatch* OutPatch = nullptr);
 };

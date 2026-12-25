@@ -884,7 +884,7 @@ public:
 	 * order of Runs, each (first vertex, count) -- leaving the rest of the section and its indices as they are.
 	 */
 	void PatchSection_RenderThread(FRHICommandListImmediate& RHICmdList
-		, const TArray<FDreamUIMeshVertex>& RunVertices, const TArray<TPair<int32, int32>>& Runs
+		, TArray<FDreamUIMeshVertex>& RunVertices, const TArray<TPair<int32, int32>>& Runs
 		, bool RequireNormalAndTangent
 		, FDreamUISectionProxy_Mesh* Section)const
 	{
@@ -897,12 +897,21 @@ public:
 			// copy it was last filled from, and all of that goes up again.
 			TArray<FDreamUIMeshVertex>& Held = Section->DreamUIVertexBuffers.Vertices;
 			check(Held.Num() >= static_cast<int32>(Section->ValidVerticesCount));
-			int32 Read = 0;
-			for (const TPair<int32, int32>& Run : Runs)
+			// Take a full patch as the next retained buffer. Keep any spare capacity on a pooled section,
+			// and leave the upload intact when the engine's vertex streams still need to read it below.
+			if (!bNeedsUERendererSectionData && Runs.Num() == 1 && Runs[0].Key == 0 && RunVertices.Num() == Held.Num())
 			{
-				check(Run.Key >= 0 && Run.Key + Run.Value <= Held.Num());
-				FMemory::Memcpy(Held.GetData() + Run.Key, RunVertices.GetData() + Read, Run.Value * sizeof(FDreamUIMeshVertex));
-				Read += Run.Value;
+				Held = MoveTemp(RunVertices);
+			}
+			else
+			{
+				int32 Read = 0;
+				for (const TPair<int32, int32>& Run : Runs)
+				{
+					check(Run.Key >= 0 && Run.Key + Run.Value <= Held.Num());
+					FMemory::Memcpy(Held.GetData() + Run.Key, RunVertices.GetData() + Read, Run.Value * sizeof(FDreamUIMeshVertex));
+					Read += Run.Value;
+				}
 			}
 			const uint32 VertexDataLength = Section->ValidVerticesCount * sizeof(FDreamUIMeshVertex);
 			void* VertexBufferData = RHICmdList.LockBuffer(Section->DreamUIVertexBuffers.VertexBufferRHI, 0, VertexDataLength, RLM_WriteOnly);
@@ -2283,56 +2292,41 @@ void UDreamUIMeshComponent::UpdateMeshSection(const TSharedPtr<FDreamUIRenderSec
 
 bool UDreamUIMeshComponent::PatchMeshSection(FDreamUIRenderSection_Mesh* InMeshSection, const TArray<TSharedPtr<const FDreamUIGeometry>>& InGeometries)
 {
+	FDreamUIDrawCall::FSectionPatch Patch;
 	if (!RenderRoot.IsValid() || InMeshSection == nullptr || InMeshSection->RenderProxy == nullptr || !RenderCanvas.IsValid()
 		|| InMeshSection->bSourceNormalAndTangent != RenderCanvas->GetActualRequireNormalAndTangent()
-		|| !FDreamUIDrawCall::GeometryListsShareLayout(InMeshSection->SourceGeometries, InGeometries))
+		|| !FDreamUIDrawCall::GeometryListsShareLayout(InMeshSection->SourceGeometries, InGeometries, &Patch)
+		|| Patch.SectionVertices != InMeshSection->ValidVerticesNum || InMeshSection->Vertices.Num() < Patch.SectionVertices)
 	{
 		return false;
 	}
-	// Each geometry's vertices follow the one before's, leaving out those with no triangles unless there is only one
-	// (FDreamUIDrawCall::ApplyBatchMeshGeometryToCombined). The layout is the section's, so they fill it exactly.
-	const bool bSkipTriangleless = InGeometries.Num() != 1;
-	int32 Total = 0;
-	for (const TSharedPtr<const FDreamUIGeometry>& Geometry : InGeometries)
-	{
-		if (!(bSkipTriangleless && Geometry->Triangles.Num() <= 0))
-		{
-			Total += Geometry->Vertices.Num();
-		}
-	}
-	if (Total != InMeshSection->ValidVerticesNum || InMeshSection->Vertices.Num() < Total)
-	{
-		return false;
-	}
-	UpdateMeshSectionDataStruct UpdateData;
+	// Validation is complete. Only replace changed references, including ones with no vertices in the section.
 	int32 First = 0;
 	for (int32 Index = 0; Index < InGeometries.Num(); ++Index)
 	{
 		const FDreamUIGeometry& Geometry = *InGeometries[Index];
-		if (bSkipTriangleless && Geometry.Triangles.Num() <= 0)
+		const int32 Count = InGeometries.Num() != 1 && Geometry.Triangles.IsEmpty() ? 0 : Geometry.Vertices.Num();
+		if (InGeometries[Index] != InMeshSection->SourceGeometries[Index])
 		{
-			continue;
-		}
-		const int32 Count = Geometry.Vertices.Num();
-		if (Count > 0 && InGeometries[Index] != InMeshSection->SourceGeometries[Index])
-		{
-			FMemory::Memcpy(InMeshSection->Vertices.GetData() + First, Geometry.Vertices.GetData(), Count * sizeof(FDreamUIMeshVertex));
-			if (UpdateData.PatchedRuns.Num() > 0 && UpdateData.PatchedRuns.Last().Key + UpdateData.PatchedRuns.Last().Value == First)
+			if (Count > 0)
 			{
-				UpdateData.PatchedRuns.Last().Value += Count;
+				FMemory::Memcpy(InMeshSection->Vertices.GetData() + First, Geometry.Vertices.GetData(), Count * sizeof(FDreamUIMeshVertex));
 			}
-			else
-			{
-				UpdateData.PatchedRuns.Emplace(First, Count);
-			}
-			UpdateData.VertexBufferData.Append(Geometry.Vertices.GetData(), Count);
+			InMeshSection->SourceGeometries[Index] = InGeometries[Index];
 		}
 		First += Count;
 	}
-	InMeshSection->SourceGeometries = InGeometries;
-	if (UpdateData.PatchedRuns.Num() == 0)
+	if (Patch.Runs.IsEmpty())
 	{
 		return true;
+	}
+	// A dense animation is a single contiguous copy. Sparse edits only allocate space for the changed vertices.
+	UpdateMeshSectionDataStruct UpdateData;
+	UpdateData.PatchedRuns = MoveTemp(Patch.Runs);
+	UpdateData.VertexBufferData.Reserve(Patch.ChangedVertices);
+	for (const TPair<int32, int32>& Run : UpdateData.PatchedRuns)
+	{
+		UpdateData.VertexBufferData.Append(InMeshSection->Vertices.GetData() + Run.Key, Run.Value);
 	}
 	DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::SectionPatches, 1);
 	DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::UploadedBytes, static_cast<int64>(UpdateData.VertexBufferData.Num()) * sizeof(FDreamUIMeshVertex));
