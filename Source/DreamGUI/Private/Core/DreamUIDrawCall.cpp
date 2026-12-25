@@ -424,8 +424,13 @@ bool FDreamUIDrawCall::GeometryListsShareLayout(const TArray<TSharedPtr<const FD
 			const int32 Count = GeometryA->Vertices.Num();
 			// A different transform or box can still round to the exact same vertex stream, especially on
 			// the canvas widget itself. The section will take the new metadata without a GPU upload.
-			if (GeometryA != GeometryB && Count > 0 && FMemory::Memcmp(GeometryA->Vertices.GetData(),
-				GeometryB->Vertices.GetData(), Count * sizeof(FDreamUIMeshVertex)) != 0)
+			// Changing instance eligibility, clip ownership or an animation binding must
+			// also replace the render-thread stream even when all four vertices match.
+			if (GeometryA != GeometryB && Count > 0
+				&& (FMemory::Memcmp(GeometryA->Vertices.GetData(), GeometryB->Vertices.GetData(),
+						Count * sizeof(FDreamUIMeshVertex)) != 0
+					|| ((GeometryA->bUseRectInstancing || GeometryB->bUseRectInstancing)
+						&& !GeometryA->MatchesBatchLayout(*GeometryB))))
 			{
 				if (!Patch.Runs.IsEmpty() && Patch.Runs.Last().Key + Patch.Runs.Last().Value == Patch.SectionVertices)
 				{

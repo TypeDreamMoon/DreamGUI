@@ -57,7 +57,14 @@ bool FDreamRectInstancePackingTest::RunTest(const FString& Parameters)
 	FDreamUIGeometry Prepared;
 	Prepared.CopyDataForPrepare(*Second);
 	TestTrue(TEXT("The worker copy retains the opt-in"), Prepared.bUseRectInstancing && Second->MatchesDataForPrepare(Prepared));
+	auto Copy = MakeShared<FDreamUIGeometry>();
+	Copy->CopyDataForPrepare(*Second);
+	const TArray<TSharedPtr<const FDreamUIGeometry>> BeforeClip{ First, Copy };
 	Second->bRectHasClip = true;
+	FDreamUIDrawCall::FSectionPatch Patch;
+	TestTrue(TEXT("Matching vertex bytes still propagate instance eligibility changes"),
+		FDreamUIDrawCall::GeometryListsShareLayout(BeforeClip, Draw.BatchMeshGeometryArray, &Patch)
+		&& Patch.ChangedVertices == 4);
 	Snapshot = Pack();
 	TestFalse(TEXT("Acquiring a clip invalidates the snapshot"), Second->MatchesDataForPrepare(Prepared));
 	TestTrue(TEXT("A clipped widget still instances inside its own canvas"), Snapshot && !Snapshot->bCanMerge);
