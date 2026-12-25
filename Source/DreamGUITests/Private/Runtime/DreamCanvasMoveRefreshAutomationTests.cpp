@@ -376,6 +376,7 @@ bool FDreamCanvasWorldRootRefreshTest::RunTest(const FString& Parameters)
 	using DreamTests::Lifecycle::FScopedConsoleVariable;
 	const FScopedConsoleVariable Moves(TEXT("r.DreamUI.RefreshMovesInPlace"), 1);
 	const FScopedConsoleVariable Roots(TEXT("r.DreamUI.RefreshWorldRootMoves"), 1);
+	const FScopedConsoleVariable SmallInline(TEXT("r.DreamUI.AsyncVertexTransformMinVertices"), 256);
 	DreamTests::Lifecycle::FScopedWorld Scene(EWorldType::Game);
 	UDreamUIManagerWorldSubsystem* Manager = UDreamUIManagerWorldSubsystem::GetInstance(Scene.World);
 	if (!TestNotNull(TEXT("A UI manager"), Manager)) return false;
@@ -431,10 +432,13 @@ bool FDreamCanvasWorldRootRefreshTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Translation does not rebuild"), Translation.Counters[int32(ECounter::DrawCallRebuilds)], int64(0));
 	TestEqual(TEXT("Translation refreshes in place"), Translation.Counters[int32(ECounter::InPlaceRefreshes)], int64(1));
 	if (!CheckPlacement()) return false;
+	// Switch a canvas that has only transformed inline to its first asynchronous transform.
+	const FScopedConsoleVariable QueueAll(TEXT("r.DreamUI.AsyncVertexTransformMinVertices"), 0);
 	Root->SetRenderTransformAngle(31.0f);
 	Root->SetRenderScale(FVector(1, 0.73, 0.73));
 	Face->SetColor(FColor::Green);
 	const auto Turn = Frame();
+	TestFalse(TEXT("The transform task finished before the refresh"), Face->GetGeometry()->bIsCalculating.load());
 	TestEqual(TEXT("Tint, rotation and scale together do not rebuild"), Turn.Counters[int32(ECounter::DrawCallRebuilds)], int64(0));
 	TestEqual(TEXT("Exactly one refresh"), Turn.Counters[int32(ECounter::InPlaceRefreshes)], int64(1));
 	if (!CheckPlacement()) return false;

@@ -521,11 +521,6 @@ void UDreamCanvas::OnRegister()
 		DrawCallProcessingRunnable = MakeUnique<FDreamCanvasDrawCallProcessingRunnable>();
 		DrawCallProcessingRunnable->Start();
 	}
-	if (TransformVerticesAsyncFunctionRunnable == nullptr)
-	{
-		TransformVerticesAsyncFunctionRunnable = MakeUnique<FDreamCanvasAsyncFunctionRunnable>();
-		TransformVerticesAsyncFunctionRunnable->Start();
-	}
 	if (auto DreamWidget = GetWidget())
 	{
 		DreamWidget->RegisterRenderCanvas(this);
@@ -5005,6 +5000,14 @@ void UDreamCanvas::CheckWidgetPropertyData()
 
 void UDreamCanvas::PushAsyncFunction_TransformVertices(TFunction<void()> InFunction)
 {
+	// Keep the transform queue absent on canvases that only transform small meshes inline. There is
+	// then no drain-task lock to take at prepare, move validation or submit. The batching queue spans
+	// exactly the registered lifetime during which we may start asynchronous transforms.
+	if (IsInGameThread() && !TransformVerticesAsyncFunctionRunnable.IsValid() && DrawCallProcessingRunnable.IsValid())
+	{
+		TransformVerticesAsyncFunctionRunnable = MakeUnique<FDreamCanvasAsyncFunctionRunnable>();
+		TransformVerticesAsyncFunctionRunnable->Start();
+	}
 	//if there is no worker to take it, run it here. The caller has already flagged its geometry as
 	//being calculated, and a function that is silently dropped leaves that flag set for ever, so
 	//every later wait on that geometry would never return.

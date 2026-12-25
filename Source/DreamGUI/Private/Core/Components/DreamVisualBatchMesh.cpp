@@ -409,7 +409,6 @@ void UDreamVisualBatchMesh::UpdateGeometry()
 		{
 			SCOPE_CYCLE_COUNTER(STAT_TransformVertices)
 			DREAMUI_DETAIL_SCOPE(DreamUI_TransformVertices);
-#if 1
 			check(!UIGeometry->bIsCalculating);//this should not happen
 			UIGeometry->bIsCalculating = true;
 			/**
@@ -431,25 +430,22 @@ void UDreamVisualBatchMesh::UpdateGeometry()
 			// Which row of the render layer table the vertices are placed on the canvas through, 0 for none: the record
 			// says it to the vertex shaders (DreamUIRenderLayer.ush), in the same frame as the vertices change space.
 			FillWidgetPropertyDataForMaterial_RenderLayerRow(Canvas->GetWidgetPropertyDataAsTexture(), Params.RenderLayerRow);
-			auto Transform = [Params = MoveTemp(Params), Geometry = this->UIGeometry]()
-			{
-				DREAMUI_DETAIL_SCOPE(DreamUI_TransformVerticesTask);
-				FDreamUIGeometry::TransformVertices(Params, Geometry.Get());
-				Geometry->bIsCalculating = false;
-			};
 			if (UIGeometry->Vertices.Num() < CVarDreamUIAsyncVertexTransformMinVertices.GetValueOnGameThread())
 			{
-				Transform();
+				// No task capture or shared reference needed while the visual owns the call.
+				DREAMUI_DETAIL_SCOPE(DreamUI_TransformVerticesTask);
+				FDreamUIGeometry::TransformVertices(Params, UIGeometry.Get());
+				UIGeometry->bIsCalculating = false;
 			}
 			else
 			{
-				//it is safe to do async calculation because we can be sure it finish in same frame
-				Canvas->PushAsyncFunction_TransformVertices(MoveTemp(Transform));
+				Canvas->PushAsyncFunction_TransformVertices([Params = MoveTemp(Params), Geometry = UIGeometry]()
+				{
+					DREAMUI_DETAIL_SCOPE(DreamUI_TransformVerticesTask);
+					FDreamUIGeometry::TransformVertices(Params, Geometry.Get());
+					Geometry->bIsCalculating = false;
+				});
 			}
-#else
-			CalculateLocalBounds();
-			FDreamUIGeometry::TransformVertices(Canvas, this, this->UIGeometry.Get());
-#endif
 		}
 
 		if (this->GetRequirePropertiesForMaterial_Size() || this->GetRequirePropertiesForMaterial_CenterPosition())
