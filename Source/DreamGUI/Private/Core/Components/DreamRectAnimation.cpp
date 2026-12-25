@@ -433,15 +433,46 @@ bool UDreamRectBlock::CanAnimateRectOnGpu() const
 	if (GUsingNullRHI || GetClass() != StaticClass() || !IsRectInstanceEligible()
 		|| GetRaycastType() != EDreamVisualRaycastType::Rect || GetEnableOuterShadow()
 		|| Widget->GetChildrenCount() != 0 || Widget->HasRenderTransform()
+		|| !(Widget->GetWidth() > UE_SMALL_NUMBER && Widget->GetHeight() > UE_SMALL_NUMBER)
+		|| Widget->GetClipping() == EDreamWidgetClipping::ClipToBounds
+		|| Widget->GetClipping() == EDreamWidgetClipping::ClipToBoundsWithoutIntersecting
+		|| Widget->IsClipMaskDriven()
 		|| Widget->HasPerspectiveApplied() || Widget->HasShearApplied() || Widget->GetPixelSnappingInHierarchy()
 		|| Widget->GetPivot() != FVector2D(.5, .5) || Widget->GetRenderTransformPivot() != FVector2D(.5, .5)
 		|| GetFinalTintColor() != FColor::White)
 	{
 		return false;
 	}
+	// A clip-to-below sibling reads this widget's real transform and alpha. The first valid sibling above
+	// us determines whether any layer can use us as an underlay (a run shares its first unclipped base).
+	if (!Widget->GetClipToBelow() && Widget->GetParent())
+	{
+		const TArray<UDreamWidget*>& Siblings = Widget->GetParent()->GetChildren();
+		int32 Index = Widget->GetSiblingIndex();
+		if (!Siblings.IsValidIndex(Index) || Siblings[Index] != Widget)
+		{
+			Index = Siblings.IndexOfByKey(Widget);
+		}
+		for (++Index; Index < Siblings.Num(); ++Index)
+		{
+			if (const UDreamWidget* Above = Siblings[Index]; IsValid(Above))
+			{
+				if (Above->GetClipToBelow())
+				{
+					return false;
+				}
+				break;
+			}
+		}
+	}
 	// An idle render target would keep its old pixels while the shared clock advances. Use ordinary
 	// setters to wake automatic targets, and leave manually requested updates under their owner's control.
 	const UDreamCanvas* Canvas = Widget->GetRenderCanvas();
+	if (Canvas->GetDrawCallRebuildSuspended())
+	{
+		// A partial change of clock would have to split a draw call. Frozen lists can refresh only vertices.
+		return false;
+	}
 	if (Canvas->GetActualRenderMode() == EDreamRenderMode::RenderTarget)
 	{
 		const UDreamCanvas* Target = Canvas->GetForceRenderToTarget() ? Canvas : Widget->GetRootCanvas();

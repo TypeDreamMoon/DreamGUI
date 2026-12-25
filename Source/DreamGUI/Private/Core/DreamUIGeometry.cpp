@@ -421,8 +421,10 @@ void FDreamUIGeometry::UpdateRectBlockVertex(FDreamUIGeometry* uiGeo,
 			auto& Vert2 = vertices[2];
 			auto& Vert3 = vertices[3];
 			
-			float oneDivideWidth = 1.0f / width;
-			float oneDivideHeight = 1.0f / height;
+			// A layout can collapse one axis to zero. Keep that axis's UV finite while its face is
+			// off the animated stream; a NaN would invalidate the entire section's rectangle packing.
+			const float oneDivideWidth = width > UE_SMALL_NUMBER ? 1.0f / width : 0.0f;
+			const float oneDivideHeight = height > UE_SMALL_NUMBER ? 1.0f / height : 0.0f;
 			
 			auto uv0_Offset = FVector2f((OriginVert0.Position.Y - minX) * oneDivideWidth, -(OriginVert0.Position.Z - minY) * oneDivideHeight);
 			auto uv1_Offset = FVector2f((OriginVert1.Position.Y - maxX) * oneDivideWidth, -(OriginVert1.Position.Z - minY) * oneDivideHeight);

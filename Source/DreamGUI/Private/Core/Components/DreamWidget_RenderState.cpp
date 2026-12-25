@@ -1084,11 +1084,26 @@ UDreamWidget* UDreamWidget::FindClipToBelowUnderlay() const
 
 void UDreamWidget::MarkChildrenClipToBelowDirty() const
 {
+	const UDreamWidget* Underlay = nullptr;
 	for (const UDreamWidget* Child : Children)
 	{
-		if (IsValid(Child) && Child->bClipToBelow)
+		if (!IsValid(Child))
+		{
+			continue;
+		}
+		if (Child->bClipToBelow)
 		{
 			Child->MarkClipDirty(true);
+			if (Underlay)
+			{
+				// A newly used base must draw in the same frame its mask reads, including any rectangle animation.
+				Underlay->MarkCanvasUpdate(false);
+				Underlay = nullptr;
+			}
+		}
+		else
+		{
+			Underlay = Child;
 		}
 	}
 }

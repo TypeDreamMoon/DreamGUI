@@ -4229,7 +4229,13 @@ void UDreamCanvas::SetDrawCallRebuildSuspended(bool Value)
 	if (bDrawCallRebuildSuspended != Value)
 	{
 		bDrawCallRebuildSuspended = Value;
-		if (!bDrawCallRebuildSuspended)
+		if (bDrawCallRebuildSuspended)
+		{
+			// Recheck the entire canvas together. Rectangle clocks must switch to CPU updates as a group
+			// before a partial unbind or style change can mix clock states in a batch that cannot split.
+			MarkCanvasUpdate(false);
+		}
+		else
 		{
 			/**
 			 * Releasing is what makes the deferral safe: bShouldRebuildDrawCall was never cleared while
@@ -4283,8 +4289,20 @@ void UDreamCanvas::SetRenderTargetUpdateMode(EDreamCanvasRenderTargetUpdateMode 
 {
 	if (RenderTargetUpdateMode != Value)
 	{
+		const bool bWasContinuous = RenderTargetUpdateMode == EDreamCanvasRenderTargetUpdateMode::Always;
 		RenderTargetUpdateMode = Value;
 		bAnythingChangedForRenderTarget = true;
+		if (bWasContinuous)
+		{
+			// Clock-only updates cannot wake a dormant target. Let all rectangles drawing to it switch
+			// to ordinary updates, including those in a child canvas that inherits this target.
+			TArray<UDreamCanvas*> Affected;
+			CollectChildrenCanvas(this, Affected);
+			for (UDreamCanvas* Canvas : Affected)
+			{
+				Canvas->MarkCanvasUpdate(false);
+			}
+		}
 	}
 }
 
