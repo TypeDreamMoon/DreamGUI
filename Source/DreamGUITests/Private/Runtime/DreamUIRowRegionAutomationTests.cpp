@@ -3,6 +3,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 #include "CoreMinimal.h"
 #include "Core/DreamUITextureRegions.h"
+#include "Core/DreamUIDataAsTexture.h"
 #include "Misc/AutomationTest.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamTextureRegionsTest,
@@ -47,6 +48,40 @@ bool FDreamTextureRegionsTest::RunTest(const FString& Parameters)
 	FDreamUITextureRegions Empty(Scratch, 32);
 	Take(Empty, 64);
 	TestTrue(TEXT("An empty update submits nothing"), Ranges.IsEmpty());
+	return true;
+}
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamTextureRowReuseTest,
+	"DreamGUI.DataRows.GrowthAndDuplicateReturnsNeverHandOutALiveRow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamTextureRowReuseTest::RunTest(const FString& Parameters)
+{
+	auto* Rows = NewObject<UDreamUIDataAsTexture>(GetTransientPackage(), NAME_None, RF_Transient);
+	Rows->Init(4, EDreamUIDataAsTexturePixelFormat::R32, 4);
+	for (int32 I = 0; I < 73; ++I)
+	{
+		if (Rows->RegisterBuffer() != I) return false;
+	}
+	Rows->UnregisterBuffer(9000);
+	Rows->UnregisterBuffer(-1);
+	for (int32 I = 0; I < 73; I += 2)
+	{
+		Rows->UnregisterBuffer(I);
+		Rows->UnregisterBuffer(I);
+	}
+	TSet<int32> Reused;
+	for (int32 I = 0; I < 37; ++I)
+	{
+		const int32 Row = Rows->RegisterBuffer();
+		TestTrue(TEXT("Every returned even row is available once"), Row >= 0 && Row < 73 && Row % 2 == 0 && !Reused.Contains(Row));
+		Reused.Add(Row);
+	}
+	TestEqual(TEXT("Out-of-range and duplicate returns were ignored"), Rows->RegisterBuffer(), 73);
+	for (int32 I = 74; I < 140; ++I) Rows->RegisterBuffer();
+	Rows->UnregisterBuffer(139);
+	Rows->UnregisterBuffer(0);
+	TestEqual(TEXT("Last page is reusable after growth"), Rows->RegisterBuffer(), 139);
+	TestEqual(TEXT("Previously claimed row can be returned again"), Rows->RegisterBuffer(), 0);
 	return true;
 }
 #endif

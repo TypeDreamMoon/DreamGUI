@@ -56,6 +56,8 @@ private:
 	int CurrentPosition = 0;
 	bool bIsInitialized = false;
 	TArray<int> NotUsingPositionArray;
+	// Membership is separate from the reuse order. Allocate bits only when a row is returned.
+	TBitArray<> FreeRowFlags;
 	/** The writes of a batch, sent together when it is flushed. */
 	TArray<FDreamUIDataTextureUpdate> PendingUpdates;
 	bool bBatchUpdateMode = false;

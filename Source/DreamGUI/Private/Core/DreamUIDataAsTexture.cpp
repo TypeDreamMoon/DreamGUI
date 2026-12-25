@@ -160,7 +160,8 @@ int UDreamUIDataAsTexture::RegisterBuffer()
 	if (NotUsingPositionArray.Num() > 0)
 	{
 		auto Pos = NotUsingPositionArray[0];
-		NotUsingPositionArray.RemoveAtSwap(0);
+		NotUsingPositionArray.RemoveAtSwap(0, EAllowShrinking::No);
+		FreeRowFlags[Pos] = false;
 		return Pos;
 	}
 	const auto PrevPos = CurrentPosition;
@@ -185,10 +186,18 @@ int UDreamUIDataAsTexture::RegisterBuffer()
 }
 void UDreamUIDataAsTexture::UnregisterBuffer(int InPosition)
 {
-	if (InPosition <= INDEX_NONE)return;
-	//a row can only be free once; letting a repeated unregister queue it twice hands the same row to
-	//two different owners
-	NotUsingPositionArray.AddUnique(InPosition);
+	if (InPosition < 0 || InPosition >= CurrentPosition) return;
+	// A large wall returns thousands of rows together. A membership bit avoids
+	// searching every earlier release while preserving the allocation order.
+	if (FreeRowFlags.Num() < CurrentPosition)
+	{
+		FreeRowFlags.Add(false, CurrentPosition - FreeRowFlags.Num());
+	}
+	if (!FreeRowFlags[InPosition])
+	{
+		FreeRowFlags[InPosition] = true;
+		NotUsingPositionArray.Add(InPosition);
+	}
 }
 void UDreamUIDataAsTexture::UpdateBlock(int InPositionY, TArray<uint8> InData)
 {
