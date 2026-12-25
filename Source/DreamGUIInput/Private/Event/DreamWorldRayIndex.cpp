@@ -49,31 +49,44 @@ void FDreamWorldRayIndex::Measure(UDreamCanvas* Root, FRoot& Out)
 	while (!Pending.IsEmpty())
 	{
 		const UDreamCanvas* Canvas = Pending.Pop(EAllowShrinking::No);
-		for (const UDreamVisual* Visual : Canvas->GetVisualArray())
+		FBox Indexed(ForceInit);
+		if (Canvas->TryGetIndexedRayBounds(Indexed))
 		{
-			if (!Visual->GetRaycastTarget())
-			{
-				continue;
-			}
-			const UDreamWidget* Widget = Visual->GetWidget();
-			if (!Widget->GetRaycastableInHierarchy() || !Widget->GetHitTestVisibleInHierarchy())
-			{
-				continue;
-			}
-			FVector Center;
-			double Radius;
-			// Post-process shapes can change their coverage at runtime (a glass blend).
-			// A mesh, custom shape, perspective scope or missing bound keeps the whole root.
-			if (Visual->GetVisualType() == EDreamVisualType::PostProcess
-				|| !Visual->GetHitGeometryFitsWidgetRect()
-				|| !Widget->GetWorldRectBoundingSphere(Center, Radius)
-				|| !FMath::IsFinite(Radius) || Center.ContainsNaN())
+			if (!Indexed.IsValid)
 			{
 				Out.Kind = ERoot::Unbounded;
 				return;
 			}
-			Out.Bounds += Center - FVector(Radius);
-			Out.Bounds += Center + FVector(Radius);
+			Out.Bounds += Indexed;
+		}
+		else
+		{
+			for (const UDreamVisual* Visual : Canvas->GetVisualArray())
+			{
+				if (!Visual->GetRaycastTarget())
+				{
+					continue;
+				}
+				const UDreamWidget* Widget = Visual->GetWidget();
+				if (!Widget->GetRaycastableInHierarchy() || !Widget->GetHitTestVisibleInHierarchy())
+				{
+					continue;
+				}
+				FVector Center;
+				double Radius;
+				// Post-process shapes can change their coverage at runtime (a glass blend).
+				// A mesh, custom shape, perspective scope or missing bound keeps the whole root.
+				if (Visual->GetVisualType() == EDreamVisualType::PostProcess
+					|| !Visual->GetHitGeometryFitsWidgetRect()
+					|| !Widget->GetWorldRectBoundingSphere(Center, Radius)
+					|| !FMath::IsFinite(Radius) || Center.ContainsNaN())
+				{
+					Out.Kind = ERoot::Unbounded;
+					return;
+				}
+				Out.Bounds += Center - FVector(Radius);
+				Out.Bounds += Center + FVector(Radius);
+			}
 		}
 		for (const TWeakObjectPtr<UDreamCanvas>& Child : Canvas->GetChildrenCanvasArray())
 		{
