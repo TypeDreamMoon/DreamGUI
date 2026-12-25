@@ -450,6 +450,9 @@ bool FDreamUIDrawCall::GeometryListsShareLayout(const TArray<TSharedPtr<const FD
 bool FDreamUIDrawCall::CanConsumeUIGeometryForBatchMesh(const FDreamUIGeometry& geo)const
 {
 	if (this->Type != EDreamUIDrawCallType::BatchMesh)return false;
+	// Keep an explicit opt-in stream separate from ordinary UI sharing the same atlas (including labels).
+	if (!BatchMeshGeometryArray.IsEmpty() && BatchMeshGeometryArray[0].IsValid()
+		&& BatchMeshGeometryArray[0]->bUseRectInstancing != geo.bUseRectInstancing)return false;
 	// Whatever render layers its elements are in: each vertex is placed through its own layer's row, on the GPU.
 	// Compared as the keys they are, never resolved: this runs on the batching thread, and == and != resolve both weak
 	// pointers whenever they differ, reading the object array while a collection may be under way on the game thread. Two
@@ -472,4 +475,62 @@ bool FDreamUIDrawCall::CanConsumeUIGeometryForBatchMesh(const FDreamUIGeometry& 
 	}
 	if (this->VerticesCount + geo.Vertices.Num() >= LEXUI_MAX_VERTEX_COUNT)return false;
 	return true;
+}
+
+FDreamUIRectInstanceSectionPtr FDreamUIDrawCall::BuildRectInstances(const TArray<TSharedPtr<const FDreamUIGeometry>>& InGeometries)
+{
+	if (InGeometries.IsEmpty() || !InGeometries[0] || !InGeometries[0]->bUseRectInstancing)
+	{
+		return nullptr;
+	}
+	auto Section = MakeShared<FDreamUIRectInstanceSection, ESPMode::ThreadSafe>();
+	Section->Instances.Reserve(InGeometries.Num());
+	constexpr FDreamUIMeshIndex Indices[] = { 0, 3, 2, 0, 1, 3 };
+	for (const TSharedPtr<const FDreamUIGeometry>& Geo : InGeometries)
+	{
+		if (!Geo || !Geo->bUseRectInstancing || !Geo->Material.IsExplicitlyNull()
+			|| Geo->BlendMode != EDreamUIBlendMode::Alpha || Geo->bIsFont
+			|| Geo->Vertices.Num() != 4 || Geo->Triangles.Num() != UE_ARRAY_COUNT(Indices)
+			|| FMemory::Memcmp(Geo->Triangles.GetData(), Indices, sizeof(Indices)) != 0)
+		{
+			return nullptr;
+		}
+		const auto& V = Geo->Vertices;
+		const FVector3f U = V[1].Position - V[0].Position;
+		const FVector3f W = V[2].Position - V[0].Position;
+		// An affine transform can round each corner independently. Do not turn a genuine deformation into a quad.
+		const float Tolerance = FMath::Max(1.0f, V[0].Position.GetAbsMax() + U.GetAbsMax() + W.GetAbsMax()) * 1.e-6f;
+		if (!V[3].Position.Equals(V[0].Position + U + W, Tolerance)
+			|| V[0].TextureCoordinate[1].X < 0.0f || V[0].TextureCoordinate[3].X < 0.0f)
+		{
+			return nullptr;
+		}
+		for (int32 Corner = 1; Corner < 4; ++Corner)
+		{
+			if (V[Corner].Color != V[0].Color || V[Corner].TextureCoordinate[1].X != V[0].TextureCoordinate[1].X
+				|| V[Corner].TextureCoordinate[3].X != V[0].TextureCoordinate[3].X)
+			{
+				return nullptr;
+			}
+		}
+		auto Box = [&](int32 Channel, FVector4f& Out)
+		{
+			const FVector2f A = V[0].TextureCoordinate[Channel], B = V[3].TextureCoordinate[Channel];
+			Out = FVector4f(A.X, A.Y, B.X, B.Y);
+			return V[1].TextureCoordinate[Channel].Equals(FVector2f(B.X, A.Y), 1.e-6f)
+				&& V[2].TextureCoordinate[Channel].Equals(FVector2f(A.X, B.Y), 1.e-6f);
+		};
+		FDreamUIRectInstance& Instance = Section->Instances.AddDefaulted_GetRef();
+		if (!Box(0, Instance.RectUV) || !Box(2, Instance.SpriteUV))
+		{
+			return nullptr;
+		}
+		Instance.OriginAndRow = FVector4f(V[0].Position, V[0].TextureCoordinate[3].X);
+		Instance.AxisUAndWidget = FVector4f(U, V[0].TextureCoordinate[1].X);
+		Instance.AxisVAndLayer = FVector4f(W, static_cast<float>(Geo->RenderLayerRow));
+		Instance.Color = V[0].Color;
+		Section->bCanMerge &= !Geo->bRectHasClip && !Geo->IsInRenderLayer() && Geo->RenderLayerRow == 0
+			&& Geo->MaskTextures.IsSameAs(FDreamUIMaskTextures());
+	}
+	return Section;
 }

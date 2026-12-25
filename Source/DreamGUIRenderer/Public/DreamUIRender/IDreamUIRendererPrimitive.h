@@ -8,6 +8,7 @@
 #include "RHIResources.h"
 #include "GlobalShader.h"
 #include "DreamUIRender/DreamUIBaseShaders.h"
+#include "DreamUIRender/DreamUIRectInstance.h"
 
 class FDreamUIRenderer;
 class FSceneViewFamily;
@@ -38,6 +39,7 @@ using FDreamVisualPostProcessRenderProxyPtr = TSharedPtr<FDreamVisualPostProcess
 class FDreamUISectionDrawState : public FRefCountedObject
 {
 public:
+	FDreamUIRectInstanceSectionPtr RectInstances;
 	FBufferRHIRef VertexBufferRHI;
 	/**
 	 * The index buffer to draw with. Mesh.Elements[0].IndexBuffer points into the section proxy that owns it, which a

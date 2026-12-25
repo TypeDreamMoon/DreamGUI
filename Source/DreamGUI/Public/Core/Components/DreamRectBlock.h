@@ -101,6 +101,16 @@ public:
 	 */
 	bool IsDrawnByBuiltInShader() const;
 
+	/**
+	 * Request a hardware instance stream for a run of built-in alpha rectangles. The visual, its geometry and its hit
+	 * testing stay in the widget tree. Ordinary meshes still draw unsupported shapes, materials and debug views.
+	 * Opt in on a whole field of like rectangles. A single one among labels can cost an extra batch.
+	 */
+	void SetUseRectInstancing(bool bEnabled);
+	bool GetUseRectInstancing() const { return bUseRectInstancing; }
+	/** Game-thread eligibility. The renderer also checks each section, view and pass before drawing instances. */
+	bool IsRectInstanceEligible() const;
+
 	/** The texels of a rect block's row before its layer style's record (DreamUIRectBlock.ush's DREAMUI_RECT_BLOCK_STYLE_FIRST). */
 	static constexpr int32 OwnDataTexels = 12;
 	/**
@@ -465,6 +475,7 @@ private:
 	UPROPERTY(EditAnywhere, Category = "DreamGUI-Raycast")
 		bool bRaycastSupportCornerRadius = true;
 
+	bool bUseRectInstancing = false;
 	int DataStartPosition = 0;
 	static FName DataTextureParameterName;
 

@@ -1,5 +1,6 @@
 path,module,reason
 Source/DreamGUI/Public/Core/DreamUITextureRegions.h,DreamGUI,adaptive dirty spans for data texture uploads
+Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIRectInstance.h,DreamGUIRenderer,hardware instance stream for built-in rectangle sections
 Source/DreamGUIXR/Private/DreamXRSmoke.h,DreamGUIXR,opt-in tracked input and stereo diagnostics
 Source/DreamGUIXR/Private/DreamXRSmoke.cpp,DreamGUIXR,opt-in tracked input and stereo diagnostics
 Source/DreamGUIExtensions/Public/Extensions/DreamWorldInstancesComponent.h,DreamGUIExtensions,hardware instanced world markers

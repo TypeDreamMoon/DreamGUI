@@ -6,6 +6,7 @@
 #include "DreamUIGeometry.h"
 #include "Engine/Texture.h"
 #include "DreamUIRender/DreamUIMeshIndex.h"
+#include "DreamUIRender/DreamUIRectInstance.h"
 #include "Core/DreamUIQuadTree.h"
 #include "UObject/ObjectKey.h"
 #include "DreamUIRender/DreamUICompositor.h"
@@ -252,6 +253,8 @@ public:
 		int32 ChangedVertices = 0;
 		TArray<TPair<int32, int32>> Runs;
 	};
+	/** Pack only a complete run of opted-in, affine rect quads, in its final drawing order. Otherwise keep the mesh. */
+	static FDreamUIRectInstanceSectionPtr BuildRectInstances(const TArray<TSharedPtr<const FDreamUIGeometry>>& InGeometries);
 	/**
 	 * Whether a mesh built from A holds B's triangles and a place for each of B's vertices: as many geometries, each with
 	 * the vertex count and the triangles of the one in its place. Only vertices can differ, and B's can be written over

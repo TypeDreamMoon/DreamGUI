@@ -3,6 +3,7 @@
 
 #include "Core/Components/DreamRectBlock.h"
 #include "Core/DreamUIManager.h"
+#include "Engine/World.h"
 #include "Core/DreamUIWorldContext.h"
 #include "Core/DreamGUISettings.h"
 #include "Core/DreamUISettings.h"
@@ -582,9 +583,34 @@ void UDreamRectBlock::OnDimensionChanged(bool InPivotChange, bool InWidthChange,
 	Super::OnDimensionChanged(InPivotChange, InWidthChange, InHeightChange);
 }
 
+void UDreamRectBlock::SetUseRectInstancing(bool bEnabled)
+{
+	if (bUseRectInstancing != bEnabled)
+	{
+		bUseRectInstancing = bEnabled;
+		if (GetWidget() != nullptr)
+		{
+			MarkVerticesDirty();
+		}
+	}
+}
+
+bool UDreamRectBlock::IsRectInstanceEligible() const
+{
+	if (!bUseRectInstancing || GetBlendMode() != EDreamUIBlendMode::Alpha || !MeshModifierArray.IsEmpty()
+		|| DataStartPosition < 0 || IsMeltedIntoShapeBlend() || !IsDrawnByBuiltInShader())
+	{
+		return false;
+	}
+	const UWorld* World = GetWidget()->GetWorld();
+	return World != nullptr && World->GetFeatureLevel() >= ERHIFeatureLevel::SM5;
+}
+
 void UDreamRectBlock::OnBeforeCreateOrUpdateGeometry()
 {
-	
+	// A clip can come or go without changing a vertex. Snapshot it alongside the geometry for the batch worker.
+	UIGeometry->bUseRectInstancing = IsRectInstanceEligible();
+	UIGeometry->bRectHasClip = UIGeometry->bUseRectInstancing && GetClipDataStartPosition() != 0;
 }
 
 UTexture* UDreamRectBlock::GetTextureToCreateGeometry()

@@ -59,6 +59,8 @@ public:
 		  Material(Other.Material),
 		  bIsFont(Other.bIsFont),
 		  bSupportDrawcallBatching(Other.bSupportDrawcallBatching),
+		  bUseRectInstancing(Other.bUseRectInstancing),
+		  bRectHasClip(Other.bRectHasClip),
 		  BlendMode(Other.BlendMode),
 		  MaskTextures(Other.MaskTextures),
 		  TransformRelativeToCanvas(Other.TransformRelativeToCanvas),
@@ -83,6 +85,8 @@ public:
 			Material = Other.Material;
 			bIsFont = Other.bIsFont;
 			bSupportDrawcallBatching = Other.bSupportDrawcallBatching;
+			bUseRectInstancing = Other.bUseRectInstancing;
+			bRectHasClip = Other.bRectHasClip;
 			BlendMode = Other.BlendMode;
 			MaskTextures = Other.MaskTextures;
 			TransformRelativeToCanvas = Other.TransformRelativeToCanvas;
@@ -107,6 +111,8 @@ public:
 		  Material(MoveTemp(Other.Material)),
 		  bIsFont(Other.bIsFont),
 		  bSupportDrawcallBatching(Other.bSupportDrawcallBatching),
+		  bUseRectInstancing(Other.bUseRectInstancing),
+		  bRectHasClip(Other.bRectHasClip),
 		  BlendMode(Other.BlendMode),
 		  MaskTextures(Other.MaskTextures),
 		  TransformRelativeToCanvas(Other.TransformRelativeToCanvas),
@@ -129,6 +135,8 @@ public:
 			Material = MoveTemp(Other.Material);
 			bIsFont = Other.bIsFont;
 			bSupportDrawcallBatching = Other.bSupportDrawcallBatching;
+			bUseRectInstancing = Other.bUseRectInstancing;
+			bRectHasClip = Other.bRectHasClip;
 			BlendMode = Other.BlendMode;
 			MaskTextures = Other.MaskTextures;
 			TransformRelativeToCanvas = Other.TransformRelativeToCanvas;
@@ -155,6 +163,9 @@ public:
 	TWeakObjectPtr<UMaterialInterface> Material = nullptr;
 	bool bIsFont = false;
 	bool bSupportDrawcallBatching = true;
+	/** Only opt-in rect quads may share an instance stream. A clip needs this canvas's widget records. */
+	bool bUseRectInstancing = false;
+	bool bRectHasClip = false;
 	/**
 	 * How this element composites. Part of a draw-call's identity: two elements that composite
 	 * differently cannot share one draw-call, because the blend state is set once per draw-call.
@@ -232,6 +243,8 @@ public:
 		Material = Other.Material;
 		bIsFont = Other.bIsFont;
 		bSupportDrawcallBatching = Other.bSupportDrawcallBatching;
+		bUseRectInstancing = Other.bUseRectInstancing;
+		bRectHasClip = Other.bRectHasClip;
 		//a batching key, so it has to survive the copy for the same reason the transform below does
 		BlendMode = Other.BlendMode;
 		MaskTextures = Other.MaskTextures;

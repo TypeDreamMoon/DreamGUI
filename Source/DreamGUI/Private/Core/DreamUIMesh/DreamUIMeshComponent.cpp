@@ -75,6 +75,7 @@ struct FDreamUISectionProxy_Mesh : public FDreamUIRenderSectionProxy
 	/** Vertex buffer for this section */
 	FStaticMeshVertexBuffers VertexBuffers;
 	FDreamUIMeshVertexBuffer DreamUIVertexBuffers;
+	FDreamUIRectInstanceSectionPtr RectInstances;
 	/** Index buffer for this section */
 	FDreamUIMeshIndexBuffer IndexBuffer;
 	/** Vertex factory for this section */
@@ -104,6 +105,7 @@ struct FDreamUISectionProxy_Mesh : public FDreamUIRenderSectionProxy
 			|| DrawStateIndexBuffer != IndexBuffer.IndexBufferRHI.GetReference())
 		{
 			FDreamUISectionDrawState* State = new FDreamUISectionDrawState();
+			State->RectInstances = RectInstances;
 			State->VertexBufferRHI = DreamUIVertexBuffers.VertexBufferRHI;
 			State->IndexBufferRHI = IndexBuffer.IndexBufferRHI;
 			State->BuiltIn = BuiltIn;
@@ -1514,6 +1516,7 @@ FDreamUIRenderSectionProxy* FDreamUIRenderRoot::CreateSectionData(FDreamUIRender
 			NewSectionProxy->BackdropBounds = SrcSection->BackdropBounds;
 			if (bIsSupportDreamUIRenderer)
 			{
+				NewSectionProxy->RectInstances = FDreamUIDrawCall::BuildRectInstances(SrcSection->SourceGeometries);
 				// Kept after the buffer is made, as what it holds: see PatchSection_RenderThread.
 				NewSectionProxy->DreamUIVertexBuffers.bAutoClearVerticesAfterInitRHI = false;
 				auto& Vertices = NewSectionProxy->DreamUIVertexBuffers.Vertices;
@@ -2328,6 +2331,7 @@ bool UDreamUIMeshComponent::PatchMeshSection(FDreamUIRenderSection_Mesh* InMeshS
 	DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::SectionPatches, 1);
 	DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::UploadedBytes, static_cast<int64>(UpdateData.VertexBufferData.Num()) * sizeof(FDreamUIMeshVertex));
 	UpdateData.Section = static_cast<FDreamUISectionProxy_Mesh*>(InMeshSection->RenderProxy);
+	UpdateData.RectInstances = FDreamUIDrawCall::BuildRectInstances(InGeometries);
 	UpdateData.NumVerts = InMeshSection->ValidVerticesNum;
 	UpdateData.NumTriangles = InMeshSection->ValidTriangleIndicesNum / 3;
 	UpdateData.RequireNormalAndTangent = InMeshSection->bSourceNormalAndTangent;
@@ -2399,6 +2403,7 @@ void UDreamUIMeshComponent::UpdateMeshSectionRenderData(FDreamUIRenderSection_Me
 			static_cast<int64>(InMeshSection->ValidVerticesNum) * sizeof(FDreamUIMeshVertex) + static_cast<int64>(InMeshSection->ValidTriangleIndicesNum) * sizeof(FDreamUIMeshIndex));
 		UpdateMeshSectionDataStruct UpdateData;
 		UpdateData.Section = static_cast<FDreamUISectionProxy_Mesh*>(InMeshSection->RenderProxy);
+		UpdateData.RectInstances = FDreamUIDrawCall::BuildRectInstances(InMeshSection->SourceGeometries);
 		//vertex data
 		const int32 NumVerts = InMeshSection->ValidVerticesNum;
 		UpdateData.VertexBufferData.AddUninitialized(NumVerts);
@@ -3127,6 +3132,12 @@ void UDreamUIMeshComponent::FlushRenderCommand()
 			{
 				for (auto& UpdateData : PendingUpdateMeshSectionDataArray)
 				{
+					// Replace with the very snapshot the vertices came from, including a transition back to a regular mesh.
+					if (UpdateData.Section->RectInstances || UpdateData.RectInstances)
+					{
+						UpdateData.Section->RectInstances = MoveTemp(UpdateData.RectInstances);
+						UpdateData.Section->bDrawStateStale = true;
+					}
 					if (UpdateData.PatchedRuns.Num() > 0)
 					{
 						Root->PatchSection_RenderThread(

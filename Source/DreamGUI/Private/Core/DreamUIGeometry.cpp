@@ -75,6 +75,8 @@ bool FDreamUIGeometry::MatchesBatchLayout(const FDreamUIGeometry& InPrepared) co
 		&& Material.HasSameIndexAndSerialNumber(InPrepared.Material)
 		&& bIsFont == InPrepared.bIsFont
 		&& bSupportDrawcallBatching == InPrepared.bSupportDrawcallBatching
+		&& bUseRectInstancing == InPrepared.bUseRectInstancing
+		&& bRectHasClip == InPrepared.bRectHasClip
 		&& BlendMode == InPrepared.BlendMode
 		&& MaskTextures.IsSameAs(InPrepared.MaskTextures)
 		&& RenderLayer == InPrepared.RenderLayer
