@@ -835,6 +835,50 @@ bool FDreamRenderLayerParallelPlacementTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRenderLayerChunkedPlacementTest,
+	"DreamGUI.RenderLayer.ParallelPlacementCountsOnlyMovedRowsAndMatchesSerialBounds",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamRenderLayerChunkedPlacementTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRenderLayerTestLocal;
+	const DreamTests::Lifecycle::FScopedConsoleVariable Layers(TEXT("r.DreamUI.RenderLayers"), 1);
+	const DreamTests::Lifecycle::FScopedConsoleVariable Parallel(TEXT("r.DreamUI.ParallelLayerRowsMin"), 1);
+	FStage Stage;
+	if (!Stage.Build(*this)) return false;
+	TArray<UDreamWidget*> Cards;
+	for (int32 Index = 0; Index < 273; ++Index)
+	{
+		UDreamWidget* Card = Stage.MakeBlock(Stage.Root, 8, 8, FVector2D(Index % 20 * 10 - 100, Index / 20 * 10 - 80), FColor::Red);
+		Card->SetRenderLayerMode(EDreamWidgetRenderLayer::Always);
+		Cards.Add(Card);
+	}
+	Stage.Frames(3);
+	ResetCounters();
+	Cards[0]->SetRenderTranslation(FVector(0, -450, 0));
+	Cards[255]->SetRenderScale(FVector(1, 2, 3));
+	Cards.Last()->SetRenderTranslation(FVector(0, 430, 0));
+	Stage.Frames(1);
+	const FCounted Count;
+	TestEqual(TEXT("The first, boundary and final rows moved"), Count.Get(DreamUIRenderStats::ECounter::RenderLayerMoves), int64(3));
+	const UDreamUIRenderLayerTable* Table = Stage.Manager->GetRenderLayerTable();
+	if (!TestNotNull(TEXT("Render layer rows"), Table)) return false;
+	bool bChecked = false;
+	for (const FDreamUIDrawCall& Draw : Stage.Canvas->GetCurrentDrawCalls())
+	{
+		if (Draw.LayerBounds.Num() < Cards.Num()) continue;
+		FDreamUIDrawCall Serial = Draw;
+		Serial.CanvasBounds.Init();
+		Serial.PlaceBounds(Table, 0);
+		TestTrue(TEXT("Parallel and serial placement agree including the partial chunk"), Draw.CanvasBounds == Serial.CanvasBounds);
+		TestTrue(TEXT("Both ends reached the placed box"), Draw.CanvasBounds.Min.Y < -500 && Draw.CanvasBounds.Max.Y > 400);
+		bChecked = true;
+	}
+	TestTrue(TEXT("At least one draw spanned multiple chunks"), bChecked);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamRenderLayerDeferredBoundsTest,
 	"DreamGUI.RenderLayer.CombiningForASectionFallbackKeepsThePlacedLayerBox",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

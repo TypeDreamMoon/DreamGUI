@@ -284,27 +284,53 @@ void FDreamUIDrawCall::ApplyBatchMeshBoundsToCombined()
 	CanvasBounds = CombinedBounds;
 }
 
-void FDreamUIDrawCall::PlaceBounds(const UDreamUIRenderLayerTable* InTable)
+void FDreamUIDrawCall::PlaceBounds(const UDreamUIRenderLayerTable* InTable, int32 InParallelMinRuns)
 {
 	FBox Placed = CombinedBounds;
-	for (const FLayerBounds& Entry : LayerBounds)
+	auto PlaceRange = [this, InTable](FBox& OutBox, int32 First, int32 End)
 	{
-		if (!Entry.Bounds.IsValid)
+		for (int32 Index = First; Index < End; ++Index)
 		{
-			continue;
+			const FLayerBounds& Entry = LayerBounds[Index];
+			if (!Entry.Bounds.IsValid)
+			{
+				continue;
+			}
+			/**
+			 * The sphere around the run's box, where the layer's row takes its centre, and as big as the layer's largest scale
+			 * makes it: the box of that on the canvas. A layer turning about the middle of what it holds -- a button spinning
+			 * about its pivot, as animations turn them -- boxes the same every frame, so the section's box, and the mesh's
+			 * with it, are left as they are rather than sent again each frame. A little larger than the turned box itself,
+			 * which only ever makes the mesh less likely to be culled. A table that is gone places nothing: the layer's
+			 * elements are boxed where they would stand in no layer.
+			 */
+			const FMatrix LayerToCanvas(InTable != nullptr ? InTable->ReadRow(Entry.Row) : FMatrix44f::Identity);
+			const FVector Center = LayerToCanvas.TransformPosition(Entry.Bounds.GetCenter());
+			const double Radius = Entry.Bounds.GetExtent().Size() * LayerToCanvas.GetMaximumAxisScale();
+			OutBox += FBox(Center - FVector(Radius), Center + FVector(Radius));
 		}
-		/**
-		 * The sphere around the run's box, where the layer's row takes its centre, and as big as the layer's largest scale
-		 * makes it: the box of that on the canvas. A layer turning about the middle of what it holds -- a button spinning
-		 * about its pivot, as animations turn them -- boxes the same every frame, so the section's box, and the mesh's
-		 * with it, are left as they are rather than sent again each frame. A little larger than the turned box itself,
-		 * which only ever makes the mesh less likely to be culled. A table that is gone places nothing: the layer's
-		 * elements are boxed where they would stand in no layer.
-		 */
-		const FMatrix LayerToCanvas(InTable != nullptr ? InTable->ReadRow(Entry.Row) : FMatrix44f::Identity);
-		const FVector Center = LayerToCanvas.TransformPosition(Entry.Bounds.GetCenter());
-		const double Radius = Entry.Bounds.GetExtent().Size() * LayerToCanvas.GetMaximumAxisScale();
-		Placed += FBox(Center - FVector(Radius), Center + FVector(Radius));
+	};
+	if (InParallelMinRuns > 0 && LayerBounds.Num() >= InParallelMinRuns && FApp::ShouldUseThreadingForPerformance())
+	{
+		// The table's writers have finished. Each task unions its own runs before any slack is applied.
+		constexpr int32 ChunkSize = 256;
+		TArray<FBox, TInlineAllocator<32>> Boxes;
+		Boxes.SetNum(FMath::DivideAndRoundUp(LayerBounds.Num(), ChunkSize));
+		ParallelFor(TEXT("DreamUI_PlaceLayerBounds"), Boxes.Num(), 1, [this, &PlaceRange, &Boxes](int32 Chunk)
+		{
+			const int32 First = Chunk * ChunkSize;
+			FBox Part(ForceInit);
+			PlaceRange(Part, First, FMath::Min(First + ChunkSize, LayerBounds.Num()));
+			Boxes[Chunk] = Part;
+		});
+		for (const FBox& Box : Boxes)
+		{
+			Placed += Box;
+		}
+	}
+	else
+	{
+		PlaceRange(Placed, 0, LayerBounds.Num());
 	}
 	if (LayerBounds.Num() == 0)
 	{

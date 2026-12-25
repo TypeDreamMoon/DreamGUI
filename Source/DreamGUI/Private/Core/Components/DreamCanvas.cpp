@@ -52,7 +52,6 @@
 #include "Algo/Sort.h"
 #include "Algo/Unique.h"
 #include "Misc/App.h"
-#include <atomic>
 #include "Core/DreamUIRuntimeObject.h"
 #include "Core/Components/DreamLayout.h"
 
@@ -122,7 +121,8 @@ static TAutoConsoleVariable<int32> CVarDreamUIParallelLayerRowsMin(
 	TEXT("r.DreamUI.ParallelLayerRowsMin"),
 	2048,
 	TEXT("A canvas holding at least this many render layers works out where they stand, and writes their rows of the render ")
-	TEXT("layer table, on as many threads as there are. 0: always on the thread placing the canvas."),
+	TEXT("layer table, on as many threads as there are. Also distributes bounds for draws with this many layer runs. ")
+	TEXT("0: always on the thread placing the canvas."),
 	ECVF_Default);
 
 namespace DreamCanvasLocal
@@ -1505,7 +1505,7 @@ void UDreamCanvas::PlaceRenderLayerDrawCalls(bool bInAll)
 			continue;
 		}
 		const FBox Before = DrawCall.CanvasBounds;
-		DrawCall.PlaceBounds(Table);
+		DrawCall.PlaceBounds(Table, CVarDreamUIParallelLayerRowsMin.GetValueOnAnyThread());
 		if (!(DrawCall.CanvasBounds == Before))
 		{
 			// The section's box, and through it the mesh's, follow (FinishDrawCallBatchData).
@@ -1624,37 +1624,48 @@ void UDreamCanvas::PlaceRenderLayers()
 		}
 	}
 	const FTransform CanvasInverse = CanvasWidget != nullptr ? CanvasWidget->GetWorldTransform().Inverse() : FTransform::Identity;
-	std::atomic<int32> Moved{ 0 };
-	auto Place = [this, Table, &CanvasInverse, &Moved, bLayersRaw](int32 InIndex)
+	auto PlaceRange = [this, Table, &CanvasInverse, bLayersRaw](int32 First, int32 End)
 	{
-		FRenderLayerRecord& Record = RenderLayers[InIndex];
-		const UDreamWidget* Layer = bLayersRaw ? Record.LayerRaw : Record.Layer.Get();
-		if (Layer == nullptr)
+		int32 Moved = 0;
+		for (int32 Index = First; Index < End; ++Index)
 		{
-			//gone, and what was under it with it: the rebuild that asked for comes with its draw calls' replacements
-			return;
+			FRenderLayerRecord& Record = RenderLayers[Index];
+			const UDreamWidget* Layer = bLayersRaw ? Record.LayerRaw : Record.Layer.Get();
+			if (Layer == nullptr)
+			{
+				continue;
+			}
+			const FMatrix44f LayerToCanvas = GetLayerToCanvas(Layer, CanvasInverse);
+			if (LayerToCanvas != Record.Placed)
+			{
+				Record.Placed = LayerToCanvas;
+				Table->WriteRow(Record.Row, LayerToCanvas);
+				++Moved;
+			}
 		}
-		const FMatrix44f LayerToCanvas = GetLayerToCanvas(Layer, CanvasInverse);
-		if (LayerToCanvas == Record.Placed)
-		{
-			return;
-		}
-		Record.Placed = LayerToCanvas;
-		Table->WriteRow(Record.Row, LayerToCanvas);
-		Moved.fetch_add(1, std::memory_order_relaxed);
+		return Moved;
 	};
+	int32 MovedCount = 0;
 	if (bParallel)
 	{
-		ParallelFor(TEXT("DreamUI_PlaceRenderLayerRows"), RenderLayers.Num(), 256, Place);
+		// Count locally instead of making every moving layer contend for one atomic on the same cache line.
+		constexpr int32 ChunkSize = 256;
+		TArray<int32, TInlineAllocator<32>> Counts;
+		Counts.SetNumUninitialized(FMath::DivideAndRoundUp(RenderLayers.Num(), ChunkSize));
+		ParallelFor(TEXT("DreamUI_PlaceRenderLayerRows"), Counts.Num(), 1, [this, &PlaceRange, &Counts](int32 Chunk)
+		{
+			const int32 First = Chunk * ChunkSize;
+			Counts[Chunk] = PlaceRange(First, FMath::Min(First + ChunkSize, RenderLayers.Num()));
+		});
+		for (int32 Count : Counts)
+		{
+			MovedCount += Count;
+		}
 	}
 	else
 	{
-		for (int32 Index = 0; Index < RenderLayers.Num(); ++Index)
-		{
-			Place(Index);
-		}
+		MovedCount = PlaceRange(0, RenderLayers.Num());
 	}
-	const int32 MovedCount = Moved.load(std::memory_order_relaxed);
 	if (MovedCount > 0)
 	{
 		PlaceRenderLayerDrawCalls(/*bInAll*/ false);
@@ -3446,7 +3457,7 @@ void UDreamCanvas::RefreshDrawCallVertices()
 		{
 			// Placed from the box it had, which it keeps while that still holds its layers (PlaceBounds).
 			DrawCallItem.CanvasBounds = BoundsBefore;
-			DrawCallItem.PlaceBounds(RenderLayerTable.Get());
+			DrawCallItem.PlaceBounds(RenderLayerTable.Get(), CVarDreamUIParallelLayerRowsMin.GetValueOnAnyThread());
 		}
 		bRefreshMovedBounds |= !(DrawCallItem.CanvasBounds == BoundsBefore);
 		if (!Mesh->TryPatchMeshSection(DrawCallItem.RenderSection, &DrawCallItem))

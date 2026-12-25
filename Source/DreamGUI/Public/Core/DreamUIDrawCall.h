@@ -203,7 +203,7 @@ public:
 	 * CanvasBounds worked out again from InTable's rows as they are now, or left as it is while it still holds them. Any
 	 * thread, while nothing writes those rows.
 	 */
-	void PlaceBounds(const class UDreamUIRenderLayerTable* InTable);
+	void PlaceBounds(const class UDreamUIRenderLayerTable* InTable, int32 InParallelMinRuns = 0);
 
 	TWeakObjectPtr<class UDreamCanvas> ChildCanvas;//insert point to sort child canvas
 
