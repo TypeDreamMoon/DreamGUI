@@ -417,6 +417,7 @@ void UDreamRectBlock::OnRegister()
 }
 void UDreamRectBlock::OnUnregister()
 {
+	DetachRectAnimation();
 	Super::OnUnregister();
 	//hand the row back exactly once: leaving DataStartPosition pointing at it meant a second
 	//unregister (re-register/unregister sequences do happen) put the same row on the free list twice,

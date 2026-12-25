@@ -75,6 +75,7 @@ Source/DreamGUI/Private/Core/Components/DreamLayoutSelfSpacer.cpp,DreamGUI,"layo
 Source/DreamGUI/Private/Core/Components/DreamPanelLayouts.cpp,DreamGUI,core
 Source/DreamGUI/Private/Core/Components/DreamPanelSlot.cpp,DreamGUI,core
 Source/DreamGUIExtensions/Private/Extensions/Effects/DreamPixelSort.cpp,DreamGUIExtensions,post-process effect visual
+Source/DreamGUI/Private/Core/Components/DreamRectAnimation.cpp,DreamGUI,core
 Source/DreamGUI/Private/Core/Components/DreamRectBlock.cpp,DreamGUI,core
 Source/DreamGUI/Private/Core/Components/DreamRingSectorRaycast.cpp,DreamGUI,custom raycast shape; used by DreamRingMenu (Controls) so it must sit below Controls
 Source/DreamGUI/Private/Core/Components/DreamScrollBoxInputHandler.cpp,DreamGUI,drives the core scroll-box layout; only implements Core contract interfaces
@@ -331,6 +332,7 @@ Source/DreamGUI/Public/Core/Components/DreamLayoutSelfSpacer.h,DreamGUI,"layout 
 Source/DreamGUI/Public/Core/Components/DreamPanelLayouts.h,DreamGUI,core
 Source/DreamGUI/Public/Core/Components/DreamPanelSlot.h,DreamGUI,core
 Source/DreamGUIExtensions/Public/Extensions/Effects/DreamPixelSort.h,DreamGUIExtensions,post-process effect visual
+Source/DreamGUI/Public/Core/Components/DreamRectAnimation.h,DreamGUI,core
 Source/DreamGUI/Public/Core/Components/DreamRectBlock.h,DreamGUI,core
 Source/DreamGUI/Public/Core/Components/DreamRingSectorRaycast.h,DreamGUI,custom raycast shape; used by DreamRingMenu (Controls) so it must sit below Controls
 Source/DreamGUI/Public/Core/Components/DreamScrollBoxInputHandler.h,DreamGUI,drives the core scroll-box layout; only implements Core contract interfaces
@@ -388,6 +390,7 @@ Source/DreamGUI/Public/Core/DreamUIMesh/DreamUIMeshComponent.h,DreamGUI,OVERRIDE
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIMeshIndex.h,DreamGUIRenderer,index type
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIMeshVertex.h,DreamGUIRenderer,vertex format + LEXUI_VERTEX_TEXCOORDINATE_COUNT
 Source/DreamGUI/Public/Core/DreamUIQuadTree.h,DreamGUI,canvas batching overlap tree
+Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIRectAnimation.h,DreamGUIRenderer,shared rectangle animation parameters
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIBaseShaders.h,DreamGUIRenderer,global shader declarations (IMPLEMENT_GLOBAL_SHADER) -> needs PostConfigInit
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIPostProcessEffects.h,DreamGUIRenderer,factories and game-thread setters of the effect proxies the extension visuals use
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIPostProcessShaders.h,DreamGUIRenderer,post-process global shaders (blur/pixelate/pixel-sort/copy) -> needs PostConfigInit

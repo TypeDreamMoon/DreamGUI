@@ -1,0 +1,292 @@
+// Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
+
+#include "Core/Components/DreamRectAnimation.h"
+
+#include "Core/Components/DreamRectBlock.h"
+#include "Core/Components/DreamWidget.h"
+#include "DreamUIRender/DreamUIRectAnimation.h"
+
+namespace DreamRectAnimationLocal
+{
+	FColor Unpack(uint32 InColor)
+	{
+		return FColor(uint8(InColor >> 24), uint8(InColor >> 16), uint8(InColor >> 8), uint8(InColor));
+	}
+
+	// The same expression as the vertex shader. Sampled on demand for hit tests and non-instanced blocks.
+	FDreamRectPose Evaluate(const FDreamUIRectAnimationFrame& Frame, const FDreamUIRectAnimationBinding& Binding)
+	{
+		const FVector4f& Motion = Binding.Motion;
+		const float DriftWeight = 2.f * Motion.Y - 1.f;
+		const float PosePhase = Motion.X + Frame.Phase.Z + Frame.Phase.W * DriftWeight;
+		float Sine, Cosine;
+		FMath::SinCos(&Sine, &Cosine, PosePhase);
+		FDreamRectPose Pose;
+		Pose.Angle = Frame.Angle.X * Motion.Z + Frame.Angle.Y * Motion.X + Frame.Angle.Z * Cosine + Frame.Angle.W;
+		Pose.Scale = Frame.Wave.X + Frame.Wave.Y * (.5f + .5f * Sine);
+		for (int32 I = 0; I < 4; ++I)
+		{
+			if (Frame.OverrideIds[I] == uint32(Motion.W))
+			{
+				Pose.Color = Unpack(Frame.OverrideColors[I]);
+				return Pose;
+			}
+		}
+		const FVector2f Center(Frame.Pulse.X, Frame.Pulse.Y);
+		if (Frame.Pulse.W > 0.f && FMath::Abs((Binding.Position - Center).Size() - Frame.Pulse.Z) < Frame.Pulse.W)
+		{
+			Pose.Color = Unpack(Frame.PulseColor);
+			return Pose;
+		}
+		const float ColorPhase = Motion.X + Frame.Phase.X + Frame.Phase.Y * DriftWeight;
+		const float Crest = .5f + .5f * (ColorPhase == PosePhase ? Sine : FMath::Sin(ColorPhase));
+		const float Value = Frame.Wave.Z + Frame.Wave.W * Crest * Crest + Frame.PaletteRange.X * Motion.Y;
+		const int32 Index = int32(FMath::Clamp(Value, 0.f, 1.f) * Frame.PaletteRange.Y);
+		Pose.Color = Unpack(Frame.Palette[Index / 4][Index % 4]);
+		return Pose;
+	}
+}
+
+struct FDreamRectAnimationData
+{
+	struct FEntry
+	{
+		FDreamUIRectAnimationBinding Binding;
+		FVector OriginalScale;
+		float OriginalAngle;
+		FColor OriginalColor;
+	};
+
+	FDreamRectAnimationParameters Parameters;
+	FDreamUIRectAnimationFrame Frame;
+	float Time = 0.f;
+	TMap<TWeakObjectPtr<UDreamRectBlock>, FEntry> Entries;
+	TSet<TWeakObjectPtr<UDreamRectBlock>> CpuFaces;
+	uint32 NextId = 1;
+
+	FDreamRectAnimationData()
+	{
+		Frame.Palette[0].X = FColor::White.ToPackedRGBA();
+	}
+
+	void UpdateClock()
+	{
+		const float PoseTime = Parameters.FrozenPoseTime.Get(Time);
+		const auto Drift = [this](float T) { return Parameters.DriftAmplitude * FMath::Sin(T * Parameters.DriftRate); };
+		Frame.Phase = FVector4f(Time * Parameters.PhaseRate, Drift(Time), PoseTime * Parameters.PhaseRate, Drift(PoseTime));
+		Frame.Angle = FVector4f(Parameters.AngleWeight, Parameters.AnglePhase, Parameters.AngleCosine, PoseTime * Parameters.AngleRate);
+	}
+
+	void ApplyCpu(UDreamRectBlock* Face, const FEntry& Entry) const
+	{
+		const FDreamRectPose Pose = DreamRectAnimationLocal::Evaluate(Frame, Entry.Binding);
+		UDreamWidget* Widget = Face->GetWidget();
+		Widget->SetRenderTransformAngle(Pose.Angle);
+		Widget->SetRenderScale(FVector(1., Pose.Scale, Pose.Scale));
+		Face->SetColor(Pose.Color);
+	}
+
+	void ApplyFrame()
+	{
+		for (const TWeakObjectPtr<UDreamRectBlock>& Weak : CpuFaces)
+		{
+			if (UDreamRectBlock* Face = Weak.Get())
+			{
+				ApplyCpu(Face, Entries.FindChecked(Weak));
+			}
+		}
+	}
+
+	void Unbind(UDreamRectBlock* Face)
+	{
+		FEntry Entry;
+		if (!Entries.RemoveAndCopyValue(Face, Entry))
+		{
+			return;
+		}
+		CpuFaces.Remove(Face);
+		for (int32 I = 0; I < 4; ++I)
+		{
+			if (Frame.OverrideIds[I] == uint32(Entry.Binding.Motion.W))
+			{
+				Frame.OverrideIds[I] = 0;
+			}
+		}
+		Face->AnimationGroup.Reset();
+		if (UDreamWidget* Widget = Face->GetWidget())
+		{
+			Widget->SetRenderTransformAngle(Entry.OriginalAngle);
+			Widget->SetRenderScale(Entry.OriginalScale);
+			Face->SetColor(Entry.OriginalColor);
+		}
+	}
+};
+
+FDreamRectAnimation::FDreamRectAnimation()
+	: Data(MakeShared<FDreamRectAnimationData>())
+{
+	SetParameters({});
+}
+
+FDreamRectAnimation::~FDreamRectAnimation()
+{
+	Reset();
+}
+
+bool FDreamRectAnimation::SetPalette(TConstArrayView<FColor> InPalette)
+{
+	if (InPalette.IsEmpty() || InPalette.Num() > 256)
+	{
+		return false;
+	}
+	Data->Frame.PaletteRange.Y = float(InPalette.Num() - 1);
+	for (int32 I = 0; I < InPalette.Num(); ++I)
+	{
+		Data->Frame.Palette[I / 4][I % 4] = InPalette[I].ToPackedRGBA();
+	}
+	Data->ApplyFrame();
+	return true;
+}
+
+bool FDreamRectAnimation::SetParameters(const FDreamRectAnimationParameters& P)
+{
+	const float EndScale = P.ScaleBase + P.ScaleCrest;
+	if (!(P.ScaleBase > 0.f && P.ScaleBase <= 1.f && EndScale > 0.f && EndScale <= 1.f)
+		|| !FMath::IsFinite(P.PhaseRate) || !FMath::IsFinite(P.DriftAmplitude) || !FMath::IsFinite(P.DriftRate)
+		|| !FMath::IsFinite(P.AngleWeight) || !FMath::IsFinite(P.AnglePhase) || !FMath::IsFinite(P.AngleCosine)
+		|| !FMath::IsFinite(P.AngleRate) || !FMath::IsFinite(P.FrozenPoseTime.Get(0.f))
+		|| !FMath::IsFinite(P.ValueBase) || !FMath::IsFinite(P.ValueCrestSquared) || !FMath::IsFinite(P.ValueBias))
+	{
+		return false;
+	}
+	Data->Parameters = P;
+	Data->Frame.Wave = FVector4f(P.ScaleBase, P.ScaleCrest, P.ValueBase, P.ValueCrestSquared);
+	Data->Frame.PaletteRange.X = P.ValueBias;
+	Data->UpdateClock();
+	Data->ApplyFrame();
+	return true;
+}
+
+bool FDreamRectAnimation::Bind(UDreamRectBlock* InFace, const FDreamRectAnimationItem& InItem)
+{
+	if (!IsValid(InFace) || !InFace->IsRegistered() || InFace->AnimationGroup.IsValid() || Data->NextId > (1u << 24)
+		|| !FMath::IsFinite(InItem.Phase) || !FMath::IsFinite(InItem.Angle) || !FMath::IsFinite(InItem.Bias)
+		|| InItem.Position.ContainsNaN())
+	{
+		return false;
+	}
+	UDreamWidget* Widget = InFace->GetWidget();
+	if (!IsValid(Widget) || !Widget->HasRegistered() || Widget->GetVisual() != InFace)
+	{
+		return false;
+	}
+
+	FDreamRectAnimationData::FEntry& Entry = Data->Entries.Add(InFace);
+	Entry.OriginalAngle = Widget->GetRenderTransformAngle();
+	Entry.OriginalScale = Widget->GetRenderScale();
+	Entry.OriginalColor = InFace->GetColor();
+	Entry.Binding.Motion = FVector4f(InItem.Phase, InItem.Bias, InItem.Angle, float(Data->NextId++));
+	Entry.Binding.Position = InItem.Position;
+	InFace->AnimationGroup = Data;
+	Data->CpuFaces.Add(InFace);
+	Data->ApplyCpu(InFace, Entry);
+	return true;
+}
+
+void FDreamRectAnimation::Unbind(UDreamRectBlock* InFace)
+{
+	if (IsValid(InFace))
+	{
+		Data->Unbind(InFace);
+	}
+}
+
+void FDreamRectAnimation::Reset()
+{
+	TArray<TWeakObjectPtr<UDreamRectBlock>> Faces;
+	Data->Entries.GenerateKeyArray(Faces);
+	for (const TWeakObjectPtr<UDreamRectBlock>& Weak : Faces)
+	{
+		if (UDreamRectBlock* Face = Weak.Get())
+		{
+			Data->Unbind(Face);
+		}
+	}
+	Data->Entries.Reset();
+	Data->CpuFaces.Reset();
+	Data->Frame.OverrideIds = FUintVector4(0);
+	Data->NextId = 1;
+}
+
+void FDreamRectAnimation::SetFrame(float InTime, const FDreamRectPulse& InPulse)
+{
+	if (!FMath::IsFinite(InTime) || InPulse.Center.ContainsNaN() || !FMath::IsFinite(InPulse.Radius) || !FMath::IsFinite(InPulse.HalfWidth))
+	{
+		return;
+	}
+	Data->Time = InTime;
+	Data->Frame.Pulse = FVector4f(InPulse.Center.X, InPulse.Center.Y, InPulse.Radius, InPulse.HalfWidth);
+	Data->Frame.PulseColor = InPulse.Color.ToPackedRGBA();
+	Data->UpdateClock();
+	Data->ApplyFrame();
+}
+
+bool FDreamRectAnimation::SetOverride(UDreamRectBlock* InFace, TOptional<FColor> InColor)
+{
+	const FDreamRectAnimationData::FEntry* Entry = Data->Entries.Find(InFace);
+	if (!Entry || !IsValid(InFace))
+	{
+		return false;
+	}
+	const uint32 Id = uint32(Entry->Binding.Motion.W);
+	int32 Slot = INDEX_NONE;
+	for (int32 I = 0; I < 4; ++I)
+	{
+		if (Data->Frame.OverrideIds[I] == Id)
+		{
+			Slot = I;
+			break;
+		}
+		if (Data->Frame.OverrideIds[I] == 0 && InColor.IsSet())
+		{
+			Slot = I;
+		}
+	}
+	if (Slot == INDEX_NONE)
+	{
+		return !InColor.IsSet();
+	}
+	Data->Frame.OverrideIds[Slot] = InColor.IsSet() ? Id : 0;
+	Data->Frame.OverrideColors[Slot] = InColor.IsSet() ? InColor->ToPackedRGBA() : 0;
+	Data->ApplyCpu(InFace, *Entry);
+	return true;
+}
+
+bool FDreamRectAnimation::Sample(const UDreamRectBlock* InFace, FDreamRectPose& OutPose) const
+{
+	const FDreamRectAnimationData::FEntry* Entry = Data->Entries.Find(const_cast<UDreamRectBlock*>(InFace));
+	if (!Entry)
+	{
+		return false;
+	}
+	OutPose = DreamRectAnimationLocal::Evaluate(Data->Frame, Entry->Binding);
+	return true;
+}
+
+int32 FDreamRectAnimation::GetGpuCount() const
+{
+	return Data->Entries.Num() - Data->CpuFaces.Num();
+}
+
+int32 FDreamRectAnimation::GetCpuCount() const
+{
+	return Data->CpuFaces.Num();
+}
+
+void UDreamRectBlock::DetachRectAnimation()
+{
+	if (TSharedPtr<FDreamRectAnimationData> Group = AnimationGroup.Pin())
+	{
+		Group->Unbind(this);
+	}
+}

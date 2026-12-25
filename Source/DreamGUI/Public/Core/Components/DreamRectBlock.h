@@ -71,6 +71,7 @@ enum class EDreamRectBlockTextureMode : uint8
 
 class UDreamUISpriteData_BaseObject;
 class UDreamShapeBlendGroup;
+struct FDreamRectAnimationData;
 
 /**
  * UV channel-
@@ -492,6 +493,11 @@ private:
 	virtual void MarkAllDirty()override;
 	virtual bool GetAnythingDirty() const override;
 	virtual bool TryUpdateVertexTint(FDreamUIGeometry& InGeometry) override;
+
+	friend class FDreamRectAnimation;
+	friend struct FDreamRectAnimationData;
+	TWeakPtr<FDreamRectAnimationData> AnimationGroup;
+	void DetachRectAnimation();
 
 	void MarkNeedUpdateBlockData();
 	uint8 bNeedUpdateBlockData : 1;
