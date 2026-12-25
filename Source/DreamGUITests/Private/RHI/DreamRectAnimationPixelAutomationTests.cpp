@@ -1,0 +1,104 @@
+// Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
+
+#if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
+
+#include "Misc/AutomationTest.h"
+
+#include "Core/Components/DreamRectAnimation.h"
+#include "Core/Components/DreamRectBlock.h"
+#include "DreamUIRender/DreamUIRenderStats.h"
+#include "Event/DreamPointerEventData.h"
+#include "DreamGalleryStage.h"
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRectAnimationPixelTest,
+	"DreamGUI.RHI.RectAnimation.PixelsMatchHitsWhenOnlyTheSharedClockChanges",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamRectAnimationPixelTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamGalleryStage;
+	FStageRef Stage = BeginStage(*this);
+	if (!Stage->IsUsable())
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Stage->UseBuiltInShader(true);
+	UDreamRectBlock* Face = Stage->AddRectBlock(TEXT("Clock"), FVector2D(120, 24), FVector2D::ZeroVector, FColor::White, 4.f);
+	if (!TestNotNull(TEXT("Clock rectangle"), Face))
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Face->SetUseRectInstancing(true);
+	Face->SetRaycastSupportCornerRadius(true);
+	auto Animation = MakeShared<FDreamRectAnimation>();
+	const FColor Palette[] = { FColor::Red, FColor::Green };
+	FDreamRectAnimationParameters Motion;
+	Motion.PhaseRate = UE_PI;
+	Motion.AngleRate = -90.f;
+	Motion.ScaleBase = .75f;
+	Motion.ValueCrestSquared = 1.5f;
+	Animation->SetPalette(MakeConstArrayView(Palette));
+	Animation->SetParameters(Motion);
+	if (!TestTrue(TEXT("Bind the registered rectangle"), Animation->Bind(Face, { -UE_HALF_PI, .5f, 45.f }))
+		|| !TestEqual(TEXT("This test requires the instanced vertex path"), Animation->GetGpuCount(), 1))
+	{
+		Animation->Reset();
+		Stage->TearDown();
+		return false;
+	}
+
+	// At +45 degrees the long axis slopes down to the right. At -45 it slopes up. The second
+	// frame changes only the clock: no transform setter, colour mutation or new geometry.
+	constexpr int32 Counter = int32(DreamUIRenderStats::ECounter::RectAnimatedInstances);
+	const int64 Before = DreamUIRenderStats::TakeSnapshot(false).Counters[Counter];
+	for (int32 Frame = 0; Frame < 2; ++Frame)
+	{
+		EnqueueDo([Animation, Frame]() { Animation->SetFrame(float(Frame)); });
+		EnqueueFrames(Stage, 2);
+		EnqueueFramesUntilDrawn(Stage, 800);
+		EnqueueFramesUntilStable(Stage);
+		EnqueueDo([Stage, Animation, Face, Frame, Before]()
+		{
+			auto& Test = Stage->GetTest();
+			TArray<FColor> Pixels;
+			FIntPoint Size;
+			if (!Test.TestTrue(TEXT("Read back the render target"), Stage->ReadBack(Pixels, Size)))
+			{
+				return;
+			}
+			Test.TestTrue(TEXT("The animated shader submitted instances"), DreamUIRenderStats::TakeSnapshot(false).Counters[Counter] > Before);
+			Test.TestEqual(TEXT("No CPU downgrade"), Animation->GetGpuCount(), 1);
+			Test.TestFalse(TEXT("The widget transform stayed unchanged"), Face->GetWidget()->HasRenderTransform());
+			const FTransform& World = Face->GetWidget()->GetWorldTransform();
+			const int32 Sign = Frame == 0 ? -1 : 1;
+			auto Check = [&](int32 X, int32 Y, bool bInside)
+			{
+				const FString Label = FString::Printf(TEXT("frame %d at (%d,%d)"), Frame, X, Y);
+				const FColor& Pixel = Pixels[(Size.Y / 2 - Y) * Size.X + Size.X / 2 + X];
+				const bool bRed = Pixel.R > 200 && Pixel.G < 40 && Pixel.B < 40;
+				const bool bGreen = Pixel.G > 200 && Pixel.R < 40 && Pixel.B < 40;
+				Test.TestEqual(*(Label + TEXT(" colour")), Frame == 0 ? bRed : bGreen, bInside);
+				const FVector Start = World.TransformPosition(FVector(100., X, Y));
+				const FVector End = World.TransformPosition(FVector(-100., X, Y));
+				FDreamUIHitResult Hit;
+				const bool bHit = Face->LineTraceUI(Hit, Start, End);
+				Test.TestEqual(*(Label + TEXT(" hit")), bHit, bInside);
+				if (bHit)
+				{
+					Test.TestTrue(*(Label + TEXT(" world impact")), Hit.Location.Equals(World.TransformPosition(FVector(0., X, Y)), .001));
+				}
+			};
+			Check(24, Sign * 24, true);
+			Check(24, -Sign * 24, false);
+			Check(36, Sign * 36, false); // inside the unscaled long axis, outside the displayed one
+		});
+	}
+	EnqueueDo([Animation]() { Animation->Reset(); });
+	EnqueueTearDown(Stage);
+	return true;
+}
+
+#endif
