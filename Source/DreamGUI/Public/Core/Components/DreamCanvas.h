@@ -992,6 +992,12 @@ private:
 	
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, VisibleAnywhere, Category = "DreamGUI", AdvancedDisplay)
 	TObjectPtr<UDreamUIDataAsTexture> ClipDataAsTexture;//clip coordinate stored in UV1.x
+	/** Until the first clip, the world's read-only row. Kept through teardown like the private texture. */
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
+	TObjectPtr<UTexture> EmptyClipTexture;
+	friend class UDreamWidget;
+	UDreamUIDataAsTexture* RequireClipRows();
+	void InvalidateClipBindings();
 	//widget property data is stored in each canvas (not only root canvas)
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient, VisibleAnywhere, Category = "DreamGUI", AdvancedDisplay)
 	TObjectPtr<UDreamUIDataAsTexture> WidgetPropertyDataAsTexture;//widget properties coordinate stored in UV1.y
@@ -1000,6 +1006,7 @@ public:
 	void PushAsyncFunction_TransformVertices(TFunction<void()> InFunction);
 	/** Called by DreamWidget to delete clip data */
 	void RemoveClipData(const TSharedPtr<FDreamUIClipData>& InClipData);
+	/** The root's texture. The first clip replaces the shared empty row. Later growth keeps the same texture. */
 	UTexture* GetClipDataTexture()const;
 	/**
 	 * A layer group's mask as a chain of its own in this canvas's root's clip data (FDreamUIClipData::EKind::GroupMask), kept
@@ -1188,6 +1195,7 @@ private:
 	uint32 bPrevAnythingChangedForRenderTarget : 1 = true;//same as upper one, but the prev frame
 	uint32 bHasSetInitialStateForDreamWorldSpaceRenderer : 1 = false;//is DreamGUI world space renderer's initial state set
 	uint32 bNeedToVerifyMaterials : 1 = true;
+	uint32 bClipBindingDirty : 1 = false;
 	uint32 bNeedToGenerateWidgetList : 1 = true;
 
 	uint32 bPrevIsVisible : 1 = true;//is DreamWidget active in prev frame?

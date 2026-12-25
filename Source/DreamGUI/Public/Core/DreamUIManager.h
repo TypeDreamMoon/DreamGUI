@@ -300,6 +300,8 @@ public:
 	 * first canvas makes a layer, and gone with the world. Flushed once a frame, after the canvases placed their layers.
 	 */
 	UDreamUIRenderLayerTable* GetRenderLayerTable();
+	/** One read-only zero row for canvases that have never needed a clip. Game thread only. */
+	UTexture* GetEmptyClipTexture();
 
 	/*
 	 * PAINT ROWS: the world's gradients for painted text (FDreamTextPaint), as one RGBA32F texture of rows
@@ -382,6 +384,8 @@ private:
 	/** See GetRenderLayerTable. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TObjectPtr<UDreamUIRenderLayerTable> RenderLayerTable;
+	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
+	TObjectPtr<UTexture> EmptyClipTexture;
 	/** See CreatePaintRows: the rows, the manager's, and never saved, duplicated or copied, as the rect block rows. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TObjectPtr<UDreamUIDataAsTexture> PaintRows;

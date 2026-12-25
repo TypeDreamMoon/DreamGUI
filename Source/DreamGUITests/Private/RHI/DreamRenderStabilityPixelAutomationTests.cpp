@@ -894,13 +894,14 @@ bool FDreamRhiClipOutgrowsItsTextureUnderAnEffectTest::RunTest(const FString& Pa
 	{
 		UTexture* ClipTexture = Stage->GetCanvas()->GetClipDataTexture();
 		const int32 RowsBefore = Cast<UDreamUIDataTexture>(ClipTexture) != nullptr ? Cast<UDreamUIDataTexture>(ClipTexture)->GetHeight() : 0;
-		// Small and out of the way, and each one a clip of its own: a row each.
-		for (int32 Index = 0; Index < RowsBefore + 12; ++Index)
+		// Keep crossing the old 128-row boundary even when the first allocation is smaller.
+		const int32 ExtraCount = FMath::Max(RowsBefore, 128) + 12;
+		for (int32 Index = 0; Index < ExtraCount; ++Index)
 		{
 			UDreamWidget* Extra = Stage->AddWidget(*FString::Printf(TEXT("ExtraClip%d"), Index), FVector2D(2.0, 2.0), FVector2D(-120.0, -120.0));
 			Extra->SetClipping(EDreamWidgetClipping::ClipToBounds);
 		}
-		AddInfo(FString::Printf(TEXT("the clip data texture had %d rows; %d more clips were added"), RowsBefore, RowsBefore + 12));
+		AddInfo(FString::Printf(TEXT("the clip data texture had %d rows; %d more clips were added"), RowsBefore, ExtraCount));
 	});
 	EnqueueSettledFrames(Stage);
 	EnqueueDo([this, Stage]()

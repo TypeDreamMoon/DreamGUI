@@ -186,7 +186,7 @@ void UDreamUIDataTexture::Initialize(int32 InWidth, int32 InHeight, EPixelFormat
 
 void UDreamUIDataTexture::Grow(int32 InHeight)
 {
-	if (InHeight <= Height)
+	if (bReadOnly || InHeight <= Height)
 	{
 		return;
 	}
@@ -203,7 +203,7 @@ void UDreamUIDataTexture::Grow(int32 InHeight)
 
 void UDreamUIDataTexture::Upload(TArray<FDreamUIDataTextureUpdate>&& InUpdates)
 {
-	if (InUpdates.Num() == 0)
+	if (bReadOnly || InUpdates.Num() == 0)
 	{
 		return;
 	}

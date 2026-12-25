@@ -59,6 +59,13 @@
 
 #define LOCTEXT_NAMESPACE "DreamCanvas"
 
+static TAutoConsoleVariable<int32> CVarDreamUICompactCanvasTextures(
+	TEXT("r.DreamUI.CompactCanvasTextures"),
+	1,
+	TEXT("1: new canvases share their world's empty clip row until the first clip and start with small data textures. ")
+	TEXT("0: allocate 128 private clip and widget rows as before. Existing allocations keep their size."),
+	ECVF_Default);
+
 static TAutoConsoleVariable<int32> CVarDreamUIVerifyPartialPrepare(
 	TEXT("r.DreamUI.VerifyPartialPrepare"),
 	0,
@@ -516,9 +523,13 @@ void UDreamCanvas::OnRegister()
 
 	if (!IsValid(ClipDataAsTexture))
 	{
-		ClipDataAsTexture = NewObject<UDreamUIDataAsTexture>(this, UDreamUIDataAsTexture::StaticClass(), NAME_None, DreamUI::RuntimeObjectFlags);
-		ClipDataAsTexture->Init(FDreamUIClipData::BlockSizeInBytes, EDreamUIDataAsTexturePixelFormat::R32G32B32A32, 128);
-		ClipDataAsTexture->RegisterBuffer();//register a zero position as a placeholder for not clipping type.
+		EmptyClipTexture = RegisteredWithManager != nullptr && CVarDreamUICompactCanvasTextures.GetValueOnGameThread() != 0
+			? RegisteredWithManager->GetEmptyClipTexture() : nullptr;
+		if (!IsValid(EmptyClipTexture))
+		{
+			// A canvas without a world manager can still draw.
+			RequireClipRows();
+		}
 	}
 
 	RegisterCanvasScaler();
@@ -3168,7 +3179,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 				if (Root != nullptr)
 				{
 					DREAMUI_DETAIL_SCOPE(DreamUI_UpdateWidgetClip);
-					Widget->UpdateClip(Root->ClipDataAsTexture, Root->ClipDataList);
+					Widget->UpdateClipInternal(Root->ClipDataAsTexture, Root->ClipDataList, Root);
 				}
 				if (Widget->GetRenderCanvas() != this)
 				{
@@ -3212,7 +3223,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 						}
 						for (int32 Index = Parents.Num() - 1; Index >= 0; --Index)
 						{
-							Parents[Index]->UpdateClip(Root->ClipDataAsTexture, Root->ClipDataList);
+							Parents[Index]->UpdateClipInternal(Root->ClipDataAsTexture, Root->ClipDataList, Root);
 							ClipsUpToDate.Add(Parents[Index]);
 						}
 					}
@@ -3360,15 +3371,14 @@ void UDreamCanvas::TakeDrawCallBatchData(TArray<UDreamCanvas*>& OutToRefresh, TA
 			UpdateDrawCallMesh();
 			//update draw-call material
 			UpdateDrawCallMaterial();
-
-			if (bNeedToVerifyMaterials)
-			{
-				bNeedToVerifyMaterials = false;
-				UIMesh->VerifyMaterials();
-			}
-
 			MarkFinishUpdateCanvasDrawCall();
 		}
+	}
+	// A retained section can start reading a clip through its widget row without a new batch, including
+	// while rebuilds are suspended. A new batch above has already refreshed the binding.
+	if (bClipBindingDirty)
+	{
+		UpdateDrawCallMaterial();
 	}
 	/**
 	 * A vertex refresh asked for since the draw calls in hand were prepared, once they are the newest asked for: a
@@ -3877,6 +3887,8 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 {
 	SCOPE_CYCLE_COUNTER(STAT_UpdateDrawCallMaterial);
 	TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_UpdateDrawCallMaterial);
+	bClipBindingDirty = false;
+	UTexture* const ClipTexture = GetClipDataTexture();
 
 	// The proxies taken last rebuild go back to their pools, and a pool's tail that went unused for a whole decay window is
 	// let go of: a screenful of one-off materials is not rent paid forever. The window keeps a transiently hidden panel
@@ -3997,7 +4009,7 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 				FDreamUIMaterialParameters Parameters;
 				Parameters.SetScalar(DreamUI_IsRenderByDreamUIRenderer_MaterialParameterName, this->IsRenderByDreamUIRendererOrUERenderer() ? 1.0f : 0.0f);
 				Parameters.SetTexture(DreamUI_WidgetPropertyDataTexture_MaterialParameterName, this->WidgetPropertyDataAsTexture->GetDataTexture());
-				Parameters.SetTexture(DreamUI_ClipDataTexture_MaterialParameterName, RootCanvas->ClipDataAsTexture->GetDataTexture());
+				Parameters.SetTexture(DreamUI_ClipDataTexture_MaterialParameterName, ClipTexture);
 				Parameters.SetTexture(DreamUI_MainTextureMaterialParameterName, DrawCallItem.Texture.Get());
 				Parameters.SetTexture(DreamUI_FontTextureMaterialParameterName, DrawCallItem.FontTexture.Get());
 				// A world with no paint rows leaves the material its own default, which MF_DreamUI_Shade makes black: no paint.
@@ -4033,7 +4045,7 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 				BuiltIn.MainTexture = DrawCallItem.Texture.Get();
 				BuiltIn.FontTexture = DrawCallItem.FontTexture.Get();
 				BuiltIn.WidgetDataTexture = WidgetPropertyDataAsTexture->GetDataTexture();
-				BuiltIn.ClipDataTexture = RootCanvas->ClipDataAsTexture->GetDataTexture();
+				BuiltIn.ClipDataTexture = ClipTexture;
 				BuiltIn.RenderLayerTable = LayerTableTexture;
 				BuiltIn.RectBlockData = RectBlockRowsTexture;
 				BuiltIn.PaintData = PaintRowsTexture;
@@ -4095,6 +4107,11 @@ void UDreamCanvas::UpdateDrawCallMaterial()
 				}
 			}
 		}
+	}
+	if (bNeedToVerifyMaterials)
+	{
+		bNeedToVerifyMaterials = false;
+		UIMesh->VerifyMaterials();
 	}
 }
 
@@ -4901,7 +4918,8 @@ void UDreamCanvas::CheckWidgetPropertyData()
 	if (!IsValid(WidgetPropertyDataAsTexture))
 	{
 		WidgetPropertyDataAsTexture = NewObject<UDreamUIDataAsTexture>(this, UDreamUIDataAsTexture::StaticClass(), NAME_None, DreamUI::RuntimeObjectFlags);
-		WidgetPropertyDataAsTexture->Init(UDreamVisual::WidgetPropertyDataLength, EDreamUIDataAsTexturePixelFormat::R32, 128);
+		WidgetPropertyDataAsTexture->Init(UDreamVisual::WidgetPropertyDataLength, EDreamUIDataAsTexturePixelFormat::R32,
+			CVarDreamUICompactCanvasTextures.GetValueOnGameThread() != 0 ? 8 : 128);
 	}
 }
 
@@ -4934,9 +4952,43 @@ void UDreamCanvas::RemoveClipData(const TSharedPtr<FDreamUIClipData>& InClipData
 		Level = Outer;
 	}
 }
+
+UDreamUIDataAsTexture* UDreamCanvas::RequireClipRows()
+{
+	if (!IsValid(ClipDataAsTexture))
+	{
+		ClipDataAsTexture = NewObject<UDreamUIDataAsTexture>(this, NAME_None, DreamUI::RuntimeObjectFlags);
+		ClipDataAsTexture->Init(FDreamUIClipData::BlockSizeInBytes, EDreamUIDataAsTexturePixelFormat::R32G32B32A32,
+			CVarDreamUICompactCanvasTextures.GetValueOnGameThread() != 0 ? 4 : 128);
+		ClipDataAsTexture->RegisterBuffer(); // Zero always means unclipped in DreamUIClip.ush.
+		// Keep these rows once made. FDreamUIClipData returns its row on destruction, so a mask that comes and
+		// goes reuses both the row and the binding. Only this first change of texture needs to reach old draws.
+		if (EmptyClipTexture != nullptr)
+		{
+			EmptyClipTexture = nullptr;
+			InvalidateClipBindings();
+		}
+	}
+	return ClipDataAsTexture;
+}
+
+void UDreamCanvas::InvalidateClipBindings()
+{
+	bClipBindingDirty = CurrentDrawCallData.DrawCallArray.Num() > 0;
+	for (const TWeakObjectPtr<UDreamCanvas>& Child : ChildrenCanvasArray)
+	{
+		if (UDreamCanvas* Canvas = Child.Get(); Canvas != nullptr && !Canvas->bForceRenderToTarget)
+		{
+			Canvas->InvalidateClipBindings();
+		}
+	}
+}
+
 UTexture* UDreamCanvas::GetClipDataTexture()const
 {
-	return IsValid(RootCanvas->ClipDataAsTexture) ? RootCanvas->ClipDataAsTexture->GetDataTexture() : nullptr;
+	const UDreamCanvas* Root = RootCanvas.Get();
+	if (Root == nullptr)return nullptr;
+	return IsValid(Root->ClipDataAsTexture) ? Root->ClipDataAsTexture->GetDataTexture() : Root->EmptyClipTexture.Get();
 }
 
 const TArray<FDreamUIDrawCall>& UDreamCanvas::GetCurrentDrawCalls() const
@@ -4946,11 +4998,11 @@ const TArray<FDreamUIDrawCall>& UDreamCanvas::GetCurrentDrawCalls() const
 
 TSharedPtr<FDreamUIClipData> UDreamCanvas::MakeGroupMaskClipData(UDreamWidget* InWidget)
 {
-	if (!CheckRootCanvas() || !IsValid(RootCanvas->ClipDataAsTexture) || InWidget == nullptr)
+	if (!CheckRootCanvas() || InWidget == nullptr)
 	{
 		return nullptr;
 	}
-	TSharedPtr<FDreamUIClipData> Clip = MakeShared<FDreamUIClipData>(nullptr, RootCanvas->ClipDataAsTexture, InWidget, FDreamUIClipData::EKind::GroupMask);
+	TSharedPtr<FDreamUIClipData> Clip = MakeShared<FDreamUIClipData>(nullptr, RootCanvas->RequireClipRows(), InWidget, FDreamUIClipData::EKind::GroupMask);
 	RootCanvas->ClipDataList.Add(Clip);
 	return Clip;
 }

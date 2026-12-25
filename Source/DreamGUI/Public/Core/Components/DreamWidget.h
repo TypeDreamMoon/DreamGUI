@@ -2481,6 +2481,7 @@ private:
 private:
 	friend class FDreamWidgetCustomization;
 	friend class UDreamCanvas;
+	void UpdateClipInternal(UDreamUIDataAsTexture* ClipDataTexture, TArray<TSharedPtr<FDreamUIClipData>>& ClipDataList, UDreamCanvas* ClipRoot);
 	friend class FDreamUIClipData;
 	friend class FDreamCanvasHierarchyOrderTest;
 	/** Swaps arranged geometry out of AnchorData around prefab serialization; raw access, no side effects. */

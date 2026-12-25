@@ -46,6 +46,9 @@ class DREAMGUI_API UDreamUIDataTexture : public UTexture
 public:
 	/** InWidth x InHeight pixels of InFormat, InBytesPerPixel bytes each, all zero. Once: a second call does nothing. */
 	void Initialize(int32 InWidth, int32 InHeight, EPixelFormat InFormat, int32 InBytesPerPixel);
+	/** Permanently disallow uploads and growth, for a zero row shared by independent canvases. */
+	void MakeReadOnly() { bReadOnly = true; }
+	bool IsReadOnly() const { return bReadOnly; }
 	/** InHeight rows, keeping every row there is and zeroing the new ones. It never shrinks. */
 	void Grow(int32 InHeight);
 	/** Write InUpdates, in the order given. */
@@ -75,4 +78,5 @@ private:
 	int32 Height = 0;
 	int32 BytesPerPixel = 0;
 	EPixelFormat DataFormat = PF_Unknown;
+	bool bReadOnly = false;
 };

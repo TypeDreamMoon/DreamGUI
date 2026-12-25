@@ -3,6 +3,8 @@
 
 #include "Core/DreamUIManager.h"
 #include "Core/DreamUIDataAsTexture.h"
+#include "Core/DreamUIDataTexture.h"
+#include "Core/DreamUIClipData.h"
 #include "Core/DreamUIRenderLayerTable.h"
 #include "Core/DreamUIRuntimeObject.h"
 #include "Core/DreamUIWorldContext.h"
@@ -569,6 +571,21 @@ UTexture* UDreamUIManagerWorldSubsystem::GetBuiltInRectBlockRowsTexture() const
 	UDreamRectBlockData* const Default = UDreamGUISettings::LoadSetting(UDreamGUISettings::Get()->DefaultRectBlockData, TEXT("DefaultRectBlockData"));
 	const TObjectPtr<UDreamUIDataAsTexture>* Found = Default != nullptr ? RectBlockDataRows.Find(Default) : nullptr;
 	return Found != nullptr && IsValid(Found->Get()) ? Found->Get()->GetDataTexture() : nullptr;
+}
+
+UTexture* UDreamUIManagerWorldSubsystem::GetEmptyClipTexture()
+{
+	if (!IsValid(EmptyClipTexture) && !HasTornDownWorld())
+	{
+		// Keep the full width and format of a real row even for materials that read row zero. Keep only the
+		// texture, never an allocator: no clip can claim or write the shared row.
+		UDreamUIDataAsTexture* Rows = NewObject<UDreamUIDataAsTexture>(this, NAME_None, DreamUI::RuntimeObjectFlags);
+		Rows->Init(FDreamUIClipData::BlockSizeInBytes, EDreamUIDataAsTexturePixelFormat::R32G32B32A32, 1);
+		UDreamUIDataTexture* Texture = CastChecked<UDreamUIDataTexture>(Rows->GetDataTexture());
+		Texture->MakeReadOnly();
+		EmptyClipTexture = Texture;
+	}
+	return EmptyClipTexture;
 }
 
 UDreamUIRenderLayerTable* UDreamUIManagerWorldSubsystem::GetRenderLayerTable()
