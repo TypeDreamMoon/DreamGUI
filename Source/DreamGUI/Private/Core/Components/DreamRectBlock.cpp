@@ -1333,6 +1333,19 @@ bool UDreamRectBlock::LineTraceUIRect(FDreamUIHitResult& OutHit, const FVector& 
 	return false;
 }
 
+bool UDreamRectBlock::TryUpdateVertexTint(FDreamUIGeometry& InGeometry)
+{
+	// A subclass may fill extra channels in OnUpdateGeometry. A simultaneous shape, style or gradient edit
+	// must get its usual row write even when the tint changes as well.
+	if (bNeedUpdateBlockData || CVarDreamUIRectTintOnly.GetValueOnGameThread() == 0 || GetClass() != StaticClass()
+		|| InGeometry.Vertices.Num() != 4 || InGeometry.OriginVertices.Num() != 4 || InGeometry.Triangles.Num() != 6)
+	{
+		return false;
+	}
+	FDreamUIGeometry::UpdateUIColor(&InGeometry, GetFinalColor());
+	return true;
+}
+
 void UDreamRectBlock::OnUpdateGeometry(FDreamUIGeometry& InGeo, bool InTriangleChanged, bool InVertexPositionChanged, bool InVertexUVChanged, bool InVertexColorChanged)
 {
 	auto Widget = GetWidget();

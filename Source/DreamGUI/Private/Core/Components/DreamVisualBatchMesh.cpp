@@ -309,6 +309,13 @@ void UDreamVisualBatchMesh::UpdateGeometry()
 		bUVChanged = true;
 		bColorChanged = true;
 	}
+	if (bColorChanged && !bTriangleChanged && !bLocalVertexPositionChanged && !bUVChanged && !pixelPerfectAffectTransform
+		&& MeshModifierArray.IsEmpty() && EdgeAntiAliasingPixel <= 0.0f && BuiltEdgeAntiAliasingPixel <= 0.0f
+		&& TryUpdateVertexTint(*UIGeometry))
+	{
+		// Transform, property and clip changes still run below, even on a frame that only tinted local vertices.
+		bColorChanged = false;
+	}
 	if (GetAnythingDirty() || pixelPerfectAffectTransform)
 	{
 		SCOPE_CYCLE_COUNTER(STAT_DreamUpdateGeometry);
@@ -550,10 +557,9 @@ void UDreamVisualBatchMesh::SetEdgeAntiAliasing(EDreamEdgeAntiAliasing Value)
 float UDreamVisualBatchMesh::GetEdgeAntiAliasingPixel()const
 {
 	// By default not under MSAA either: the samples smooth the outline already, and a strip on top only softens it.
-	if (EdgeAntiAliasing == EDreamEdgeAntiAliasing::Off
+	if (EdgeAntiAliasing == EDreamEdgeAntiAliasing::Off || !WantsEdgeAntiAliasing()
 		|| (EdgeAntiAliasing == EDreamEdgeAntiAliasing::Default
-			&& (!UDreamUISettings::GetEdgeAntiAliasing() || UDreamUISettings::GetMultisamplesInEffect() > 1))
-		|| !WantsEdgeAntiAliasing())
+			&& (!UDreamUISettings::GetEdgeAntiAliasing() || UDreamUISettings::GetMultisamplesInEffect() > 1)))
 	{
 		return 0.0f;
 	}

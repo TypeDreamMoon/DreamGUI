@@ -11,6 +11,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Core/Components/DreamWidget.h"
 #include "Core/DreamUIDataAsTexture.h"
+#include "Core/DreamUIGeometry.h"
 #include "Core/DreamUIManager.h"
 #include "Engine/World.h"
 #include "UObject/UnrealType.h"
@@ -103,9 +104,13 @@ bool FDreamRectTintRowsTest::RunTest(const FString& Parameters)
 	Canvas->SetRenderMode(EDreamRenderMode::WorldSpace_DreamUI);
 	UDreamWidget* Child = NewObject<UDreamWidget>(Scene.World, NAME_None, RF_Transient);
 	Child->SetSizeDelta(FVector2D(80, 40));
+	Child->SetRenderLayerMode(EDreamWidgetRenderLayer::Never);
 	Child->OnRegister();
 	Child->TrySetParent(Root, false);
 	UDreamRectBlock* Face = Child->CreateNewVisual<UDreamRectBlock>();
+	Face->SetSoftEdge(true);
+	Face->SetEnableOuterShadow(true);
+	Face->SetOuterShadowSize(4.0f);
 	auto Frame = [Manager]()
 	{
 		constexpr int32 RowWrites = static_cast<int32>(ECounter::DataTextureUpdates);
@@ -119,14 +124,35 @@ bool FDreamRectTintRowsTest::RunTest(const FString& Parameters)
 	Frame();
 	Frame();
 	const int64 Still = Frame();
+	const FDreamUIGeometry BeforeTint = *Face->GetGeometry();
 	Face->SetColor(FColor::Blue);
 	const int64 Recoloured = Frame();
+	const FDreamUIGeometry& Tinted = *Face->GetGeometry();
+	if (!TestEqual(TEXT("An established rect has a quad"), BeforeTint.Vertices.Num(), 4)
+		|| !TestEqual(TEXT("Tint keeps all four vertices"), Tinted.Vertices.Num(), 4)) return false;
+	TestTrue(TEXT("Tint preserves topology"), Tinted.Triangles == BeforeTint.Triangles);
+	for (int32 Index = 0; Index < 4; ++Index)
+	{
+		const auto& Vertex = Tinted.Vertices[Index];
+		const auto& Original = BeforeTint.Vertices[Index];
+		TestEqual(TEXT("The final tint reaches each vertex"), Vertex.Color, Face->GetFinalColor());
+		TestTrue(TEXT("Positions, sprite UVs and shape and widget row links stay intact"),
+			Vertex.Position == Original.Position && Vertex.TextureCoordinate[0] == Original.TextureCoordinate[0]
+			&& Vertex.TextureCoordinate[1] == Original.TextureCoordinate[1] && Vertex.TextureCoordinate[2] == Original.TextureCoordinate[2]
+			&& Vertex.TextureCoordinate[3] == Original.TextureCoordinate[3]);
+	}
 	IConsoleVariable* FastTint = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DreamUI.RectTintOnly"));
 	if (!TestNotNull(TEXT("Fast tint switch"), FastTint)) return false;
 	if (FastTint->GetInt() != 0)
 	{
 		TestEqual(TEXT("Vertex-only tint does not upload the shape"), Recoloured, Still);
 	}
+	Child->SetRenderTransformAngle(31.0f);
+	Face->SetColor(FColor::Red);
+	Frame();
+	TestTrue(TEXT("A tint and transform take effect in the same frame"),
+		Face->GetGeometry()->Vertices[0].Position != BeforeTint.Vertices[0].Position
+		&& Face->GetGeometry()->Vertices[0].Color == Face->GetFinalColor());
 	Face->SetBodyColor(FColor::Green);
 	Face->SetColor(FColor::White);
 	TestTrue(TEXT("Tint preserves a simultaneous body colour write"), Frame() > Still);

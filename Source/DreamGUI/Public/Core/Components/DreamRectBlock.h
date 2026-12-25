@@ -480,6 +480,7 @@ private:
 	virtual void OnUpdateGeometry(FDreamUIGeometry& InGeo, bool InTriangleChanged, bool InVertexPositionChanged, bool InVertexUVChanged, bool InVertexColorChanged)override;
 	virtual void MarkAllDirty()override;
 	virtual bool GetAnythingDirty() const override;
+	virtual bool TryUpdateVertexTint(FDreamUIGeometry& InGeometry) override;
 
 	void MarkNeedUpdateBlockData();
 	uint8 bNeedUpdateBlockData : 1;

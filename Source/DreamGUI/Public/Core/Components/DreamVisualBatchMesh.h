@@ -263,6 +263,11 @@ protected:
 
 	/** do anything before actually create or update geometry */
 	virtual void OnBeforeCreateOrUpdateGeometry();
+	/**
+	 * Update a tint directly on the existing vertices, before clearing the geometry. Only offered when no other
+	 * vertex data, modifiers or edge strips need rebuilding. False leaves the usual OnUpdateGeometry path in charge.
+	 */
+	virtual bool TryUpdateVertexTint(FDreamUIGeometry& InGeometry) { return false; }
 	/** fill and update ui geometry */
 	virtual void OnUpdateGeometry(FDreamUIGeometry& InGeo, bool InTriangleChanged, bool InVertexPositionChanged, bool InVertexUVChanged, bool InVertexColorChanged);
 	virtual uint8 GetFontMark_WidgetPropertyDataForMaterial(){return 0;}
