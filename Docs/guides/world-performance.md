@@ -82,6 +82,17 @@ The query always includes roots with unknown hit extents. It restores registrati
 tests, reads the channel live and retains world occlusion. On frequently changing content measure the cost of
 maintenance as well as the saved candidate tests.
 
+Inside a large canvas, `r.DreamUI.CanvasRayIndexMinVisuals` enables a separate local index at 512 visuals.
+Zero keeps the scan. Centred in-plane rotation and shrink can reuse conservative bounds. The index refits a
+small edit and falls back to a scan during bulk layout changes. Custom geometry with unknown extents remains
+eligible. Exact hit testing, the original registration order and world occlusion still decide the result.
+
+For one measurement interval subtract two `UDreamBaseRaycaster::GetCanvasRaycastStats()` snapshots.
+Compare `VisualsTested` with `Visuals` and check `IndexBuilds`, `IndexReuses` and `IndexRefits`.
+`GatherCycles` includes index maintenance and candidate gathering. Parallel roots contribute their own
+elapsed cycles, so use wall-clock frame time to judge the overall gain. Test both stationary and moving
+pointers, including a miss that becomes a hit while the pointer stays still.
+
 ## Inspect in play
 
 Run these console commands in a Development build or PIE. They are absent in Shipping.

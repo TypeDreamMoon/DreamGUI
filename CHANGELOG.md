@@ -13,6 +13,9 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### New
 
+- [Large canvases](Docs/guides/world-performance.md#pointer-cost) use a local ray index with conservative
+  motion bounds and scan fallback. Candidate diagnostics report index maintenance and the number of
+  visuals tested.
 - [World UI scheduling and batching](Docs/guides/world-performance.md) add opt-in panel LOD, projected label
   clustering and pooling, sparse bar and icon meshes, UE hardware instance streams, overlay diagnostics and
   self-contained CPU workloads. The world raycaster shares a spatial index across pointers.
