@@ -103,6 +103,37 @@ void MainVS(
 	Out.UV4 = TextureCoord4;
 }
 
+// The shared quad runs from -1 to 1. Its four corners use UpdateRectBlockVertex's index order and winding.
+// Rect shape rows stay per instance, even for a run crossing several canvases.
+void MainRectVS(
+	in float3 Quad : ATTRIBUTE0,
+	in float4 OriginAndRow : ATTRIBUTE1,
+	in float4 AxisUAndWidget : ATTRIBUTE2,
+	in float4 AxisVAndLayer : ATTRIBUTE3,
+	in float4 RectUV : ATTRIBUTE4,
+	in float4 SpriteUV : ATTRIBUTE5,
+	in half4 Color : ATTRIBUTE6,
+	out FDreamUIBaseVSToPS Out
+)
+{
+	float2 Corner = Quad.xy * 0.5 + 0.5;
+	float3 Position = OriginAndRow.xyz + Corner.x * AxisUAndWidget.xyz + Corner.y * AxisVAndLayer.xyz;
+	float3x3 LayerRotation;
+	float3 CanvasPosition = DreamUI_RenderLayerToCanvas(Position, AxisUAndWidget.w, LayerRotation);
+	Out.Position = mul(float4(CanvasPosition, 1.0), DreamUI_MVP);
+	Out.ScreenPosition = Out.Position;
+	Out.LocalPosition = CanvasPosition;
+#if COMPILER_GLSL_ES3_1 && !MOBILE_EMULATION
+	Color.rgba = Color.bgra;
+#endif
+	Out.Color = Color;
+	Out.UV0 = lerp(RectUV.xy, RectUV.zw, Corner);
+	Out.UV1 = float2(AxisUAndWidget.w, 0.0);
+	Out.UV2 = lerp(SpriteUV.xy, SpriteUV.zw, Corner);
+	Out.UV3 = float2(OriginAndRow.w, 0.0);
+	Out.UV4 = 0.0;
+}
+
 half3 DreamUIBase_GammaCorrect(half3 InColor, half4 GammaValues)
 {
 	half3 CorrectedColor = InColor;

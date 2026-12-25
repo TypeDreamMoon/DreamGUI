@@ -57,13 +57,13 @@ void DreamUIPipelines::InitCopyMeshRegion(FGraphicsPipelineStateInitializer& Ini
  * FDreamUIDrawCall::CanConsumeUIGeometryForBatchMesh.
  */
 void DreamUIPipelines::InitBuiltIn(FGraphicsPipelineStateInitializer& Init, ERHIFeatureLevel::Type FeatureLevel, FRHIVertexShader* InVertexShader, FRHIPixelShader* InPixelShader
-	, EDreamUIBlendMode BlendMode, bool bIsDepthValid, bool bReverseCulling)
+	, EDreamUIBlendMode BlendMode, bool bIsDepthValid, bool bReverseCulling, bool bRectInstances)
 {
 	FDreamUIRenderer::SetGraphicPipelineState_BlendDepthStencilRasterize(FeatureLevel, Init, BLEND_AlphaComposite
 		, false, true, false, bIsDepthValid, bReverseCulling
 	);
 	Init.BlendState = FDreamUIRenderer::GetBuiltInBlendState(BlendMode);
-	Init.BoundShaderState.VertexDeclarationRHI = GetDreamUIMeshVertexDeclaration();
+	Init.BoundShaderState.VertexDeclarationRHI = bRectInstances ? GetDreamUIRectInstanceDeclaration() : GetDreamUIMeshVertexDeclaration();
 	Init.BoundShaderState.VertexShaderRHI = InVertexShader;
 	Init.BoundShaderState.PixelShaderRHI = InPixelShader;
 	Init.PrimitiveType = EPrimitiveType::PT_TriangleList;
@@ -209,6 +209,7 @@ void DreamUIPipelines::CollectRenderer(FCollector& Collector)
 	// The built-in shader (FDreamUIRenderer::DrawBuiltInBatch): each permutation it draws with, each blend mode as the
 	// draw resolves it, with and without a layer's depth test. Helper geometry's plain-colour permutation is the gizmo's.
 	const TShaderRef<FDreamUIBaseVS> BaseVertexShader = Collector.Find<FDreamUIBaseVS>();
+	const TShaderRef<FDreamUIRectVS> RectVertexShader = Collector.Find<FDreamUIRectVS>();
 	for (int32 Bits = 0; Bits < 8 && BaseVertexShader.IsValid(); ++Bits)
 	{
 		const bool bBlendDepth = (Bits & 1) != 0;
@@ -237,13 +238,23 @@ void DreamUIPipelines::CollectRenderer(FCollector& Collector)
 			{
 				FGraphicsPipelineStateInitializer Init;
 				InitBuiltIn(Init, Collector.FeatureLevel, BaseVertexShader.GetVertexShader(), PixelShader.GetPixelShader(), Drawn, bIsDepthValid, false);
-				if (bIsDepthValid)
+				auto AddPipeline = [&]()
 				{
-					Collector.Add(Init, Collector.DepthTestedTargets, EPSOPrecachePriority::Low, 1, &Collector.DepthTarget);
-				}
-				else
+					if (bIsDepthValid)
+					{
+						Collector.Add(Init, Collector.DepthTestedTargets, EPSOPrecachePriority::Low, 1, &Collector.DepthTarget);
+					}
+					else
+					{
+						Collector.Add(Init, Collector.AnyTargets, Priority);
+					}
+				};
+				AddPipeline();
+				if (RectVertexShader.IsValid() && Asked == EDreamUIBlendMode::Alpha && !bBackdrop)
 				{
-					Collector.Add(Init, Collector.AnyTargets, Priority);
+					InitBuiltIn(Init, Collector.FeatureLevel, RectVertexShader.GetVertexShader(), PixelShader.GetPixelShader(),
+						Drawn, bIsDepthValid, false, true);
+					AddPipeline();
 				}
 			}
 		}

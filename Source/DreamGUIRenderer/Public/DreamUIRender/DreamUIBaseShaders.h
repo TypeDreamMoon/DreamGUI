@@ -130,6 +130,22 @@ public:
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) { return true; }
 };
 
+/** Same projection, layer lookup and pixel shader as FDreamUIBaseVS, with one record per rectangle. */
+class DREAMGUIRENDERER_API FDreamUIRectVS : public FGlobalShader
+{
+public:
+	DECLARE_GLOBAL_SHADER(FDreamUIRectVS);
+	SHADER_USE_PARAMETER_STRUCT(FDreamUIRectVS, FGlobalShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER(FMatrix44f, DreamUI_MVP)
+		SHADER_PARAMETER_TEXTURE(Texture2D, DreamUI_RenderLayerTable)
+		SHADER_PARAMETER_TEXTURE(Texture2D, DreamUI_RenderLayerWidgetData)
+	END_SHADER_PARAMETER_STRUCT()
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+};
+
 /**
  * Pixel shader of the built-in UI pass. Permutations: depth blend against the scene (world-space
  * canvases) and its multi-sample depth fade, the same two the material-based path has.

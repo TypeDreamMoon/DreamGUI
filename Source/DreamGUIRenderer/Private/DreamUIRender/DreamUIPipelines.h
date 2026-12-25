@@ -118,7 +118,7 @@ namespace DreamUIPipelines
 	void InitCopyMeshRegion(FGraphicsPipelineStateInitializer& Init, FGlobalShaderMap* ShaderMap, bool bColorCorrect);
 	/** The built-in shader's (FDreamUIRenderer::DrawBuiltInBatch); its shaders are the draw's, which caches them. */
 	void InitBuiltIn(FGraphicsPipelineStateInitializer& Init, ERHIFeatureLevel::Type FeatureLevel, FRHIVertexShader* InVertexShader, FRHIPixelShader* InPixelShader
-		, EDreamUIBlendMode BlendMode, bool bIsDepthValid, bool bReverseCulling);
+		, EDreamUIBlendMode BlendMode, bool bIsDepthValid, bool bReverseCulling, bool bRectInstances = false);
 	/** The MSAA resolve's (FDreamUIRenderer's DreamUIResolveColor pass): InNumSamples is the source's, 2, 4 or 8. */
 	void InitResolve(FGraphicsPipelineStateInitializer& Init, FGlobalShaderMap* ShaderMap, uint32 InNumSamples);
 	/** A group composited onto what is under it (DreamUICompositor.cpp). */

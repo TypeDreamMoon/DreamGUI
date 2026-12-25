@@ -730,15 +730,42 @@ namespace DreamUIRendererLocal
 		}
 	};
 
-	/** What one collection is about to draw -- its batches from InFirst on -- into the frame's counters. */
-	void CountCollected(const FCollectedMeshBatches& InCollected, int32 InFirst = 0)
+	/** A static section can present the very same buffer on every frame. Only the render thread fills this cache. */
+	FBufferRHIRef UploadRectInstances(FRHICommandListBase& RHICmdList, TConstArrayView<FDreamUIRectInstance> Instances)
+	{
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceUploadBytes,
+			static_cast<int64>(Instances.Num()) * sizeof(FDreamUIRectInstance));
+		return UE::RHIResourceUtils::CreateVertexBufferFromArray(
+			RHICmdList, TEXT("DreamUIRectInstances"), EBufferUsageFlags::Static, Instances);
+	}
+
+	/** Prepare only the batches a pass actually covers. These are already ordered and culled for this view. */
+	void PrepareDraws(FRHICommandListBase& RHICmdList, const FSceneViewFamily& Family,
+		TArray<FDreamUIMeshBatchContainer>& Batches, int32 First, int32 End)
 	{
 		int64 Vertices = 0;
-		for (int32 Index = InFirst; Index < InCollected.Batches.Num(); ++Index)
+		int64 Draws = 0;
+		for (int32 Index = First; Index < End; ++Index)
 		{
-			Vertices += InCollected.Batches[Index].NumVerts;
+			FDreamUIMeshBatchContainer& Batch = Batches[Index];
+			++Draws;
+			Vertices += Batch.NumVerts;
+			if (Batch.CanDrawRectInstances(Family))
+			{
+				const auto& Instances = Batch.State->RectInstances->Instances;
+				if (!Batch.State->RectInstanceStream.IsValid())
+				{
+					Batch.State->RectInstanceStream = UploadRectInstances(RHICmdList, MakeConstArrayView(Instances));
+				}
+				Batch.RectInstanceBuffer = Batch.State->RectInstanceStream;
+				Batch.NumRectInstances = Instances.Num();
+			}
+			else if (Batch.State.IsValid() && Batch.State->RectInstances)
+			{
+				DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceFallbackSections, 1);
+			}
 		}
-		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::BatchesRecorded, InCollected.Batches.Num() - InFirst);
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::BatchesRecorded, Draws);
 		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::VerticesRecorded, Vertices);
 	}
 
@@ -1006,15 +1033,25 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 		}
 	}
 
-	// Set only when it differs from the one the pass's last built-in draw set: nothing else of it changes between draws.
-	if (InOutCache == nullptr || !InOutCache->Pipeline.Matches(BlendMode, bIsDepthValid, Mesh.ReverseCulling, Permutation, NumSamples))
+	const bool bRectInstances = Batch.NumRectInstances > 0;
+	TShaderRef<FDreamUIRectVS> RectVertexShader;
+	if (bRectInstances)
 	{
-		DreamUIPipelines::InitBuiltIn(GraphicsPSOInit, FeatureLevel, VertexShader.GetVertexShader(), PixelShader.GetPixelShader(), BlendMode, bIsDepthValid, Mesh.ReverseCulling);
+		RectVertexShader = TShaderMapRef<FDreamUIRectVS>(GetGlobalShaderMap(FeatureLevel));
+	}
+	// The pixel permutation may be shared, but changing the vertex declaration or vertex shader changes the pipeline.
+	const int32 PipelinePermutation = Permutation | (bRectInstances ? 8 : 0);
+	// Set only when it differs from the one the pass's last built-in draw set: nothing else of it changes between draws.
+	if (InOutCache == nullptr || !InOutCache->Pipeline.Matches(BlendMode, bIsDepthValid, Mesh.ReverseCulling, PipelinePermutation, NumSamples))
+	{
+		DreamUIPipelines::InitBuiltIn(GraphicsPSOInit, FeatureLevel,
+			bRectInstances ? RectVertexShader.GetVertexShader() : VertexShader.GetVertexShader(),
+			PixelShader.GetPixelShader(), BlendMode, bIsDepthValid, Mesh.ReverseCulling, bRectInstances);
 		GraphicsPSOInit.NumSamples = NumSamples;
 		SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0, EApplyRendertargetOption::CheckApply);
 		if (InOutCache != nullptr)
 		{
-			InOutCache->Pipeline.Remember(BlendMode, bIsDepthValid, Mesh.ReverseCulling, Permutation, NumSamples);
+			InOutCache->Pipeline.Remember(BlendMode, bIsDepthValid, Mesh.ReverseCulling, PipelinePermutation, NumSamples);
 		}
 	}
 
@@ -1027,11 +1064,23 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 
 	// Model-view-projection in double precision, demoted once.
 	const FMatrix ViewProjection = DreamGUICompat::WorldToClip(View.ViewMatrices);
-	FDreamUIBaseVS::FParameters VSParameters;
-	VSParameters.DreamUI_MVP = FMatrix44f(Batch.LocalToWorld * ViewProjection);
-	VSParameters.DreamUI_RenderLayerTable = TextureOrFallback(Params.RenderLayerTableRHI.GetReference(), GBlackTexture);
-	VSParameters.DreamUI_RenderLayerWidgetData = TextureOrFallback(Params.WidgetDataTextureRHI.GetReference(), GBlackTexture);
-	SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), VSParameters);
+	auto SetVertexParameters = [&](auto& Shader, auto& VSParameters)
+	{
+		VSParameters.DreamUI_MVP = FMatrix44f(Batch.LocalToWorld * ViewProjection);
+		VSParameters.DreamUI_RenderLayerTable = TextureOrFallback(Params.RenderLayerTableRHI.GetReference(), GBlackTexture);
+		VSParameters.DreamUI_RenderLayerWidgetData = TextureOrFallback(Params.WidgetDataTextureRHI.GetReference(), GBlackTexture);
+		SetShaderParameters(RHICmdList, Shader, Shader.GetVertexShader(), VSParameters);
+	};
+	if (bRectInstances)
+	{
+		FDreamUIRectVS::FParameters VSParameters;
+		SetVertexParameters(RectVertexShader, VSParameters);
+	}
+	else
+	{
+		FDreamUIBaseVS::FParameters VSParameters;
+		SetVertexParameters(VertexShader, VSParameters);
+	}
 	auto SamplerOrBilinear = [](FRHISamplerState* InSampler) -> FRHISamplerState*
 	{
 		return InSampler != nullptr ? InSampler : TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
@@ -1066,6 +1115,17 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 	PSParameters.DreamUI_BackdropTex = bBackdrop ? InBackdrop->Texture : GBlackTexture->TextureRHI.GetReference();
 	SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PSParameters);
 
+	if (bRectInstances)
+	{
+		// The section's first six indices are the validated quad (0,3,2,0,1,3), with the original winding.
+		RHICmdList.SetStreamSource(0, GDreamUIFullScreenQuadVertexBuffer.VertexBufferRHI, 0);
+		RHICmdList.SetStreamSource(1, Batch.RectInstanceBuffer, 0);
+		RHICmdList.DrawIndexedPrimitive(Batch.GetIndexBuffer(), 0, 0, 4, 0, 2, Batch.NumRectInstances);
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceDraws, 1);
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstances, Batch.NumRectInstances);
+		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceSections, Batch.NumRectSections);
+		return;
+	}
 	RHICmdList.SetStreamSource(0, Batch.GetVertexBuffer(), 0);
 	RHICmdList.DrawIndexedPrimitive(Batch.GetIndexBuffer(), 0, 0, Batch.NumVerts, 0, Mesh.Elements[0].NumPrimitives, Mesh.Elements[0].NumInstances);
 }
@@ -1636,6 +1696,11 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 				const FIntRect PassViewport = Stack.GetCurrentViewport();
 				const uint8 PassSamples = Frame.NumSamples;
 				const bool bOpaqueBackdrop = Stack.IsBackdropOpaque();
+				for (const FMeshDrawRun& Run : InDraws->Runs)
+				{
+					DreamUIRendererLocal::PrepareDraws(GraphBuilder.RHICmdList, *RenderView->Family,
+						InDraws->Collected->Batches, Run.FirstBatch, Run.EndBatch);
+				}
 				auto* PassParameters = GraphBuilder.AllocParameters<FDreamUIWorldRenderPSParameter>();
 				PassParameters->SceneDepthTex = SceneDepth;
 				PassParameters->BackdropTexture = InBackdrop;
@@ -1902,7 +1967,6 @@ void FDreamUIRenderer::RecordWorldSpace_RenderThread(FRDGBuilder& GraphBuilder, 
 								FDreamUIMeshElementCollector MeshCollector(RenderView->GetFeatureLevel(), Collected.Allocator, GraphBuilder.RHICmdList);
 								RenderPrimitiveItem.Primitive->DreamUI_GetMeshElements(*RenderView->Family, MeshCollector, RenderPrimitiveItem, Collected.Batches);
 							}
-							DreamUIRendererLocal::CountCollected(Collected, FirstBatch);
 							if (DreamUIRendererLocal::DrawsThroughAMaterial(Collected, bRenderWireframe, FirstBatch))
 							{
 								MakeViewUniformBuffer();
@@ -2364,7 +2428,7 @@ void FDreamUIRenderer::RecordScreenSpaceLayer_RenderThread(FRDGBuilder& GraphBui
 				FDreamUIMeshElementCollector MeshCollector(RenderView->GetFeatureLevel(), Collected->Allocator, GraphBuilder.RHICmdList);
 				RenderSequenceItem.Primitive->DreamUI_GetMeshElements(*RenderView->Family, MeshCollector, RenderSequenceItem, Collected->Batches);
 			}
-			DreamUIRendererLocal::CountCollected(*Collected);
+			DreamUIRendererLocal::PrepareDraws(GraphBuilder.RHICmdList, *RenderView->Family, Collected->Batches, 0, Collected->Batches.Num());
 			if (DreamUIRendererLocal::DrawsThroughAMaterial(*Collected, bRenderWireframe))
 			{
 				MakeViewUniformBuffer();

@@ -1,6 +1,8 @@
 ﻿// Copyright 2019-Present LexLiu. All Rights Reserved.
 
 #include "DreamUIRender/DreamUIMeshVertex.h"
+#include "DreamUIRender/DreamUIPostProcessVertex.h"
+#include "DreamUIRender/DreamUIRectInstance.h"
 #include "RHIResourceUtils.h"
 #include "RHI.h"
 
@@ -48,4 +50,35 @@ void FDreamUIMeshVertexBuffer::InitRHI(FRHICommandListBase& RHICmdList)
 	{
 		Vertices.Empty();
 	}
+}
+
+void FDreamUIRectInstanceDeclaration::MakeElements(FVertexDeclarationElementList& OutElements)
+{
+	OutElements.Reset();
+	constexpr uint16 Stride = sizeof(FDreamUIRectInstance);
+	OutElements.Add(FVertexElement(0, STRUCT_OFFSET(FDreamUIPostProcessVertex, Position), VET_Float3, 0, sizeof(FDreamUIPostProcessVertex)));
+	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, OriginAndRow), VET_Float4, 1, Stride, true));
+	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, AxisUAndWidget), VET_Float4, 2, Stride, true));
+	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, AxisVAndLayer), VET_Float4, 3, Stride, true));
+	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, RectUV), VET_Float4, 4, Stride, true));
+	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, SpriteUV), VET_Float4, 5, Stride, true));
+	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, Color), VET_Color, 6, Stride, true));
+}
+
+void FDreamUIRectInstanceDeclaration::InitRHI(FRHICommandListBase& RHICmdList)
+{
+	FVertexDeclarationElementList Elements;
+	MakeElements(Elements);
+	VertexDeclarationRHI = RHICreateVertexDeclaration(Elements);
+}
+
+void FDreamUIRectInstanceDeclaration::ReleaseRHI()
+{
+	VertexDeclarationRHI.SafeRelease();
+}
+
+TGlobalResource<FDreamUIRectInstanceDeclaration> GDreamUIRectInstanceDeclaration;
+FVertexDeclarationRHIRef& GetDreamUIRectInstanceDeclaration()
+{
+	return GDreamUIRectInstanceDeclaration.VertexDeclarationRHI;
 }

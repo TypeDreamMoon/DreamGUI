@@ -58,6 +58,11 @@ namespace DreamUIRenderStats
 			TEXT("FontAtlasUploadBytes"),
 			TEXT("GroupsComposited"),
 			TEXT("BackdropCopies"),
+			TEXT("RectInstanceDraws"),
+			TEXT("RectInstances"),
+			TEXT("RectInstanceSections"),
+			TEXT("RectInstanceFallbackSections"),
+			TEXT("RectInstanceUploadBytes"),
 		};
 		static_assert(UE_ARRAY_COUNT(CounterNames) == CounterCount, "every counter has its name");
 	}

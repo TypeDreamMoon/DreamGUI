@@ -97,6 +97,15 @@ namespace DreamUIRenderStats
 		GroupsComposited,
 		/** Render thread: copies of what is behind, made for a draw or a group to blend over. */
 		BackdropCopies,
+		/** RHI recording: indexed hardware instance draws and rectangle instances submitted by them. */
+		RectInstanceDraws,
+		RectInstances,
+		/** Logical sections represented by those instance draws. One draw may span several world canvases. */
+		RectInstanceSections,
+		/** Packed sections drawn as ordinary meshes in this view. */
+		RectInstanceFallbackSections,
+		/** Bytes uploaded to instance vertex streams. Reusing a cached stream adds nothing. */
+		RectInstanceUploadBytes,
 		Num
 	};
 

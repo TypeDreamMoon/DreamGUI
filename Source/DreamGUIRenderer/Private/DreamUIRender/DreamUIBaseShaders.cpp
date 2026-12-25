@@ -1,6 +1,7 @@
 // Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
 
 #include "DreamUIRender/DreamUIBaseShaders.h"
+#include "RenderUtils.h"
 
 #include "Engine/Texture.h"
 #include "RenderingThread.h"
@@ -52,5 +53,11 @@ void FDreamUIBuiltInDrawParams::ResolveTextures_RenderThread(const FDreamUIBuilt
 	MaskSampler1RHI = Sampler(InTextures.MaskTexture1);
 }
 
+bool FDreamUIRectVS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+{
+	return IsFeatureLevelSupported(Parameters.Platform, ERHIFeatureLevel::SM5);
+}
+
+IMPLEMENT_GLOBAL_SHADER(FDreamUIRectVS, "/Plugin/DreamGUI/Private/DreamUIBase.usf", "MainRectVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDreamUIBaseVS, "/Plugin/DreamGUI/Private/DreamUIBase.usf", "MainVS", SF_Vertex);
 IMPLEMENT_GLOBAL_SHADER(FDreamUIBasePS, "/Plugin/DreamGUI/Private/DreamUIBase.usf", "MainPS", SF_Pixel);

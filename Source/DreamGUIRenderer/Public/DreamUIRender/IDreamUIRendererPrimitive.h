@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "SceneManagement.h"
+#include "SceneView.h"
 #include "MeshBatch.h"
 #include "RHIResources.h"
 #include "GlobalShader.h"
@@ -40,6 +41,8 @@ class FDreamUISectionDrawState : public FRefCountedObject
 {
 public:
 	FDreamUIRectInstanceSectionPtr RectInstances;
+	/** Only the collecting render thread touches this cache. Each pass takes a reference of its own. */
+	mutable FBufferRHIRef RectInstanceStream;
 	FBufferRHIRef VertexBufferRHI;
 	/**
 	 * The index buffer to draw with. Mesh.Elements[0].IndexBuffer points into the section proxy that owns it, which a
@@ -64,6 +67,10 @@ struct FDreamUIMeshBatchContainer
 	/** See FDreamUISectionDrawState: one reference for the section's buffers and built-in parameters. */
 	TRefCountPtr<const FDreamUISectionDrawState> State;
 	int32 NumVerts = 0;
+	/** Bound in addition to the shared four corners. Empty for a draw of the ordinary section mesh. */
+	FBufferRHIRef RectInstanceBuffer;
+	int32 NumRectInstances = 0;
+	int32 NumRectSections = 1;
 	/** Drawn with the built-in UI shader instead of Mesh.MaterialRenderProxy: the section's say, in any view but a wireframe. */
 	bool bBuiltIn = false;
 	/** Primitive transform, for the built-in path (the material path reads it from the primitive uniform buffer). */
@@ -82,6 +89,13 @@ struct FDreamUIMeshBatchContainer
 
 	FDreamUIMeshBatchContainer() {}
 
+	bool CanDrawRectInstances(const FSceneViewFamily& Family) const
+	{
+		return State.IsValid() && State->RectInstances && bBuiltIn && GetBuiltIn().BlendMode == EDreamUIBlendMode::Alpha
+			&& Family.GetFeatureLevel() >= ERHIFeatureLevel::SM5 && Family.ViewMode != VMI_Wireframe
+			&& !Family.EngineShowFlags.MeshEdges && !Mesh.bWireframe
+			&& State->RectInstances->Instances.Num() * 4 == NumVerts;
+	}
 	const FDreamUIBuiltInDrawParams& GetBuiltIn() const { return State->BuiltIn; }
 	FRHIBuffer* GetVertexBuffer() const { return State->VertexBufferRHI; }
 	FRHIBuffer* GetIndexBuffer() const { return State->IndexBufferRHI; }
