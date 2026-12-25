@@ -118,6 +118,8 @@ protected:
 	TSharedPtr<FDreamUIGeometry> UIGeometry = nullptr;
 	/** The last copy GetGeometryForBatching made. */
 	TSharedPtr<const FDreamUIGeometry> GeometryForBatching;
+	/** One small snapshot's storage, recycled only after the last submit, section and batching reader released it. */
+	TSharedPtr<struct FDreamUIRetiredGeometry> RetiredGeometry;
 	
 	/** Will any geometry modifier change these data? */
 	void GeometryModifierWillChangeVertexData(bool& OutTriangleIndices, bool& OutVertexPosition, bool& OutUV, bool& OutColor);

@@ -4,6 +4,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/IConsoleManager.h"
 
 #include "Core/Components/DreamCanvas.h"
 #include "Core/Components/DreamVisualBatchMesh.h"
@@ -346,6 +347,46 @@ bool FDreamDrawCallRefreshLeavesUnchangedDrawCallsTest::RunTest(const FString& P
 	TestTrue(TEXT("...and the draw call holds the visual's new copy"), DrawCall.BatchMeshGeometryArray[1] == Second->GetGeometryForBatching());
 	TestTrue(TEXT("...whose triangles are the ones the buffer has"), DrawCall.bTrianglesAsBuilt);
 	TestFalse(TEXT("Asked again with nothing new, it has nothing to do"), DrawCall.CopyBatchMeshGeometry());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamDrawCallSnapshotLifetimeTest,
+	"DreamGUI.Canvas.OnlyReleasedGeometrySnapshotsCanLendTheirStorageToANewTint",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamDrawCallSnapshotLifetimeTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamDrawCallPipelineTestLocal;
+	IConsoleVariable* Recycle = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DreamUI.RecycleGeometrySnapshots"));
+	if (!TestNotNull(TEXT("Snapshot recycling switch"), Recycle)) return false;
+	UDreamVisualBatchMesh* Visual = MakeVisualWithGeometry(MakeQuad(FVector2D(-10.0, -10.0), FVector2D(10.0, 10.0)));
+	const auto Initial = Visual->GetGeometryForBatching();
+	auto Tint = [Visual](FColor Color)
+	{
+		FDreamUIGeometry::UpdateUIColor(Visual->GetGeometry(), Color);
+		return Visual->GetGeometryForBatching();
+	};
+	auto Red = Tint(FColor::Red);
+	const auto Blue = Tint(FColor::Blue);
+	const auto Green = Tint(FColor::Green);
+	TestTrue(TEXT("An old batch retains the original colours"),
+		Initial->Vertices[0].Color == FColor::White && Red->Vertices[1].Color == FColor::Red
+		&& Blue->Vertices[2].Color == FColor::Blue && Green->Vertices[3].Color == FColor::Green);
+	const UPTRINT Vertices = reinterpret_cast<UPTRINT>(Red->Vertices.GetData());
+	const UPTRINT Triangles = reinterpret_cast<UPTRINT>(Red->Triangles.GetData());
+	const TWeakPtr<const FDreamUIGeometry> Released = Red;
+	Red.Reset();
+	TestFalse(TEXT("The last reader has released the red snapshot"), Released.IsValid());
+	const auto Yellow = Tint(FColor::Yellow);
+	if (Recycle->GetInt() != 0)
+	{
+		TestTrue(TEXT("The released buffers were reused"),
+			Vertices == reinterpret_cast<UPTRINT>(Yellow->Vertices.GetData()) && Triangles == reinterpret_cast<UPTRINT>(Yellow->Triangles.GetData()));
+	}
+	TestFalse(TEXT("Storage reuse cannot revive an expired snapshot"), Released.Pin().IsValid());
+	TestTrue(TEXT("Another reader still sees blue"), Blue->Vertices[0].Color == FColor::Blue);
+	TestTrue(TEXT("The newest snapshot matches a full prepare"), Visual->GetGeometry()->MatchesDataForPrepare(*Yellow));
 	return true;
 }
 
