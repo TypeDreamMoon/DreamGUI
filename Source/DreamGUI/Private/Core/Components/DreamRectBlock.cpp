@@ -4,6 +4,7 @@
 #include "Core/Components/DreamRectBlock.h"
 #include "Core/DreamUIManager.h"
 #include "Engine/World.h"
+#include "SceneInterface.h"
 #include "Core/DreamUIWorldContext.h"
 #include "Core/DreamGUISettings.h"
 #include "Core/DreamUISettings.h"
@@ -597,13 +598,20 @@ void UDreamRectBlock::SetUseRectInstancing(bool bEnabled)
 
 bool UDreamRectBlock::IsRectInstanceEligible() const
 {
+	// This runs for every colour or transform update. Registration already loaded the data asset, so never
+	// TryLoad a settings path here. The section builder also checks the material actually resolved for the quad.
 	if (!bUseRectInstancing || GetBlendMode() != EDreamUIBlendMode::Alpha || !MeshModifierArray.IsEmpty()
-		|| DataStartPosition < 0 || IsMeltedIntoShapeBlend() || !IsDrawnByBuiltInShader())
+		|| MaterialOverride != nullptr || DataStartPosition < 0 || IsMeltedIntoShapeBlend()
+		|| !DataRows || !RectBlockData || DataRows.Get() == RectBlockData.Get()
+		|| RectBlockData.Get() != UDreamGUISettings::Get()->DefaultRectBlockData.Get())
 	{
 		return false;
 	}
-	const UWorld* World = GetWidget()->GetWorld();
-	return World != nullptr && World->GetFeatureLevel() >= ERHIFeatureLevel::SM5;
+	const UDreamWidget* Widget = GetWidget();
+	const UDreamCanvas* Canvas = Widget ? Widget->GetRenderCanvas() : nullptr;
+	const UWorld* World = Widget ? Widget->GetWorld() : nullptr;
+	return World && World->Scene && World->Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM5
+		&& Canvas && UDreamUISettings::GetUseBuiltInUIShader() && Canvas->IsRenderByDreamUIRendererOrUERenderer();
 }
 
 void UDreamRectBlock::OnBeforeCreateOrUpdateGeometry()

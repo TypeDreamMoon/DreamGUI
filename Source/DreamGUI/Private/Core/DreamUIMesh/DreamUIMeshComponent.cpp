@@ -76,6 +76,8 @@ struct FDreamUISectionProxy_Mesh : public FDreamUIRenderSectionProxy
 	FStaticMeshVertexBuffers VertexBuffers;
 	FDreamUIMeshVertexBuffer DreamUIVertexBuffers;
 	FDreamUIRectInstanceSectionPtr RectInstances;
+	/** The CPU mirror is current. Only a non-instanced view still needs it in the ordinary vertex buffer. */
+	bool bMeshUploadPending = false;
 	/** Index buffer for this section */
 	FDreamUIMeshIndexBuffer IndexBuffer;
 	/** Vertex factory for this section */
@@ -915,10 +917,16 @@ public:
 					Read += Run.Value;
 				}
 			}
-			const uint32 VertexDataLength = Section->ValidVerticesCount * sizeof(FDreamUIMeshVertex);
-			void* VertexBufferData = RHICmdList.LockBuffer(Section->DreamUIVertexBuffers.VertexBufferRHI, 0, VertexDataLength, RLM_WriteOnly);
-			FMemory::Memcpy(VertexBufferData, Held.GetData(), VertexDataLength);
-			RHICmdList.UnlockBuffer(Section->DreamUIVertexBuffers.VertexBufferRHI);
+			// A wall of independent roots should not lock a dynamic RHI buffer for every four vertices as well
+			// as sending the instance stream. Keep the regular vertices for a debug view or a material change.
+			Section->bMeshUploadPending = Section->RectInstances.IsValid();
+			if (!Section->bMeshUploadPending)
+			{
+				const uint32 VertexDataLength = Section->ValidVerticesCount * sizeof(FDreamUIMeshVertex);
+				void* VertexBufferData = RHICmdList.LockBuffer(Section->DreamUIVertexBuffers.VertexBufferRHI, 0, VertexDataLength, RLM_WriteOnly);
+				FMemory::Memcpy(VertexBufferData, Held.GetData(), VertexDataLength);
+				RHICmdList.UnlockBuffer(Section->DreamUIVertexBuffers.VertexBufferRHI);
+			}
 		}
 		if (bNeedsUERendererSectionData)
 		{
@@ -951,7 +959,8 @@ public:
 		Section->ValidVerticesCount = NumVerts;
 		Section->bCanRender = true;
 		//vertex buffer
-		if (bIsSupportDreamUIRenderer)
+		Section->bMeshUploadPending = Section->RectInstances.IsValid();
+		if (bIsSupportDreamUIRenderer && !Section->bMeshUploadPending)
 		{
 			uint32 VertexDataLength = NumVerts * sizeof(FDreamUIMeshVertex);
 			void* VertexBufferData = RHICmdList.LockBuffer(Section->DreamUIVertexBuffers.VertexBufferRHI, 0, VertexDataLength, RLM_WriteOnly);
@@ -1069,6 +1078,15 @@ public:
 			MeshBatchContainer.NumVerts = Section->ValidVerticesCount;
 			// A wireframe is drawn through its material, and still places a render layer's vertices through the textures.
 			MeshBatchContainer.bBuiltIn = Section->BuiltIn.bEnabled && !bWireframe;
+			if (Section->bMeshUploadPending && !MeshBatchContainer.CanDrawRectInstances(ViewFamily))
+			{
+				// This view took the fallback. A separate buffer also leaves a prior view's recorded draw intact.
+				auto& Buffer = Section->DreamUIVertexBuffers;
+				Buffer.VertexBufferRHI = UE::RHIResourceUtils::CreateVertexBufferFromArray(Collector.GetRHICommandList(),
+					TEXT("DreamUIRectMeshFallback"), EBufferUsageFlags::Dynamic, MakeConstArrayView(Buffer.Vertices));
+				Section->bMeshUploadPending = false;
+				MeshBatchContainer.State = Section->GetDrawState();
+			}
 			// The primitive uniform buffer above stays the root's: a render layer's row of the table is applied ahead of it.
 			MeshBatchContainer.LocalToWorld = LocalToWorld;
 			MeshBatchContainer.BackdropBounds = Section->BackdropBounds;
