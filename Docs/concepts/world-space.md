@@ -153,6 +153,42 @@ UDreamUIBPLibrary::AttachWidgetToSceneComponent(Panel, GetRootComponent());
 For a widget Blueprint class, adding a `UDreamWorldWidgetComponent` to the actor and calling `SetWidgetClass` is less work:
 the component looks after the size, the pivot, the backend and the channel.
 
+## Inspecting an object in the level
+
+A pointer can start on a rigid mesh, open a wheel there and then interact with the wheel through
+the normal world raycaster. The following native helpers do not require a physics body or a render target.
+
+1. Add `DreamGUIExtensions` to the consumer's dependencies. Include `Extensions/DreamSurfacePicker.h`.
+   Build one `FDreamSurfacePicker` from local positions, triangle indices and optional integer tags.
+   Include occluding faces such as windows. Trace with the current component transform and choose an
+   action **after** finding the nearest face across components. A change in local geometry calls for a
+   new snapshot. Rigid motion only needs an updated transform.
+2. Retain the component and the hit's local point. Transform that point back to the world as the part
+   moves. `FDreamWorldGuide::FacePoint` in `Extensions/DreamWorldGuide.h` gives a view-aligned pose
+   with clearance along the sight line. Use the projection's focal length in design units for a
+   constant apparent size. In stereo, use a common head pose for both eyes. It returns false for
+   points behind the view. The caller owns visibility, dismissal and obstruction checks.
+3. For scale marks, append strokes, arcs and ticks to an `FDreamWorldGuide` and pass `GetItems()` to
+   a `UDreamWorldBatch`. These are non-interactive quads in local Y/Z. A fresh guide starts at ID zero
+   unless given a different first ID. Clear an existing batch if a replacement has fewer items.
+4. For an animated command wheel, add `DreamGUIControls` and include `Controls/DreamRingReveal.h`.
+   Drive `FDreamRingReveal::Apply(Menu, Phase, FirstIndex)` from zero to one. Reverse the phase with
+   the chosen index to let that wedge disappear last. The helper animates the stock wedges' render
+   scale and opacity. Keep the parent panel non-raycastable until the reveal finishes and disable it
+   during dismissal. The menu's own Open and Close still own focus and its whole-wheel animation.
+
+```cpp
+FDreamSurfaceHit Hit;
+if (Picker.Trace(RayOrigin, RayDirection, ComponentTransform, 5000., Hit))
+{
+    // Hit.Distance is in world units, even with nonuniform component scale.
+    const FVector Anchor = ComponentTransform.TransformPosition(Hit.LocalPoint);
+    FTransform Facing;
+    if (FDreamWorldGuide::FacePoint(Eye, CameraRotation, Anchor, FocalUnits, 8., Facing))
+        MenuMount->SetWorldTransform(Facing);
+}
+```
+
 ## Level Sequence
 
 An `ADreamWorldWidgetActor` can be possessed by a Level Sequence directly, and `WidgetOpacity`, `WidgetOffset` and

@@ -13,6 +13,9 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### New
 
+- [Object inspection](Docs/concepts/world-space.md#inspecting-an-object-in-the-level) adds native rigid mesh picking,
+  camera-facing anchors, batched guide lines and an optional staggered reveal for ring menus.
+
 - [Shared rectangle clocks](Docs/concepts/animation.md#rectangle-clocks) animate angle, scale, colour and
   pulses on eligible hardware instances. CPU sampling keeps pointer hits in step with the displayed pose.
 - [Rectangle instancing](Docs/concepts/rendering.md#instancing-compatible-rectangles) adds an opt-in
