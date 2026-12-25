@@ -6,6 +6,7 @@
 
 #include "Core/Components/DreamRectAnimation.h"
 #include "Core/Components/DreamRectBlock.h"
+#include "Core/DreamUIManager.h"
 #include "DreamUIRender/DreamUIRenderStats.h"
 #include "Event/DreamPointerEventData.h"
 #include "DreamGalleryStage.h"
@@ -56,7 +57,18 @@ bool FDreamRectAnimationPixelTest::RunTest(const FString& Parameters)
 	const int64 Before = DreamUIRenderStats::TakeSnapshot(false).Counters[Counter];
 	for (int32 Frame = 0; Frame < 2; ++Frame)
 	{
-		EnqueueDo([Animation, Frame]() { Animation->SetFrame(float(Frame)); });
+		EnqueueDo([Stage, Animation, Frame]()
+		{
+			auto* Manager = UDreamUIManagerWorldSubsystem::GetInstance(Stage->GetWorld());
+			if (!Stage->GetTest().TestNotNull(TEXT("Hit cache owner"), Manager))
+			{
+				return;
+			}
+			const uint64 Previous = Manager->GetHitTestGeneration();
+			Animation->SetFrame(float(Frame));
+			Stage->GetTest().TestEqual(TEXT("Only moving the pose invalidates stationary pointers"),
+				Manager->GetHitTestGeneration(), Previous + uint64(Frame));
+		});
 		EnqueueFrames(Stage, 2);
 		EnqueueFramesUntilDrawn(Stage, 800);
 		EnqueueFramesUntilStable(Stage);

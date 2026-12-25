@@ -202,6 +202,8 @@ public:
 	 */
 	uint64 GetHitTestGeneration()const{ return HitTestGeneration; }
 	void BumpHitTestGeneration(){ ++HitTestGeneration; HitBoundsTrackedSince = MAX_uint64; }
+	/** An exact hit shape moved inside its unchanged conservative bounds. Re-trace stationary pointers only. */
+	void BumpHitTestPose(){ ++HitTestGeneration; }
 	/**
 	 * Placement changes can refit just the affected trees of the shared world ray index.
 	 * The ordinary generation still moves for every reader. Keep a bounded list only after

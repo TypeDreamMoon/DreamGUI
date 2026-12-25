@@ -5,6 +5,7 @@
 #include "Core/Components/DreamCanvas.h"
 #include "Core/Components/DreamRectBlock.h"
 #include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIManager.h"
 #include "DreamUIRender/DreamUIRectAnimation.h"
 #include "RHIGlobals.h"
 #include "RenderingThread.h"
@@ -58,6 +59,7 @@ struct FDreamRectAnimationData : TSharedFromThis<FDreamRectAnimationData>
 		FVector OriginalScale;
 		FRotator OriginalRotation;
 		FColor OriginalColor;
+		TWeakObjectPtr<UDreamUIManagerWorldSubsystem> HitManager;
 	};
 
 	FDreamRectAnimationParameters Parameters;
@@ -68,6 +70,23 @@ struct FDreamRectAnimationData : TSharedFromThis<FDreamRectAnimationData>
 	uint32 NextId = 1;
 	uint64 Revision = 0;
 	bool bResetting = false;
+	TMap<TWeakObjectPtr<UDreamUIManagerWorldSubsystem>, int32> HitManagers;
+
+	void RemoveHitManager(FEntry& Entry)
+	{
+		if (int32* Count = HitManagers.Find(Entry.HitManager))
+		{
+			if (auto* Manager = Entry.HitManager.Get())
+			{
+				Manager->BumpHitTestPose();
+			}
+			if (--*Count == 0)
+			{
+				HitManagers.Remove(Entry.HitManager);
+			}
+		}
+		Entry.HitManager.Reset();
+	}
 	TSharedPtr<FDreamUIRectAnimationState, ESPMode::ThreadSafe> RenderState;
 
 	void Publish()
@@ -88,12 +107,28 @@ struct FDreamRectAnimationData : TSharedFromThis<FDreamRectAnimationData>
 		Frame.Palette[0].X = FColor::White.ToPackedRGBA();
 	}
 
-	void UpdateClock()
+	void UpdateClock(bool bScaleChanged = false)
 	{
+		const FVector4f PreviousPhase = Frame.Phase;
+		const FVector4f PreviousAngle = Frame.Angle;
 		const float PoseTime = Parameters.FrozenPoseTime.Get(Time);
 		const auto Drift = [this](float T) { return Parameters.DriftAmplitude * FMath::Sin(T * Parameters.DriftRate); };
 		Frame.Phase = FVector4f(Time * Parameters.PhaseRate, Drift(Time), PoseTime * Parameters.PhaseRate, Drift(PoseTime));
 		Frame.Angle = FVector4f(Parameters.AngleWeight, Parameters.AnglePhase, Parameters.AngleCosine, PoseTime * Parameters.AngleRate);
+		// A pointer held over a moving edge needs a fresh exact trace, even if no widget setter ran.
+		// One bump per affected world; no bounds in either spatial index moved. A colour-only frame is idle.
+		const bool bPosePhaseMoved = PreviousPhase.Z != Frame.Phase.Z || PreviousPhase.W != Frame.Phase.W;
+		if (bScaleChanged || PreviousAngle != Frame.Angle
+			|| (bPosePhaseMoved && (Parameters.AngleCosine != 0.f || Parameters.ScaleCrest != 0.f)))
+		{
+			for (const auto& Pair : HitManagers)
+			{
+				if (auto* Manager = Pair.Key.Get())
+				{
+					Manager->BumpHitTestPose();
+				}
+			}
+		}
 	}
 
 	void ApplyCpu(UDreamRectBlock* Face, const FEntry& Entry) const
@@ -151,6 +186,7 @@ struct FDreamRectAnimationData : TSharedFromThis<FDreamRectAnimationData>
 			return;
 		}
 		CpuFaces.Remove(Face);
+		RemoveHitManager(Entry);
 		for (int32 I = 0; I < 4; ++I)
 		{
 			if (Frame.OverrideIds[I] == uint32(Entry.Binding.Motion.W))
@@ -221,10 +257,11 @@ bool FDreamRectAnimation::SetParameters(const FDreamRectAnimationParameters& P)
 	{
 		return false;
 	}
+	const bool bScaleChanged = Data->Parameters.ScaleBase != P.ScaleBase || Data->Parameters.ScaleCrest != P.ScaleCrest;
 	Data->Parameters = P;
 	Data->Frame.Wave = FVector4f(P.ScaleBase, P.ScaleCrest, P.ValueBase, P.ValueCrestSquared);
 	Data->Frame.PaletteRange.X = P.ValueBias;
-	Data->UpdateClock();
+	Data->UpdateClock(bScaleChanged);
 	Data->ApplyFrame();
 	return true;
 }
@@ -257,6 +294,12 @@ bool FDreamRectAnimation::Bind(UDreamRectBlock* InFace, const FDreamRectAnimatio
 			Data->RenderState = MakeShared<FDreamUIRectAnimationState, ESPMode::ThreadSafe>();
 		}
 		Entry.Binding.State = Data->RenderState;
+		if (auto* Manager = UDreamUIManagerWorldSubsystem::GetInstance(Widget->GetWorld()))
+		{
+			Entry.HitManager = Manager;
+			++Data->HitManagers.FindOrAdd(Entry.HitManager);
+			Manager->BumpHitTestPose();
+		}
 		InFace->VertexAnimation = MakeShared<FDreamUIRectAnimationBinding, ESPMode::ThreadSafe>(Entry.Binding);
 		InFace->SetColor(FColor::White);
 		InFace->MarkVerticesDirty();
@@ -301,6 +344,7 @@ void FDreamRectAnimation::Reset()
 	}
 	Owner->Entries.Reset();
 	Owner->CpuFaces.Reset();
+	Owner->HitManagers.Reset();
 	Owner->Frame.OverrideIds = FUintVector4(0);
 	Owner->NextId = 1;
 	Owner->RenderState.Reset();
@@ -421,6 +465,7 @@ void UDreamRectBlock::CheckRectAnimation()
 		{
 			FDreamRectAnimationData::FEntry& Entry = Group->Entries.FindChecked(this);
 			Entry.Binding.State.Reset();
+			Group->RemoveHitManager(Entry);
 			Group->CpuFaces.Add(this);
 			MarkVerticesDirty();
 			Group->ApplyCpu(this, Entry);
