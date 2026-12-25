@@ -472,6 +472,11 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Changed
 
+- [Rectangle updates](Docs/concepts/rendering.md#updating-rectangles-without-rebuilding-the-tree) separate
+  vertex tint from shape changes and batch shape rows within a world. Unclipped canvases share an empty
+  texture. Stable world roots can retain their draw calls while moving, and large draws can gather changed
+  geometry in parallel. Existing material and geometry fallback paths remain available.
+
 - Shader and Niagara definitions moved to `DreamSource/Shader` and `DreamSource/FX`. The generated assets keep their paths.
 
 - **Loading a `.dui`-backed Blueprint keeps its saved hierarchy while the file is unchanged.** The compile the engine
