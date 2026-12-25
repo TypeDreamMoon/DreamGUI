@@ -1,6 +1,8 @@
 // Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
 
 #include "Core/DreamUIDataTexture.h"
+#include "Core/DreamUITextureRegions.h"
+#include "DreamUIRender/DreamUIRenderStats.h"
 
 #include "DreamGUI.h"
 #include "RenderingThread.h"
@@ -15,7 +17,7 @@ namespace DreamUIDataTextureLocal
 	 *
 	 * The copy is what makes both halves of the job cheap. Writes land in it in the order they were made -- a row
 	 * written whole and then a pixel of it again comes out as the second write left it -- and the rows they touched go
-	 * up as one texture update per unbroken run, where each write used to be an update of its own. And growing is an
+	 * up in coalesced spans from that final image. Growing is an
 	 * upload of the copy into the taller texture, with no copy from texture to texture, and so no transitions around
 	 * one.
 	 */
@@ -83,7 +85,7 @@ namespace DreamUIDataTextureLocal
 				return;
 			}
 			const int32 Pitch = RowPitch();
-			TBitArray<> Written(false, Height);
+			FDreamUITextureRegions Written(RegionScratch, Height);
 			for (const FDreamUIDataTextureUpdate& Update : InUpdates)
 			{
 				if (Update.Y < 0 || Update.Y >= Height || Update.X < 0 || Update.X >= Width || Update.PixelCount <= 0)
@@ -91,33 +93,32 @@ namespace DreamUIDataTextureLocal
 					continue;
 				}
 				const int32 RunBytes = FMath::Min(Update.PixelCount, Width - Update.X) * BytesPerPixel;
-				const int32 SourceStride = Update.PixelCount * BytesPerPixel;
+				const int64 SourceStride = int64(Update.PixelCount) * BytesPerPixel;
 				for (int32 Row = 0; Row < FMath::Max(Update.Rows, 1) && Update.Y + Row < Height; ++Row)
 				{
-					const int32 Bytes = FMath::Min(RunBytes, Update.Data.Num() - Row * SourceStride);
+					const int64 Offset = Row * SourceStride;
+					if (Offset >= Update.Data.Num()) break;
+					const int32 Bytes = FMath::Min(RunBytes, Update.Data.Num() - int32(Offset));
 					if (Bytes <= 0)
 					{
 						break;
 					}
-					FMemory::Memcpy(Pixels.GetData() + (Update.Y + Row) * Pitch + Update.X * BytesPerPixel, Update.Data.GetData() + Row * SourceStride, Bytes);
-					Written[Update.Y + Row] = true;
+					FMemory::Memcpy(Pixels.GetData() + (Update.Y + Row) * Pitch + Update.X * BytesPerPixel, Update.Data.GetData() + Offset, Bytes);
+					Written.Add(Update.Y + Row);
 				}
 			}
-			for (int32 Row = 0; Row < Height;)
+			int32 Regions = 0;
+			int64 RegionBytes = 0;
+			Written.Visit(Pitch, [&](int32 Row, int32 End)
 			{
-				if (!Written[Row])
-				{
-					++Row;
-					continue;
-				}
-				int32 End = Row + 1;
-				while (End < Height && Written[End])
-				{
-					++End;
-				}
 				RHICmdList.UpdateTexture2D(TextureRHI, 0, FUpdateTextureRegion2D(0, Row, 0, 0, Width, End - Row), Pitch, Pixels.GetData() + Row * Pitch);
-				Row = End;
-			}
+				++Regions;
+				RegionBytes += int64(End - Row) * Pitch;
+			});
+			using namespace DreamUIRenderStats;
+			AddCount(ECounter::DataTextureCommands, 1);
+			AddCount(ECounter::DataTextureRegions, Regions);
+			AddCount(ECounter::DataTextureRegionBytes, RegionBytes);
 		}
 
 	private:
@@ -153,6 +154,7 @@ namespace DreamUIDataTextureLocal
 		EPixelFormat Format = PF_Unknown;
 		int32 BytesPerPixel = 0;
 		TArray<uint8> Pixels;
+		TBitArray<> RegionScratch;
 	};
 
 	FDataTextureResource* ResourceOf(UDreamUIDataTexture& InTexture)

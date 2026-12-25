@@ -32,7 +32,7 @@ struct FDreamUIDataTextureUpdate
  * texture the collector had taken.
  *
  * The render thread keeps a copy of the pixels. A frame's writes land in the copy in the order they were made, and go
- * up as one texture update per run of rows they touched rather than one per write; growing uploads the copy into the
+ * up together in spans of rows. Growing uploads the copy into the
  * taller texture rather than copying texture to texture.
  *
  * Its size lives outside its properties on purpose: made at run time in the transient package and never saved,
