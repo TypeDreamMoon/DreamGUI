@@ -59,6 +59,17 @@ namespace DreamWorldRayIndexTestLocal
 			return Root->GetVisual() ? Root : nullptr;
 		}
 
+		UDreamWidget* Tile(UDreamWidget* Parent, int32 Slot)
+		{
+			UDreamWidget* Child = UDreamUIBPLibrary::ConstructWidget(Scope.World, FString::Printf(TEXT("Tile%d"), Slot), nullptr);
+			if (!Child)return nullptr;
+			Child->SetSizeDelta(FVector2D(9.1, 6.3));
+			Child->TrySetParent(Parent, false);
+			Child->SetAnchoredPosition(FVector2D(16.0 * Slot, 0.0));
+			Child->CreateNewVisual<UDreamVisualEmpty>();
+			return Child->GetVisual() ? Child : nullptr;
+		}
+
 		int32 Trace()
 		{
 			FVector Origin, Direction, End;
@@ -241,6 +252,156 @@ bool FDreamWorldRayIndexCustomTest::RunTest(const FString& Parameters)
 	Stage.Ray->SetOccludeByWorld(false);
 	TestEqual(TEXT("Occlusion can be disabled"), Stage.Trace(), 2);
 	TestNull(TEXT("No stale world target"), Stage.Ray->GetWorldHitComponent(OldWallHit));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCanvasRayIndexMotionTest,
+	"DreamGUI.CanvasRayIndex.SpinAndShrinkReuseBoundsAcrossObliqueRaysAndHostMotion",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCanvasRayIndexMotionTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamWorldRayIndexTestLocal;
+	const FScopedConsoleVariable Index(TEXT("r.DreamUI.CanvasRayIndexMinVisuals"), 32);
+	const FScopedConsoleVariable Parallel(TEXT("r.DreamUI.ParallelRaycastMinCanvases"), 1);
+	FStage Stage;
+	if (!TestNotNull(TEXT("Ray"), Stage.Ray))return false;
+	UDreamWidget* Root = Stage.Panel(FVector(300, 0, 0));
+	if (!TestNotNull(TEXT("Host"), Root))return false;
+	Root->GetVisual()->SetRaycastTarget(false);
+	TArray<UDreamWidget*> Tiles;
+	Tiles.SetNumZeroed(128);
+	for (int32 I = 0; I < Tiles.Num(); ++I)
+	{
+		const int32 Slot = I * 37 % Tiles.Num();
+		UDreamWidget* Tile = Stage.Tile(Root, Slot);
+		if (!TestNotNull(TEXT("A shuffled tile"), Tile))return false;
+		Tiles[Slot] = Tile;
+		Tile->SetRenderTransformAngle(17.f);
+		Tile->SetRenderScale(FVector(1, .63, .63));
+	}
+	const FDreamCanvasRaycastStats Before = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	TestTrue(TEXT("Cold query"), Stage.Only(Tiles[0]));
+	const FDreamCanvasRaycastStats Built = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	TestTrue(TEXT("Built exactly once"), Built.IndexBuilds == Before.IndexBuilds + 1);
+	for (int32 I = 0; I < Tiles.Num(); ++I)
+	{
+		Tiles[I]->SetRenderTransformAngle(90.f);
+		Tiles[I]->SetRenderScale(FVector(1, .995, .995));
+	}
+	Stage.Ray->Origin = FVector(0, 16 * 80, 4);
+	TestTrue(TEXT("A new corner outside the original shrunken sphere is reachable"), Stage.Only(Tiles[80]));
+	USceneComponent* Host = Root->GetComponent<UDreamCanvas>()->GetAttachedRootSceneComponent();
+	if (!TestNotNull(TEXT("Movable host"), Host))return false;
+	Host->SetWorldLocationAndRotation(FVector(900, 100, 200), FRotator(10, 23, 31));
+	Stage.Ray->Direction = FVector(1, .15, .05).GetSafeNormal();
+	Stage.Ray->Origin = Tiles[93]->GetWorldLocation() - Stage.Ray->Direction * 500.0;
+	TestTrue(TEXT("A different tile on the tilted plane"), Stage.Only(Tiles[93]));
+	const FDreamCanvasRaycastStats Moved = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	TestTrue(TEXT("No index maintenance on two animated poses"), Moved.IndexBuilds == Built.IndexBuilds
+		&& Moved.IndexRefits == Built.IndexRefits && Moved.IndexReuses == Built.IndexReuses + 2);
+	TestTrue(TEXT("Spatial rejection before the original predicate"), Moved.VisualsTested - Built.VisualsTested < 12);
+	Stage.Ray->SetRayLength(100.f);
+	TestEqual(TEXT("Finite segment misses"), Stage.Trace(), 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCanvasRayIndexDirtyTest,
+	"DreamGUI.CanvasRayIndex.SameFrameRefitCustomOverflowOrderAndDisabledScanAgree",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCanvasRayIndexDirtyTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamWorldRayIndexTestLocal;
+	const FScopedConsoleVariable Index(TEXT("r.DreamUI.CanvasRayIndexMinVisuals"), 16);
+	FStage Stage;
+	if (!TestNotNull(TEXT("Ray"), Stage.Ray))return false;
+	UDreamWidget* Root = Stage.Panel(FVector(300, 0, 0));
+	if (!TestNotNull(TEXT("Root"), Root))return false;
+	Root->GetVisual()->SetRaycastTarget(false);
+	TArray<UDreamWidget*> Tiles;
+	for (int32 I = 0; I < 64; ++I)
+	{
+		Tiles.Add(Stage.Tile(Root, I));
+		if (!TestNotNull(TEXT("Tile"), Tiles.Last()))return false;
+	}
+	TestTrue(TEXT("Cold query"), Stage.Only(Tiles[0]));
+	const FDreamCanvasRaycastStats Before = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	Tiles[48]->SetRenderTranslation(FVector(0, -16 * 48, 0));
+	TestEqual(TEXT("Translation brings another hit into the stack"), Stage.Trace(), 2);
+	Tiles[1]->SetWidth(40.f);
+	TestEqual(TEXT("Resize expands a missed bound"), Stage.Trace(), 3);
+	UDreamVisual* Visual = Tiles[60]->GetVisual();
+	UDreamRingSectorRaycast* Sector = NewObject<UDreamRingSectorRaycast>(Visual);
+	Visual->SetCustomRaycastObject(Sector);
+	Visual->SetRaycastType(EDreamVisualRaycastType::Custom);
+	if (!TestEqual(TEXT("A custom shape reaches outside its old rect"), Stage.Trace(), 4))return false;
+	const FDreamCanvasRaycastStats After = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	TestTrue(TEXT("Only sparse refits"), After.IndexBuilds == Before.IndexBuilds && After.IndexRefits == Before.IndexRefits + 3);
+	Sector->OuterRadius = 10.f;
+	TestEqual(TEXT("Custom geometry is evaluated on every trace"), Stage.Trace(), 3);
+	Sector->OuterRadius = 0.f;
+	Tiles[0]->SetVisibility(EDreamWidgetVisibility::HitTestInvisible);
+	if (!TestEqual(TEXT("Live visibility"), Stage.Trace(), 3))return false;
+	const TArray<FDreamUIHitResult> Indexed = Stage.Hits;
+	const FScopedConsoleVariable Off(TEXT("r.DreamUI.CanvasRayIndexMinVisuals"), 0);
+	const FDreamCanvasRaycastStats AtSwitch = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	if (!TestEqual(TEXT("Same hit count with the scan"), Stage.Trace(), Indexed.Num()))return false;
+	for (int32 I = 0; I < Indexed.Num(); ++I)
+	{
+		TestTrue(TEXT("Identical widget order and distances"), Indexed[I].Widget == Stage.Hits[I].Widget
+			&& Indexed[I].Distance == Stage.Hits[I].Distance);
+	}
+	const FDreamCanvasRaycastStats Scanned = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	TestTrue(TEXT("Switch restores full scan"), Scanned.FallbackCanvases > AtSwitch.FallbackCanvases
+		&& Scanned.VisualsTested - AtSwitch.VisualsTested == Scanned.Visuals - AtSwitch.Visuals);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamCanvasRayIndexSubcanvasTest,
+	"DreamGUI.CanvasRayIndex.OverlaySubcanvasFollowsParentAndRecoversFromBulkEdits",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamCanvasRayIndexSubcanvasTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamWorldRayIndexTestLocal;
+	const FScopedConsoleVariable Index(TEXT("r.DreamUI.CanvasRayIndexMinVisuals"), 16);
+	FStage Stage;
+	if (!TestNotNull(TEXT("Ray"), Stage.Ray))return false;
+	UDreamWidget* Root = Stage.Panel(FVector(300, 0, 0), EDreamRenderMode::ScreenSpaceOverlay);
+	if (!TestNotNull(TEXT("Overlay"), Root))return false;
+	Root->GetVisual()->SetRaycastTarget(false);
+	UDreamWidget* Child = Stage.Tile(Root, 100);
+	if (!TestNotNull(TEXT("Outside the overlay rect"), Child))return false;
+	Child->GetVisual()->SetRaycastTarget(false);
+	if (!TestNotNull(TEXT("Nested canvas"), Child->AddComponent<UDreamCanvas>()))return false;
+	TArray<UDreamWidget*> Tiles;
+	for (int32 I = 0; I < 48; ++I)
+	{
+		Tiles.Add(Stage.Tile(Child, I));
+		if (!TestNotNull(TEXT("Tile"), Tiles.Last()))return false;
+	}
+	const auto Trace = [&Stage, Root](UDreamWidget* Target)
+	{
+		const FVector At = Target->GetWorldLocation();
+		const FVector Offset(100, 0, 0);
+		Stage.Hits.Reset();
+		Stage.Ray->RaycastUIAlongRay(Root->GetComponent<UDreamCanvas>(), At - Offset, At + Offset, Stage.Hits);
+		return Stage.Hits.Num() == 1 && Stage.Hits[0].Widget.Get() == Target;
+	};
+	TestTrue(TEXT("Nested hit"), Trace(Tiles[40]));
+	Child->SetRenderTranslation(FVector(0, -500, 100));
+	TestTrue(TEXT("Moved subcanvas"), Trace(Tiles[4]));
+	const FDreamCanvasRaycastStats Before = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	for (UDreamWidget* Tile : Tiles)Tile->SetRenderTranslation(FVector(0, 0, 250));
+	TestTrue(TEXT("Bulk edit uses the scan"), Trace(Tiles[23]));
+	const FDreamCanvasRaycastStats Fallback = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	TestTrue(TEXT("Both canvases fell back"), Fallback.FallbackCanvases == Before.FallbackCanvases + 2);
+	TestTrue(TEXT("Same answer after rebuilding"), Trace(Tiles[23]));
+	const FDreamCanvasRaycastStats Rebuilt = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	TestTrue(TEXT("Quiet canvas recovered"), Rebuilt.IndexBuilds == Fallback.IndexBuilds + 1);
+	Tiles[23]->DestroyWidget();
+	TestTrue(TEXT("Removal cannot shift old slots onto another widget"), Trace(Tiles[36]));
 	return true;
 }
 
