@@ -10,7 +10,7 @@ description: 运行时模块的分层与各自装什么、C++ 要在 Build.cs �
 运行时按层拆成几个模块。一个模块只依赖它下面各层的模块，从不依赖同层的兄弟；反方向的 include 会让 `Tools/Tests/static_checks.py` 失败（规则 `layering`）。 UI 的六个运行时模块都在 `PostConfigInit` 加载，所以它们的类型和 `.dui` 标签在任何东西编译之前就已就位。
 
 ```text
-L4   DreamGUISamples
+L4   DreamGUISamples      DreamGUIXR
 L3   DreamGUIControls      DreamGUIExtensions
 L2   DreamGUIInput
 L1   DreamGUI (core)
@@ -26,6 +26,7 @@ L0   DreamGUIRenderer      DreamTween
 | `DreamGUIInput` | L2，核心之上 | 输入系统：事件系统及其预设 Actor、射线检测器与输入模块、动作路由、导航、拖放、提示框与模态、控件库所基于的 selectable 基类，以及游戏视口客户端 |
 | `DreamGUIControls` | L3，输入之上 | 控件库：`Dream*` 控件（按钮、开关、滑条、列表、对话框、标签页……）、构成它们的 `UI*` 行为、动作栏、样式表，以及与 UMG 的互操作 |
 | `DreamGUIExtensions` | L3，输入之上 | 2D 线、多边形和环，静态网格 visual，retainer box 与渲染目标辅助，歌词，具体的网格修改器，以及背景模糊、像素化和像素排序效果 |
+| `DreamGUIXR` | L4，位于扩展之上 | 跟踪指针、手腕面板和浮动面板、渲染目标表面以及立体层。在 Default 阶段加载，并使用 UE 跟踪接口。 |
 | `DreamGUISamples` | L4，控件之上 | 展示场景和控件画廊 |
 | `DreamTween` | L0，独立 | 补间动画；加载阶段是 `Default` |
 | `DreamGUIEditor`、`DreamGUIK2Nodes` | 只在未烹饪环境 | 设计器和资产工具；蓝图节点。凡是运行未烹饪内容的进程都会加载它们，从编辑器启动的游戏（`-game`、Standalone Game）也算 —— 编辑器构建加载时会丢掉蓝图保存的字节码、从蓝图重建，而控件蓝图类和它的编译器就在这里。编辑器之外只启动编译器 |

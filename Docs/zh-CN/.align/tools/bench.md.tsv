@@ -1,4 +1,4 @@
-#dreamdocs-align 1	source=Docs/tools/bench.md	rev=aa0301eb152c	model=deepseek-flash	page=9063b7b2bc48
+#dreamdocs-align 1	source=Docs/tools/bench.md	rev=eb3e6770e88a	model=deepseek-v4.1-flash	page=6884279c33dc
 meta:title	ad1280e20ab5	af170c53	m
 meta:description	e12856cdac2c	38dfcf57	m
 p	4f5ebb55f319	ed3ff65b	m
@@ -7,6 +7,10 @@ row3	a3fc40c847bf	4f0a061e	m
 row3	93ca8b3f0a9a	d50ba74c	m
 p	60c850d89210	1ad6cf4a	m
 p	9b604670589d	a0c7acd5	m
+h2	e99a6db739c1	343722c3	m
+p	29f7c7304158	8cd5a26c	m
+p	204391640c1e	69404788	m
+p	68b9d49d8ad3	540f8083	m
 h2	d9dacc5e1e3e	75cfa2bb	m
 p	3201c696876a	666b8241	m
 p	fd4b232e25b8	27d48f4f	m
