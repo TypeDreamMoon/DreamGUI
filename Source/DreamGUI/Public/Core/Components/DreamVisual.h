@@ -121,6 +121,8 @@ protected:
 #endif
 	/** Call when a derived visual changes its answer to GetHitGeometryFitsWidgetRect. */
 	void NotifyHitGeometryChanged() const;
+	/** A visual whose rendering depends on its hit shape can recheck that dependency immediately. */
+	virtual void OnRaycastTypeChanged() {}
 	EDreamVisualType VisualType = EDreamVisualType::None;
 
 	/**

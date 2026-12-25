@@ -563,5 +563,7 @@ Source/DreamGUI/Public/Utils/sdf/README.md,DreamGUI,third-party notice travellin
 Source/DreamGUI/Public/Utils/sdf/sdf.h,DreamGUI,utilities
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIHDR.h,DreamGUIRenderer,HDR display transfer
 Source/DreamGUIRenderer/Private/DreamUIRender/DreamUIHDR.cpp,DreamGUIRenderer,HDR display transfer
+Source/DreamGUITests/Private/Runtime/DreamRectAnimationAutomationTests.cpp,DreamGUITests,rectangle clock and world batch tests
+Source/DreamGUITests/Private/RHI/DreamRectAnimationPixelAutomationTests.cpp,DreamGUITests,rectangle animation pixel and hit tests
 Source/DreamGUITests/Private/RHI/DreamHDRPixelAutomationTests.cpp,DreamGUITests,HDR display pixel acceptance
 Source/DreamGUI/Private/Core/DreamTreeBinding.h,DreamGUI,screen creation scheduling

@@ -502,6 +502,7 @@ private:
 	void DetachRectAnimation();
 	bool CanAnimateRectOnGpu() const;
 	void CheckRectAnimation();
+	virtual void OnRaycastTypeChanged() override { CheckRectAnimation(); }
 	FVector UndoRectAnimation(const FVector& Point) const;
 	virtual void GetGeometryBoundsInLocalSpace(FVector2D& OutMinPoint, FVector2D& OutMaxPoint)const override;
 	virtual void GetGeometryBounds3DInLocalSpace(FVector& OutMinPoint, FVector& OutMaxPoint)const override;

@@ -442,6 +442,7 @@ void UDreamVisual::SetRaycastType(EDreamVisualRaycastType Value)
 	if (RaycastType != Value)
 	{
 		RaycastType = Value;
+		OnRaycastTypeChanged();
 		NotifyHitGeometryChanged();
 	}
 }

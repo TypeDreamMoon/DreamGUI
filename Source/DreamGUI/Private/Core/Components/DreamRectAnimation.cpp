@@ -2,6 +2,7 @@
 
 #include "Core/Components/DreamRectAnimation.h"
 
+#include "Core/Components/DreamCanvas.h"
 #include "Core/Components/DreamRectBlock.h"
 #include "Core/Components/DreamWidget.h"
 #include "DreamUIRender/DreamUIRectAnimation.h"
@@ -55,7 +56,7 @@ struct FDreamRectAnimationData
 	{
 		FDreamUIRectAnimationBinding Binding;
 		FVector OriginalScale;
-		float OriginalAngle;
+		FRotator OriginalRotation;
 		FColor OriginalColor;
 	};
 
@@ -133,11 +134,11 @@ struct FDreamRectAnimationData
 		Face->VertexAnimation.Reset();
 		if (UDreamWidget* Widget = Face->GetWidget())
 		{
-			if (Entry.Binding.State)
+			if (Entry.Binding.State && Face->IsRegistered())
 			{
 				Face->MarkVerticesDirty();
 			}
-			Widget->SetRenderTransformAngle(Entry.OriginalAngle);
+			Widget->SetRenderRotation(Entry.OriginalRotation);
 			Widget->SetRenderScale(Entry.OriginalScale);
 			Face->SetColor(Entry.OriginalColor);
 		}
@@ -204,7 +205,7 @@ bool FDreamRectAnimation::Bind(UDreamRectBlock* InFace, const FDreamRectAnimatio
 	}
 
 	FDreamRectAnimationData::FEntry& Entry = Data->Entries.Add(InFace);
-	Entry.OriginalAngle = Widget->GetRenderTransformAngle();
+	Entry.OriginalRotation = Widget->GetRenderRotation();
 	Entry.OriginalScale = Widget->GetRenderScale();
 	Entry.OriginalColor = InFace->GetColor();
 	Entry.Binding.Motion = FVector4f(InItem.Phase, InItem.Bias, InItem.Angle, float(Data->NextId++));
@@ -297,6 +298,11 @@ bool FDreamRectAnimation::SetOverride(UDreamRectBlock* InFace, TOptional<FColor>
 	{
 		return !InColor.IsSet();
 	}
+	if (Entry->Binding.State && InColor.IsSet() && Data->Frame.OverrideIds[Slot] == Id
+		&& Data->Frame.OverrideColors[Slot] == InColor->ToPackedRGBA())
+	{
+		return true;
+	}
 	Data->Frame.OverrideIds[Slot] = InColor.IsSet() ? Id : 0;
 	Data->Frame.OverrideColors[Slot] = InColor.IsSet() ? InColor->ToPackedRGBA() : 0;
 	if (Entry->Binding.State)
@@ -342,6 +348,17 @@ bool UDreamRectBlock::CanAnimateRectOnGpu() const
 		|| GetFinalTintColor() != FColor::White)
 	{
 		return false;
+	}
+	// An idle render target would keep its old pixels while the shared clock advances. Use ordinary
+	// setters to wake automatic targets, and leave manually requested updates under their owner's control.
+	const UDreamCanvas* Canvas = Widget->GetRenderCanvas();
+	if (Canvas->GetActualRenderMode() == EDreamRenderMode::RenderTarget)
+	{
+		const UDreamCanvas* Target = Canvas->GetForceRenderToTarget() ? Canvas : Widget->GetRootCanvas();
+		if (!Target || Target->GetRenderTargetUpdateMode() != EDreamCanvasRenderTargetUpdateMode::Always)
+		{
+			return false;
+		}
 	}
 	const FVector Scale = Widget->GetWorldTransform().GetScale3D();
 	return Scale.Y > UE_SMALL_NUMBER && FMath::IsNearlyEqual(Scale.Y, Scale.Z);

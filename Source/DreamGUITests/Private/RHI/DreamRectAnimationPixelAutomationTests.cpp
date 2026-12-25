@@ -96,7 +96,15 @@ bool FDreamRectAnimationPixelTest::RunTest(const FString& Parameters)
 			Check(36, Sign * 36, false); // inside the unscaled long axis, outside the displayed one
 		});
 	}
-	EnqueueDo([Animation]() { Animation->Reset(); });
+	EnqueueDo([Stage, Animation, Face]()
+	{
+		Face->SetRaycastType(EDreamVisualRaycastType::Mesh);
+		auto& Test = Stage->GetTest();
+		Test.TestEqual(TEXT("A mesh hit shape switches to ordinary setters"), Animation->GetCpuCount(), 1);
+		Test.TestEqual(TEXT("Fallback continues at the current roll"), Face->GetWidget()->GetRenderTransformAngle(), -45.f);
+		Test.TestEqual(TEXT("Fallback continues at the current colour"), Face->GetColor(), FColor::Green);
+		Animation->Reset();
+	});
 	EnqueueTearDown(Stage);
 	return true;
 }

@@ -596,6 +596,7 @@ void UDreamRectBlock::SetUseRectInstancing(bool bEnabled)
 			// draw calls, without forcing another transform or re-uploading the rectangle's shape texture row.
 			Widget->MarkCanvasUpdate(true);
 		}
+		CheckRectAnimation();
 	}
 }
 
