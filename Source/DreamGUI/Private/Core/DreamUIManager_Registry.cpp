@@ -555,6 +555,8 @@ UDreamUIDataAsTexture* UDreamUIManagerWorldSubsystem::GetRectBlockDataRows(UDrea
 	UDreamUIDataAsTexture* Rows = NewObject<UDreamUIDataAsTexture>(this, NAME_None, DreamUI::RuntimeObjectFlags);
 	Rows->Init(InBlockSizeInBytes, InPixelFormat, 32);
 	RectBlockDataRows.Add(InData, Rows);
+	// A hierarchy constructed by a canvas callback can be the first user of this asset.
+	if (bUpdatingRectRows) BeginRectRowStore(Rows);
 	return Rows;
 }
 

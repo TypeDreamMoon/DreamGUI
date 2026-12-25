@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/DreamUIManager.h"
+#include "Core/DreamUIDataAsTexture.h"
 #include "Core/DreamUIGoneCount.h"
 #include "Core/DreamUIWorldContext.h"
 #include "Core/DreamGUISettings.h"
@@ -66,6 +67,10 @@ DECLARE_CYCLE_STAT(TEXT("RefreshAllClipData"), STAT_DreamUIRefreshClipData, STAT
 DECLARE_CYCLE_STAT(TEXT("UpdateRootCanvas"), STAT_DreamUIUpdateRootCanvas, STATGROUP_DreamGUI);
 DECLARE_CYCLE_STAT(TEXT("RenderPrioritySort"), STAT_DreamUIRenderPrioritySort, STATGROUP_DreamGUI);
 DECLARE_CYCLE_STAT(TEXT("SubmitCanvasDrawCall"), STAT_DreamUISubmitCanvasDrawCall, STATGROUP_DreamGUI);
+
+static TAutoConsoleVariable<int32> CVarDreamUIBatchRectRows(
+	TEXT("r.DreamUI.BatchRectRows"), 1,
+	TEXT("Batch each world's rectangle shape writes across its root canvas updates. 0 issues writes immediately."));
 
 static TAutoConsoleVariable<int32> CVarDreamUIParallelVertexRefreshMinCanvases(
 	TEXT("r.DreamUI.ParallelVertexRefreshMinCanvases"),
@@ -173,6 +178,16 @@ void UDreamUIManagerWorldSubsystem::AddPropertyBindingUser(UDreamUserWidget* InU
 void UDreamUIManagerWorldSubsystem::RemovePropertyBindingUser(UDreamUserWidget* InUserWidget)
 {
 	PropertyBindingUsers.RemoveSingleSwap(InUserWidget);
+}
+
+void UDreamUIManagerWorldSubsystem::BeginRectRowStore(UDreamUIDataAsTexture* Store)
+{
+	// An outside caller can be holding its own batch across multiple canvas passes.
+	if (IsValid(Store) && !Store->GetIsBatchUpdateMode())
+	{
+		Store->PrepareForBatchUpdate();
+		OwnedRectRowStores.Add(Store);
+	}
 }
 
 void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
@@ -406,12 +421,32 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 #if DREAMGUI_ENGINE_AT_LEAST(5, 7)
 		FRenderCommandList::FRecordScope RecordScope(FRenderCommandList::Create(ERenderCommandListFlags::CloseOnSubmit), FRenderCommandList::EStopRecordingAction::Submit);
 #endif
+		// Stay inside the command list and finish before any pass samples these rows.
+		// A nested update shares the outer batch. No other world's stores participate.
+		const bool bOwnRectPass = !bUpdatingRectRows
+			&& RectRowBatchingOverride.Get(CVarDreamUIBatchRectRows.GetValueOnGameThread() != 0);
+		if (bOwnRectPass)
+		{
+			bUpdatingRectRows = true;
+			for (const auto& Entry : RectBlockDataRows) BeginRectRowStore(Entry.Value.Get());
+		}
 		const UWorld* World = GetWorld();
 		ForEachRootCanvasInRenderModeOrder(true, [World](UDreamCanvas* Canvas)
 		{
 			Canvas->RefreshAllClipData();
 			Canvas->UpdateRootCanvas(World);
 		});
+		if (bOwnRectPass)
+		{
+			bUpdatingRectRows = false;
+			if (!OwnedRectRowStores.IsEmpty()) ++RectRowBatchPasses;
+			for (const auto& Weak : OwnedRectRowStores)
+			{
+				UDreamUIDataAsTexture* Store = Weak.Get();
+				if (Store && Store->GetIsBatchUpdateMode()) Store->Flush();
+			}
+			OwnedRectRowStores.Reset();
+		}
 	}
 	UpdateFSROverlayCapture();
 	UDreamUIFontData_FreeTypeRender::FlushPendingFontTextures();

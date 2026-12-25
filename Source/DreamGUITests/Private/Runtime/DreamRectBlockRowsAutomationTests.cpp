@@ -139,4 +139,32 @@ bool FDreamRectTintRowsTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamRectRowBatchTest,
+	"DreamGUI.RectBlock.RootPassBatchesOnlyTheWorldsUnclaimedRows",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamRectRowBatchTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRectBlockRowsTestLocal;
+	DreamTests::Lifecycle::FScopedWorld Scene(EWorldType::Game);
+	auto* Manager = UDreamUIManagerWorldSubsystem::GetInstance(Scene.World);
+	UDreamRectBlock* Block = MakeRectBlock(Scene.World);
+	auto* Rows = Cast<UDreamUIDataAsTexture>(PropertyOf(Block, TEXT("DataRows")));
+	if (!TestNotNull(TEXT("UI manager"), Manager) || !TestNotNull(TEXT("Shape store"), Rows)) return false;
+	const uint64 Initial = Manager->GetRectRowBatchPasses();
+	Manager->SetRectRowBatchingOverride(false);
+	Manager->Tick(1.0f / 60.0f);
+	TestEqual(TEXT("Opt-out is respected"), Manager->GetRectRowBatchPasses(), Initial);
+	Manager->SetRectRowBatchingOverride(true);
+	Rows->PrepareForBatchUpdate();
+	Manager->Tick(1.0f / 60.0f);
+	TestTrue(TEXT("The caller retains ownership of its batch"), Rows->GetIsBatchUpdateMode());
+	TestEqual(TEXT("No flush of foreign batches"), Manager->GetRectRowBatchPasses(), Initial);
+	if (Rows->GetIsBatchUpdateMode()) Rows->Flush();
+	Manager->Tick(1.0f / 60.0f);
+	TestEqual(TEXT("One pass for the same store"), Manager->GetRectRowBatchPasses(), Initial + 1);
+	TestFalse(TEXT("Scope ends before rendering"), Rows->GetIsBatchUpdateMode());
+	return true;
+}
+
 #endif

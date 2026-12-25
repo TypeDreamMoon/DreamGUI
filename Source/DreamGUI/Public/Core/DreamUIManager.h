@@ -290,6 +290,11 @@ public:
 	 * (UDreamRectBlock::IsDrawnByBuiltInShader); null until a rect block of the default data made them.
 	 */
 	UTexture* GetBuiltInRectBlockRowsTexture() const;
+	/** Optional world-local override for capture and diagnostics. An unset value follows r.DreamUI.BatchRectRows. */
+	void SetRectRowBatchingOverride(TOptional<bool> InOverride) { RectRowBatchingOverride = InOverride; }
+	TOptional<bool> GetRectRowBatchingOverride() const { return RectRowBatchingOverride; }
+	/** Canvas update passes in which this manager owned at least one rectangle row batch. */
+	uint64 GetRectRowBatchPasses() const { return RectRowBatchPasses; }
 	/**
 	 * Where this world's render layers stand on their canvases, for the shaders (UDreamUIRenderLayerTable): made when the
 	 * first canvas makes a layer, and gone with the world. Flushed once a frame, after the canvases placed their layers.
@@ -368,6 +373,12 @@ private:
 	/** See GetRectBlockDataRows. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TMap<TObjectPtr<UDreamRectBlockData>, TObjectPtr<UDreamUIDataAsTexture>> RectBlockDataRows;
+
+	void BeginRectRowStore(UDreamUIDataAsTexture* Store);
+	TOptional<bool> RectRowBatchingOverride;
+	TArray<TWeakObjectPtr<UDreamUIDataAsTexture>, TInlineAllocator<2>> OwnedRectRowStores;
+	uint64 RectRowBatchPasses = 0;
+	bool bUpdatingRectRows = false;
 	/** See GetRenderLayerTable. */
 	UPROPERTY(Transient, DuplicateTransient, TextExportTransient)
 	TObjectPtr<UDreamUIRenderLayerTable> RenderLayerTable;
