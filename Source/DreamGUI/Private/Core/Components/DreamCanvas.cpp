@@ -80,6 +80,13 @@ static TAutoConsoleVariable<int32> CVarDreamUIRefreshMovesInPlace(
 	TEXT("cannot change how its elements batch. 0: every move rebuilds the draw calls, as it used to."),
 	ECVF_Default);
 
+static TAutoConsoleVariable<int32> CVarDreamUIRefreshWorldRootMoves(
+	TEXT("r.DreamUI.RefreshWorldRootMoves"),
+	1,
+	TEXT("1: let a moving world root refresh a stable mesh batch in place, including world bounds and root transform. ")
+	TEXT("0: rebuild the canvas on each root move."),
+	ECVF_Default);
+
 static TAutoConsoleVariable<int32> CVarDreamUIDeferRefreshCombine(
 	TEXT("r.DreamUI.DeferRefreshCombine"),
 	1,
@@ -979,12 +986,31 @@ void UDreamCanvas::MarkWidgetMoved(UDreamWidget* InWidget)
 	MarkWidgetUpdate(InWidget, false);
 }
 
+void UDreamCanvas::MarkCanvasWidgetMoved(UDreamWidget* InWidget)
+{
+	// CheckUIMesh still applies the current world transform during UpdateCanvasDrawCall. A self-contained world
+	// mesh can retain its sections once the same movement, culling and overlap checks as a child move pass.
+	// Child canvases need their section boxes propagated through the hierarchy. Composites, direct meshes and
+	// post processes keep the original rebuild path, as do canvases that may still present an earlier frame.
+	if (IsOwnRoot() && IsRenderToWorldSpace() && !bForceRenderToTarget && ChildrenCanvasArray.IsEmpty()
+		&& !bHasCompositeDrawCalls && !bAllowDropFrame && !bDrawCallRebuildSuspended && IsValid(UIMesh)
+		&& InWidget != nullptr && InWidget == GetCanvasWidget() && CVarDreamUIRefreshWorldRootMoves.GetValueOnGameThread() != 0)
+	{
+		bWorldRootMovedSinceUpdate = true;
+		bWidgetsMovedSinceUpdate = true;
+		MarkWidgetUpdate(InWidget, false);
+		return;
+	}
+	MarkWidgetUpdate(InWidget, true);
+}
+
 void UDreamCanvas::NoteRenderTransformChanged(UDreamWidget* InWidget)
 {
 	// This runs for every render transform change of every widget: what it counts is kept on the widget, which the write
 	// that got here has in hand already, and anything else is only looked at when the widget may be due to be made a layer.
 	// A canvas of thousands of turning widgets used to look each one up in a map, and ask its mesh, every time.
-	if (InWidget == nullptr)
+	// Canvas widgets can never be render layers (CanBeRenderLayer).
+	if (InWidget == nullptr || InWidget->IsCanvasWidget())
 	{
 		return;
 	}
@@ -1764,6 +1790,10 @@ bool UDreamCanvas::CanRefreshDrawCallsInPlace()
 	for (int32 DrawCallIndex = 0; DrawCallIndex < CurrentDrawCallData.DrawCallArray.Num(); ++DrawCallIndex)
 	{
 		const FDreamUIDrawCall& DrawCall = CurrentDrawCallData.DrawCallArray[DrawCallIndex];
+		if (bWorldRootMovedSinceUpdate && (DrawCall.Type != EDreamUIDrawCallType::BatchMesh || !DrawCall.RenderSection.IsValid()))
+		{
+			return false;
+		}
 		switch (DrawCall.Type)
 		{
 		case EDreamUIDrawCallType::ChildCanvas:
@@ -1785,7 +1815,8 @@ bool UDreamCanvas::CanRefreshDrawCallsInPlace()
 				const FDreamUIGeometry* Now = Visual != nullptr ? Visual->GetGeometry() : nullptr;
 				if (Batched == nullptr || Now == nullptr
 					|| Now->Vertices.Num() != Batched->Vertices.Num() || Now->Triangles.Num() != Batched->Triangles.Num()
-					|| Now->RenderLayer != Batched->RenderLayer || Now->RenderLayerRow != Batched->RenderLayerRow)
+					|| Now->RenderLayer != Batched->RenderLayer || Now->RenderLayerRow != Batched->RenderLayerRow
+					|| (bWorldRootMovedSinceUpdate && !Now->MatchesBatchLayout(*Batched)))
 				{
 					return false;
 				}
@@ -3299,6 +3330,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 			{
 				if (CVarDreamUIRefreshMovesInPlace.GetValueOnGameThread() != 0 && CanRefreshDrawCallsInPlace())
 				{
+					bRefreshWorldRootTransform |= bWorldRootMovedSinceUpdate;
 					DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::InPlaceRefreshes, 1);
 				}
 				else
@@ -3306,6 +3338,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 					bShouldRebuildDrawCall = true;
 				}
 			}
+			bWorldRootMovedSinceUpdate = false;
 		}
 
 		if (bShouldRebuildDrawCall && !bDrawCallRebuildSuspended)
@@ -3313,6 +3346,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 			bShouldRebuildDrawCall = false;
 			// The prepare below takes every vertex change asked for until now.
 			bHasPendingUpdateData = false;
+			bRefreshWorldRootTransform = false;
 			NewestDrawCallFrameNumber = GFrameCounter;
 			DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::DrawCallRebuilds, 1);
 
@@ -3428,7 +3462,11 @@ void UDreamCanvas::TakeDrawCallBatchData(TArray<UDreamCanvas*>& OutToRefresh, TA
 void UDreamCanvas::RefreshDrawCallVertices()
 {
 	DREAMUI_DETAIL_SCOPE(DreamUI_RefreshDrawCallVertices);
-	bRefreshMovedBounds = false;
+	const bool bReposition = bRefreshWorldRootTransform;
+	bRefreshWorldRootTransform = false;
+	// Even a turn around the centre of a square may change only the matrix (and its determinant).
+	// Finish must send the transform even if the box happens to be identical.
+	bRefreshMovedBounds = bReposition;
 	DrawCallsLeftToUpdate.Reset();
 	UDreamUIMeshComponent* const Mesh = UIMesh.Get();
 	for (int i = 0; i < CurrentDrawCallData.DrawCallArray.Num(); i++)
@@ -3444,6 +3482,12 @@ void UDreamCanvas::RefreshDrawCallVertices()
 		bool bBoundsChanged = false;
 		if (!DrawCallItem.CopyBatchMeshGeometry(bForSection, &bBoundsChanged))
 		{
+			if (bReposition)
+			{
+				// A patched section gets this in TryPatchMeshSection, a full update in UpdateMeshSection.
+				// Unchanged vertices still have a new world-space box.
+				Mesh->UpdateMeshSectionBounds(DrawCallItem.RenderSection, DrawCallItem);
+			}
 			continue;
 		}
 		// An element that moved (MarkWidgetMoved) takes the draw call's bounds with it: the section's box, and through it

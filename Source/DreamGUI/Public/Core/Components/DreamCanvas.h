@@ -1068,6 +1068,8 @@ public:
 	 * the moved vertices and bounds, as they take a colour.
 	 */
 	void MarkWidgetMoved(UDreamWidget* InWidget);
+	/** Moving the canvas widget also moves its mesh, even if all canvas-relative vertices stay put. */
+	void MarkCanvasWidgetMoved(UDreamWidget* InWidget);
 	/**
 	 * InWidget's own render transform changed: what tells the canvas which widgets to keep as render layers. One whose
 	 * RenderLayer is Auto and whose render transform has changed on r.DreamUI.RenderLayerPromoteFrames frames in a row
@@ -1264,6 +1266,9 @@ private:
 	static FMatrix44f GetLayerToCanvas(const UDreamWidget* InLayer, const FTransform& InCanvasInverse);
 	/** Set by MarkWidgetMoved; the next update decides whether the moves need a rebuild. */
 	bool bWidgetsMovedSinceUpdate = false;
+	/** The canvas widget moved. A successful in-place update passes this on to submit, where world boxes are refreshed. */
+	bool bWorldRootMovedSinceUpdate = false;
+	bool bRefreshWorldRootTransform = false;
 	/** What RefreshDrawCallVertices leaves to FinishDrawCallBatchData: whether a draw call's bounds moved, and the draw calls whose section it could not patch. */
 	bool bRefreshMovedBounds = false;
 	TArray<int32, TInlineAllocator<4>> DrawCallsLeftToUpdate;

@@ -256,6 +256,8 @@ public:
 	 * copy made earlier can stand for this geometry. Comparing allocates nothing, where copying allocates twice.
 	 */
 	bool MatchesDataForPrepare(const FDreamUIGeometry& InPrepared) const;
+	/** Matching batch keys, layer, vertex count and exact triangle indices, independent of positions and tint. */
+	bool MatchesBatchLayout(const FDreamUIGeometry& InPrepared) const;
 
 	/** 
 	 * Clear vertices and triangle indices data and keep memory, so when the data array do SetNumUninitialized (or similar function, which just change num but not memory), the origin data is still there.

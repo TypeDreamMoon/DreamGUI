@@ -54,6 +54,19 @@ bool FDreamUIGeometry::ReadDrawnQuadLines(FDrawnQuadLines& OutLines) const
 
 bool FDreamUIGeometry::MatchesDataForPrepare(const FDreamUIGeometry& InPrepared) const
 {
+	// The common animation cases differ in their bounds or their first tint. All other fields and vertices
+	// still participate before the snapshot can be reused.
+	return Vertices.Num() == InPrepared.Vertices.Num()
+		&& (Vertices.IsEmpty() || Vertices[0].Color == InPrepared.Vertices[0].Color)
+		&& BoundsMin2DInCanvasSpace == InPrepared.BoundsMin2DInCanvasSpace
+		&& BoundsMax2DInCanvasSpace == InPrepared.BoundsMax2DInCanvasSpace
+		&& TransformRelativeToCanvas.Equals(InPrepared.TransformRelativeToCanvas, 0.0)
+		&& MatchesBatchLayout(InPrepared)
+		&& (Vertices.IsEmpty() || FMemory::Memcmp(Vertices.GetData(), InPrepared.Vertices.GetData(), Vertices.Num() * sizeof(FDreamUIMeshVertex)) == 0);
+}
+
+bool FDreamUIGeometry::MatchesBatchLayout(const FDreamUIGeometry& InPrepared) const
+{
 	// The weak pointers are compared by what they point at, without resolving them.
 	return Vertices.Num() == InPrepared.Vertices.Num()
 		&& Triangles.Num() == InPrepared.Triangles.Num()
@@ -66,10 +79,6 @@ bool FDreamUIGeometry::MatchesDataForPrepare(const FDreamUIGeometry& InPrepared)
 		&& MaskTextures.IsSameAs(InPrepared.MaskTextures)
 		&& RenderLayer == InPrepared.RenderLayer
 		&& RenderLayerRow == InPrepared.RenderLayerRow
-		&& BoundsMin2DInCanvasSpace == InPrepared.BoundsMin2DInCanvasSpace
-		&& BoundsMax2DInCanvasSpace == InPrepared.BoundsMax2DInCanvasSpace
-		&& TransformRelativeToCanvas.Equals(InPrepared.TransformRelativeToCanvas, 0.0)
-		&& (Vertices.Num() == 0 || FMemory::Memcmp(Vertices.GetData(), InPrepared.Vertices.GetData(), Vertices.Num() * sizeof(FDreamUIMeshVertex)) == 0)
 		&& (Triangles.Num() == 0 || FMemory::Memcmp(Triangles.GetData(), InPrepared.Triangles.GetData(), Triangles.Num() * sizeof(FDreamUIMeshIndex)) == 0);
 }
 

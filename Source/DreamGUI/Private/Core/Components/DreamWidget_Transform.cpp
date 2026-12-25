@@ -934,7 +934,7 @@ void UDreamWidget::ApplyTransformChangeNotice(EDreamTransformChangeNotice InNoti
 	case EDreamTransformChangeNotice::Canvas:
 		if (Canvas != nullptr)
 		{
-			Canvas->MarkWidgetUpdate(this, true);
+			Canvas->MarkCanvasWidgetMoved(this);
 			// The canvas's view is built from where its widget stands -- a render target canvas moved at run
 			// time kept answering hit tests for its old place without this. Marked stale when the move was
 			// marked, for a reader in between, and here as it always was.
