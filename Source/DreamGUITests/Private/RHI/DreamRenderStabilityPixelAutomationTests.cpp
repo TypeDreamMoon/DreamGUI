@@ -38,6 +38,7 @@
 #include "Utils/DreamUIUtils.h"
 
 #include "DreamPixelProbe.h"
+#include "Lifecycle/DreamLifecycleFixtures.h"
 #include "DreamGUIEngineCompat.h"
 
 /*
@@ -838,6 +839,54 @@ bool FDreamRhiPaintRowsGrowUnderARetainedBatchTest::RunTest(const FString& Param
 		{
 			Manager->ReleasePaintTextRow(Row);
 		}
+		Stage->GetCanvas()->SetDrawCallRebuildSuspended(false);
+	});
+	EnqueueTearDown(Stage);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRhiFirstClipUnderARetainedBatchTest,
+	"DreamGUI.RHI.ARetainedBatchBindsItsFirstPrivateClipTexture",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamRhiFirstClipUnderARetainedBatchTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRenderStabilityTestLocal;
+
+	const auto Compact = MakeShared<DreamTests::Lifecycle::FScopedConsoleVariable>(TEXT("r.DreamUI.CompactCanvasTextures"), 1);
+	FStageRef Stage = BeginStage(*this);
+	if (!Stage->IsUsable())
+	{
+		Stage->TearDown();
+		return false;
+	}
+	const TSharedRef<FBuiltInShaderScope> BuiltIn = MakeShared<FBuiltInShaderScope>();
+	UDreamWidget* Clip = Stage->AddWidget(TEXT("Clip"), FVector2D(80, 80), FVector2D::ZeroVector);
+	UDreamWidget* Block = Stage->AddBlock(TEXT("Block"), FVector2D(180, 180), FVector2D::ZeroVector, Green, Clip);
+	const FIntPoint Centre = Stage->PixelOf(Block, FVector2D::ZeroVector);
+	const FIntPoint Edge = Stage->PixelOf(Block, FVector2D(72, 0));
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([this, Stage, Clip, Edge]()
+	{
+		CheckPixel(Stage, Edge, Green, TEXT("the unclipped block extends past its parent"));
+		const UDreamUIDataTexture* Empty = Cast<UDreamUIDataTexture>(Stage->GetCanvas()->GetClipDataTexture());
+		TestTrue(TEXT("the original batch binds the shared row"), Empty != nullptr && Empty->IsReadOnly());
+		Stage->GetCanvas()->SetDrawCallRebuildSuspended(true);
+		Clip->SetClipping(EDreamWidgetClipping::ClipToBounds);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Clip, Centre, Edge]()
+	{
+		CollectEverything();
+		CheckPixel(Stage, Centre, Green, TEXT("the retained batch still draws inside the clip"));
+		CheckPixel(Stage, Edge, ClearColour, TEXT("the same batch reads the new clip outside its parent"));
+		Clip->SetClipping(EDreamWidgetClipping::Inherit);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, BuiltIn, Compact, Edge]()
+	{
+		CheckPixel(Stage, Edge, Green, TEXT("removing the clip restores the outer part of the block"));
 		Stage->GetCanvas()->SetDrawCallRebuildSuspended(false);
 	});
 	EnqueueTearDown(Stage);
