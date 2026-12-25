@@ -121,4 +121,114 @@ bool FDreamRectAnimationPixelTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRectAnimationFallbackPixelTest,
+	"DreamGUI.RHI.RectAnimation.OneUnsafeMemberDoesNotStopTheRemainingInstances",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamRectAnimationFallbackPixelTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamGalleryStage;
+	FStageRef Stage = BeginStage(*this, FIntPoint(512, 256));
+	if (!Stage->IsUsable())
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Stage->UseBuiltInShader(true);
+	const FVector2D Size(60., 18.);
+	auto Add = [&](const TCHAR* Name, double X)
+	{
+		return Stage->AddRectBlock(Name, Size, FVector2D(X, 0.), FColor::White, 2.f);
+	};
+	UDreamRectBlock* Empty = Add(TEXT("Collapse"), -192.);
+	UDreamRectBlock* Clip = Add(TEXT("Clip"), -96.);
+	UDreamRectBlock* Underlay = Add(TEXT("Underlay"), 0.);
+	UDreamRectBlock* Top = Add(TEXT("Top"), 0.);
+	UDreamRectBlock* Left = Add(TEXT("Left"), 96.);
+	UDreamRectBlock* Right = Add(TEXT("Right"), 192.);
+	auto Animation = MakeShared<FDreamRectAnimation>();
+	const FColor Palette[] = { FColor::Red, FColor::Green };
+	FDreamRectAnimationParameters Motion;
+	Motion.PhaseRate = UE_PI;
+	Motion.AngleRate = 90.f;
+	Motion.ValueCrestSquared = 1.5f;
+	Animation->SetPalette(MakeConstArrayView(Palette));
+	Animation->SetParameters(Motion);
+	const FDreamRectAnimationItem Item{ -UE_HALF_PI, .5f, 0.f };
+	for (UDreamRectBlock* Face : { Empty, Clip, Underlay, Left, Right })
+	{
+		if (!TestNotNull(TEXT("An animated rectangle"), Face))
+		{
+			Animation->Reset();
+			Stage->TearDown();
+			return false;
+		}
+		Face->SetUseRectInstancing(true);
+		Animation->Bind(Face, Item);
+	}
+	if (!TestNotNull(TEXT("The sibling using the underlay"), Top) || !TestEqual(TEXT("Initial vertex bindings"), Animation->GetGpuCount(), 5))
+	{
+		Animation->Reset();
+		Stage->TearDown();
+		return false;
+	}
+	EnqueueFrames(Stage, 2);
+	EnqueueFramesUntilDrawn(Stage, 1000);
+	EnqueueDo([Animation, Empty, Clip, Top]()
+	{
+		Empty->GetWidget()->SetWidth(0.f);
+		Clip->GetWidget()->SetClipping(EDreamWidgetClipping::ClipToBounds);
+		Top->GetWidget()->SetClipToBelow(true);
+		Animation->SetFrame(1.f);
+	});
+	EnqueueFrames(Stage, 3);
+	EnqueueFramesUntilStable(Stage);
+	EnqueueDo([Stage, Animation, Clip, Underlay, Right]()
+	{
+		auto& Test = Stage->GetTest();
+		Test.TestEqual(TEXT("Empty, own clip and clip underlay use ordinary transforms"), Animation->GetCpuCount(), 3);
+		Test.TestEqual(TEXT("Own clip follows the roll"), Clip->GetWidget()->GetRenderTransformAngle(), 90.f);
+		Test.TestEqual(TEXT("Underlay follows the roll"), Underlay->GetWidget()->GetRenderTransformAngle(), 90.f);
+		Test.TestEqual(TEXT("Both unaffected rectangles remain animated on the GPU"), Animation->GetGpuCount(), 2);
+		TArray<FColor> Pixels;
+		FIntPoint ExtentInPixels;
+		if (Test.TestTrue(TEXT("Read the mixed frame"), Stage->ReadBack(Pixels, ExtentInPixels)))
+		{
+			for (int32 X : { -96, 96, 192 })
+			{
+				// Beyond the original short edge. A white fallback mesh or a stale horizontal clip cannot pass.
+				const FColor& Pixel = Pixels[(ExtentInPixels.Y / 2 - 19) * ExtentInPixels.X + ExtentInPixels.X / 2 + X];
+				Test.TestTrue(*FString::Printf(TEXT("The rotated face at %d is green"), X), Pixel.G > 200 && Pixel.R < 40 && Pixel.B < 40);
+			}
+		}
+		Stage->GetCanvas()->SetDrawCallRebuildSuspended(true);
+		Animation->Unbind(Right);
+		Animation->SetFrame(2.f);
+	});
+	EnqueueFrames(Stage, 3);
+	EnqueueFramesUntilStable(Stage);
+	EnqueueDo([Stage, Animation, Left, Item]()
+	{
+		auto& Test = Stage->GetTest();
+		Test.TestEqual(TEXT("A frozen list cannot mix clocks"), Animation->GetGpuCount(), 0);
+		Test.TestEqual(TEXT("Remaining member advanced on the CPU"), Left->GetWidget()->GetRenderTransformAngle(), 180.f);
+		Stage->GetCanvas()->SetDrawCallRebuildSuspended(false);
+		Animation->Unbind(Left);
+		Animation->Bind(Left, Item);
+		Test.TestEqual(TEXT("Rebind after the list is released"), Animation->GetGpuCount(), 1);
+		Stage->GetCanvas()->SetRenderTargetUpdateMode(EDreamCanvasRenderTargetUpdateMode::Automatic);
+	});
+	EnqueueFrames(Stage, 3);
+	EnqueueDo([Stage, Animation, Left]()
+	{
+		Stage->GetTest().TestEqual(TEXT("Automatic targets need setter-driven invalidation"), Animation->GetGpuCount(), 0);
+		Animation->SetFrame(3.f);
+		Stage->GetTest().TestEqual(TEXT("Target's fallback pose is live"), Left->GetWidget()->GetRenderTransformAngle(), 270.f);
+		Animation->Reset();
+	});
+	EnqueueTearDown(Stage);
+	return true;
+}
+
 #endif
