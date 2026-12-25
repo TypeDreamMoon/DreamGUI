@@ -93,7 +93,8 @@ struct FDreamUIMeshBatchContainer
 	bool CanDrawRectInstances(const FSceneViewFamily& Family) const
 	{
 		return State.IsValid() && State->RectInstances && bBuiltIn && GetBuiltIn().BlendMode == EDreamUIBlendMode::Alpha
-			&& Family.GetFeatureLevel() >= ERHIFeatureLevel::SM5 && Family.ViewMode != VMI_Wireframe
+			&& FDreamUIRectVS::SupportsRuntime(Family.GetShaderPlatform(), Family.GetFeatureLevel())
+			&& Family.ViewMode != VMI_Wireframe
 			&& !Family.EngineShowFlags.MeshEdges && !Mesh.bWireframe
 			&& State->RectInstances->Instances.Num() * 4 == NumVerts;
 	}

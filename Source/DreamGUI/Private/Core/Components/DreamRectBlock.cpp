@@ -16,6 +16,7 @@
 #include "Core/DreamUISpriteInfo.h"
 #include "Materials/MaterialInterface.h"
 #include "Materials/MaterialInstanceDynamic.h"
+#include "DreamUIRender/DreamUIBaseShaders.h"
 #include "DreamUIRender/DreamUIMaterialProxy.h"
 #include "Core/Components/DreamTextureBase.h"
 #include "Utils/DreamUIUtils.h"
@@ -614,7 +615,8 @@ bool UDreamRectBlock::IsRectInstanceEligible() const
 	const UDreamWidget* Widget = GetWidget();
 	const UDreamCanvas* Canvas = Widget ? Widget->GetRenderCanvas() : nullptr;
 	const UWorld* World = Widget ? Widget->GetWorld() : nullptr;
-	return World && World->Scene && World->Scene->GetFeatureLevel() >= ERHIFeatureLevel::SM5
+	return World && World->Scene
+		&& FDreamUIRectVS::SupportsRuntime(World->Scene->GetShaderPlatform(), World->Scene->GetFeatureLevel())
 		&& Canvas && UDreamUISettings::GetUseBuiltInUIShader() && Canvas->IsRenderByDreamUIRendererOrUERenderer();
 }
 

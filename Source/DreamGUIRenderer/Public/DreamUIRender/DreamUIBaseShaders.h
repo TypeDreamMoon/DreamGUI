@@ -155,6 +155,10 @@ public:
 		SHADER_PARAMETER_ARRAY(FUintVector4, DreamUI_RectPalette, [64])
 	END_SHADER_PARAMETER_STRUCT()
 
+	/** Both rectangle permutations are cooked on the host for the exact target shader platform. */
+	static bool SupportsShaderPlatform(EShaderPlatform Platform);
+	/** Shared by animation binding, canvas packing and render-thread batch selection. */
+	static bool SupportsRuntime(EShaderPlatform Platform, ERHIFeatureLevel::Type FeatureLevel);
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
 };
 
