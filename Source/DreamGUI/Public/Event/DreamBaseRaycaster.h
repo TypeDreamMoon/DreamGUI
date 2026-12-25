@@ -13,6 +13,24 @@
 class UPrimitiveComponent;
 class UDreamVisual;
 
+/**
+ * Process totals. Sample before and after a workload. A query gathers one root and its
+ * child canvases. VisualsTested counts visits to the original candidate predicate.
+ * GatherCycles includes index maintenance and sums elapsed cycles across parallel roots.
+ */
+struct DREAMGUI_API FDreamCanvasRaycastStats
+{
+	uint64 Queries = 0;
+	uint64 Visuals = 0;
+	uint64 VisualsTested = 0;
+	uint64 Candidates = 0;
+	uint64 IndexBuilds = 0;
+	uint64 IndexReuses = 0;
+	uint64 IndexRefits = 0;
+	uint64 FallbackCanvases = 0;
+	uint64 GatherCycles = 0;
+};
+
 /** 
  * Base interaction component that perform a raycast hit test
  */
@@ -23,6 +41,7 @@ class DREAMGUI_API UDreamBaseRaycaster : public UActorComponent
 	
 public:	
 	UDreamBaseRaycaster();
+	static FDreamCanvasRaycastStats GetCanvasRaycastStats();
 protected:
 	virtual void BeginPlay()override;
 	virtual void Activate(bool bReset = false)override;

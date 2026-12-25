@@ -15,6 +15,8 @@
 #include "Async/ParallelFor.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"
+#include "HAL/PlatformTime.h"
+#include <atomic>
 
 static TAutoConsoleVariable<int32> CVarDreamUIParallelRaycastMinVisuals(
 	TEXT("r.DreamUI.ParallelRaycastMinVisuals"),
@@ -25,6 +27,29 @@ static TAutoConsoleVariable<int32> CVarDreamUIParallelRaycastMinVisuals(
 
 namespace DreamBaseRaycasterLocal
 {
+	std::atomic<uint64> TotalQueries{0};
+	std::atomic<uint64> TotalVisuals{0};
+	std::atomic<uint64> TotalVisualsTested{0};
+	std::atomic<uint64> TotalCandidates{0};
+	std::atomic<uint64> TotalIndexBuilds{0};
+	std::atomic<uint64> TotalIndexReuses{0};
+	std::atomic<uint64> TotalIndexRefits{0};
+	std::atomic<uint64> TotalFallbackCanvases{0};
+	std::atomic<uint64> TotalGatherCycles{0};
+
+	void Record(const FDreamCanvasRaycastStats& Stats)
+	{
+		if (Stats.Queries) TotalQueries.fetch_add(Stats.Queries, std::memory_order_relaxed);
+		if (Stats.Visuals) TotalVisuals.fetch_add(Stats.Visuals, std::memory_order_relaxed);
+		if (Stats.VisualsTested) TotalVisualsTested.fetch_add(Stats.VisualsTested, std::memory_order_relaxed);
+		if (Stats.Candidates) TotalCandidates.fetch_add(Stats.Candidates, std::memory_order_relaxed);
+		if (Stats.IndexBuilds) TotalIndexBuilds.fetch_add(Stats.IndexBuilds, std::memory_order_relaxed);
+		if (Stats.IndexReuses) TotalIndexReuses.fetch_add(Stats.IndexReuses, std::memory_order_relaxed);
+		if (Stats.IndexRefits) TotalIndexRefits.fetch_add(Stats.IndexRefits, std::memory_order_relaxed);
+		if (Stats.FallbackCanvases) TotalFallbackCanvases.fetch_add(Stats.FallbackCanvases, std::memory_order_relaxed);
+		if (Stats.GatherCycles) TotalGatherCycles.fetch_add(Stats.GatherCycles, std::memory_order_relaxed);
+	}
+
 	/**
 	 * Could this ray reach this visual at all? A coarse reject, run before the exact hit test.
 	 *
@@ -157,6 +182,21 @@ namespace DreamBaseRaycasterLocal
 	}
 }
 
+FDreamCanvasRaycastStats UDreamBaseRaycaster::GetCanvasRaycastStats()
+{
+	FDreamCanvasRaycastStats Result;
+	Result.Queries = DreamBaseRaycasterLocal::TotalQueries.load(std::memory_order_relaxed);
+	Result.Visuals = DreamBaseRaycasterLocal::TotalVisuals.load(std::memory_order_relaxed);
+	Result.VisualsTested = DreamBaseRaycasterLocal::TotalVisualsTested.load(std::memory_order_relaxed);
+	Result.Candidates = DreamBaseRaycasterLocal::TotalCandidates.load(std::memory_order_relaxed);
+	Result.IndexBuilds = DreamBaseRaycasterLocal::TotalIndexBuilds.load(std::memory_order_relaxed);
+	Result.IndexReuses = DreamBaseRaycasterLocal::TotalIndexReuses.load(std::memory_order_relaxed);
+	Result.IndexRefits = DreamBaseRaycasterLocal::TotalIndexRefits.load(std::memory_order_relaxed);
+	Result.FallbackCanvases = DreamBaseRaycasterLocal::TotalFallbackCanvases.load(std::memory_order_relaxed);
+	Result.GatherCycles = DreamBaseRaycasterLocal::TotalGatherCycles.load(std::memory_order_relaxed);
+	return Result;
+}
+
 UDreamBaseRaycaster::UDreamBaseRaycaster()
 {
 	PrimaryComponentTick.bCanEverTick = false;
@@ -232,6 +272,10 @@ void UDreamBaseRaycaster::PrepareRaycastTree(UDreamCanvas* InRootCanvas)
 
 void UDreamBaseRaycaster::GatherRaycastCandidates(UDreamCanvas* InRootCanvas, const FVector& InRayOrigin, const FVector& InRayEnd, TArray<UDreamVisual*>& OutCandidates)
 {
+	const uint64 Start = FPlatformTime::Cycles64();
+	const int32 PreviousCount = OutCandidates.Num();
+	FDreamCanvasRaycastStats Stats;
+	Stats.Queries = 1;
 	TArray<UDreamCanvas*, TInlineAllocator<8>> Canvases;
 	Canvases.Add(InRootCanvas);
 	// A canvas, then each of its children and theirs in turn, as the hits have always been collected.
@@ -239,6 +283,9 @@ void UDreamBaseRaycaster::GatherRaycastCandidates(UDreamCanvas* InRootCanvas, co
 	{
 		const UDreamCanvas* Canvas = Canvases[Index];
 		const TArray<UDreamVisual*>& Visuals = Canvas->GetVisualArray();
+		Stats.Visuals += Visuals.Num();
+		Stats.VisualsTested += Visuals.Num();
+		++Stats.FallbackCanvases;
 		const int32 MinParallel = CVarDreamUIParallelRaycastMinVisuals.GetValueOnAnyThread();
 		if (MinParallel > 0 && Visuals.Num() >= MinParallel && FApp::ShouldUseThreadingForPerformance())
 		{
@@ -263,6 +310,9 @@ void UDreamBaseRaycaster::GatherRaycastCandidates(UDreamCanvas* InRootCanvas, co
 			}
 		}
 	}
+	Stats.Candidates = OutCandidates.Num() - PreviousCount;
+	Stats.GatherCycles = FPlatformTime::Cycles64() - Start;
+	DreamBaseRaycasterLocal::Record(Stats);
 }
 
 void UDreamBaseRaycaster::RaycastCandidates(TArrayView<UDreamVisual* const> InCandidates, const FVector& InRayOrigin, const FVector& InRayEnd, TArray<FDreamUIHitResult>& OutHitResultArray)
