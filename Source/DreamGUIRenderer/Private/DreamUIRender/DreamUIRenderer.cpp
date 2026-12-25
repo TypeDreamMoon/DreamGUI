@@ -47,6 +47,7 @@ DEFINE_LOG_CATEGORY(LogDreamGUIRenderer);
 bool FDreamUIWorldRectRun::Compatible(const FDreamUIMeshBatchContainer& First, const FDreamUIMeshBatchContainer& Next)
 {
 	if (!First.State->RectInstances->bCanMerge || !Next.State->RectInstances->bCanMerge
+		|| First.State->RectInstances->Animation != Next.State->RectInstances->Animation
 		|| First.Mesh.ReverseCulling != Next.Mesh.ReverseCulling
 		// Avoid losing sub-millimetre detail when two distant canvases share one float-space origin.
 		|| (Next.LocalToWorld.GetOrigin() - First.LocalToWorld.GetOrigin()).GetAbsMax() > 65536.0)
