@@ -2315,7 +2315,14 @@ bool UDreamCanvas::Is2DUITransform(const FTransform& Transform)
 	{
 		return false;
 	}
-	const auto rotation = Transform.GetRotation().Rotator();
+	// A pure roll spins in the canvas plane. Its pitch and yaw are exactly zero at any angle.
+	// Use the usual threshold test for any tilt, including round-off in a relative transform.
+	const FQuat Orientation = Transform.GetRotation();
+	if (Orientation.Y == 0.0 && Orientation.Z == 0.0)
+	{
+		return true;
+	}
+	const auto rotation = Orientation.Rotator();
 	if (FMath::Abs(rotation.Yaw) > threshold || FMath::Abs(rotation.Pitch) > threshold)//rotate
 	{
 		return false;
