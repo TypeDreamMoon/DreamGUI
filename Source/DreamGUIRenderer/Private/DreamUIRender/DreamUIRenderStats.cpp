@@ -63,6 +63,7 @@ namespace DreamUIRenderStats
 			TEXT("RectInstanceSections"),
 			TEXT("RectInstanceFallbackSections"),
 			TEXT("RectInstanceUploadBytes"),
+			TEXT("RectAnimatedInstances"),
 		};
 		static_assert(UE_ARRAY_COUNT(CounterNames) == CounterCount, "every counter has its name");
 	}

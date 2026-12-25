@@ -849,6 +849,10 @@ namespace DreamUIRendererLocal
 			Vertices += Batch.NumVerts;
 			if (Batch.CanDrawRectInstances(Family))
 			{
+				if (const auto& State = Batch.State->RectInstances->Animation)
+				{
+					Batch.RectAnimationFrame = State->Current;
+				}
 				const auto& Instances = Batch.State->RectInstances->Instances;
 				if (WorldStreams && Batch.State->RectInstances->bCanMerge)
 				{
@@ -1157,10 +1161,12 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 	TShaderRef<FDreamUIRectVS> RectVertexShader;
 	if (bRectInstances)
 	{
-		RectVertexShader = TShaderMapRef<FDreamUIRectVS>(GetGlobalShaderMap(FeatureLevel));
+		FDreamUIRectVS::FPermutationDomain RectPermutation;
+		RectPermutation.Set<FDreamUIRectVS::FAnimate>(Batch.RectAnimationFrame.IsValid());
+		RectVertexShader = TShaderMapRef<FDreamUIRectVS>(GetGlobalShaderMap(FeatureLevel), RectPermutation);
 	}
 	// The pixel permutation may be shared, but changing the vertex declaration or vertex shader changes the pipeline.
-	const int32 PipelinePermutation = Permutation | (bRectInstances ? 8 : 0);
+	const int32 PipelinePermutation = Permutation | (bRectInstances ? 8 : 0) | (Batch.RectAnimationFrame ? 16 : 0);
 	// Set only when it differs from the one the pass's last built-in draw set: nothing else of it changes between draws.
 	if (InOutCache == nullptr || !InOutCache->Pipeline.Matches(BlendMode, bIsDepthValid, Mesh.ReverseCulling, PipelinePermutation, NumSamples))
 	{
@@ -1194,6 +1200,21 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 	if (bRectInstances)
 	{
 		FDreamUIRectVS::FParameters VSParameters;
+		if (const auto& Frame = Batch.RectAnimationFrame)
+		{
+			VSParameters.DreamUI_RectPhase = Frame->Phase;
+			VSParameters.DreamUI_RectAngle = Frame->Angle;
+			VSParameters.DreamUI_RectWave = Frame->Wave;
+			VSParameters.DreamUI_RectPaletteRange = Frame->PaletteRange;
+			VSParameters.DreamUI_RectPulse = Frame->Pulse;
+			VSParameters.DreamUI_RectPulseColor = Frame->PulseColor;
+			VSParameters.DreamUI_RectOverrideIds = Frame->OverrideIds;
+			VSParameters.DreamUI_RectOverrideColors = Frame->OverrideColors;
+			for (int32 I = 0; I < UE_ARRAY_COUNT(Frame->Palette); ++I)
+			{
+				VSParameters.DreamUI_RectPalette[I] = Frame->Palette[I];
+			}
+		}
 		SetVertexParameters(RectVertexShader, VSParameters);
 	}
 	else
@@ -1243,6 +1264,10 @@ void FDreamUIRenderer::DrawBuiltInBatch(FRHICommandList& RHICmdList, FGraphicsPi
 		RHICmdList.DrawIndexedPrimitive(Batch.GetIndexBuffer(), 0, 0, 4, 0, 2, Batch.NumRectInstances);
 		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceDraws, 1);
 		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstances, Batch.NumRectInstances);
+		if (Batch.RectAnimationFrame)
+		{
+			DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectAnimatedInstances, Batch.NumRectInstances);
+		}
 		DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::RectInstanceSections, Batch.NumRectSections);
 		return;
 	}

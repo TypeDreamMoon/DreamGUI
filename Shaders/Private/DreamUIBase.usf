@@ -105,6 +105,53 @@ void MainVS(
 
 // The shared quad runs from -1 to 1. Its four corners use UpdateRectBlockVertex's index order and winding.
 // Rect shape rows stay per instance, even for a run crossing several canvases.
+#if DREAMUI_ANIMATE_RECT
+float4 DreamUI_RectPhase;
+float4 DreamUI_RectAngle;
+float4 DreamUI_RectWave;
+float2 DreamUI_RectPaletteRange;
+float4 DreamUI_RectPulse;
+uint DreamUI_RectPulseColor;
+uint4 DreamUI_RectOverrideIds;
+uint4 DreamUI_RectOverrideColors;
+uint4 DreamUI_RectPalette[64];
+
+// Work in the rectangle's own axes before layer and canvas transforms. Offset and UV must stay separate:
+// the former rotates and shrinks, while the latter still describes the original rounded shape and sprite.
+float2 DreamUI_AnimateRect(float2 Corner, float3 U, float3 V, float4 Motion, float2 Center, out half4 Tint)
+{
+	float2 Phases = Motion.x + DreamUI_RectPhase.xz + DreamUI_RectPhase.yw * (2.0 * Motion.y - 1.0);
+	float PoseSine, PoseCosine;
+	sincos(Phases.y, PoseSine, PoseCosine);
+	float Scale = DreamUI_RectWave.x + DreamUI_RectWave.y * (0.5 + 0.5 * PoseSine);
+	float Degrees = dot(DreamUI_RectAngle, float4(Motion.z, Motion.x, PoseCosine, 1.0));
+	float S, C;
+	sincos(radians(fmod(Degrees, 360.0)), S, C);
+	float Aspect = sqrt(max(dot(U, U), 1.e-12) / max(dot(V, V), 1.e-12));
+	float2 Offset = Corner - 0.5;
+	// Unreal's positive roll turns local +Y towards -Z. Aspect accounts for non-square quads.
+	Offset = Scale * (C * Offset + S * float2(Offset.y / Aspect, -Offset.x * Aspect));
+
+	float Crest = 0.5 + 0.5 * sin(Phases.x);
+	float Value = DreamUI_RectWave.z + DreamUI_RectWave.w * Crest * Crest + DreamUI_RectPaletteRange.x * Motion.y;
+	uint Index = (uint)(saturate(Value) * DreamUI_RectPaletteRange.y);
+	uint Packed = DreamUI_RectPalette[Index >> 2][Index & 3u];
+	if (DreamUI_RectPulse.w > 0.0 && abs(distance(Center, DreamUI_RectPulse.xy) - DreamUI_RectPulse.z) < DreamUI_RectPulse.w)
+	{
+		Packed = DreamUI_RectPulseColor;
+	}
+	UNROLL for (uint Slot = 0u; Slot < 4u; ++Slot)
+	{
+		if (DreamUI_RectOverrideIds[Slot] == (uint)Motion.w)
+		{
+			Packed = DreamUI_RectOverrideColors[Slot];
+		}
+	}
+	Tint = float4((Packed >> 24), (Packed >> 16) & 255u, (Packed >> 8) & 255u, Packed & 255u) / 255.0;
+	return Offset + 0.5;
+}
+#endif
+
 void MainRectVS(
 	in float3 Quad : ATTRIBUTE0,
 	in float4 OriginAndRow : ATTRIBUTE1,
@@ -113,17 +160,25 @@ void MainRectVS(
 	in float4 RectUV : ATTRIBUTE4,
 	in float4 SpriteUV : ATTRIBUTE5,
 	in half4 Color : ATTRIBUTE6,
+#if DREAMUI_ANIMATE_RECT
+	in float4 Motion : ATTRIBUTE7,
+	in float2 Center : ATTRIBUTE8,
+#endif
 	out FDreamUIBaseVSToPS Out
 )
 {
 	float2 Corner = Quad.xy * 0.5 + 0.5;
-	float3 Position = OriginAndRow.xyz + Corner.x * AxisUAndWidget.xyz + Corner.y * AxisVAndLayer.xyz;
+	float2 Placed = Corner;
+#if DREAMUI_ANIMATE_RECT
+	Placed = DreamUI_AnimateRect(Corner, AxisUAndWidget.xyz, AxisVAndLayer.xyz, Motion, Center, Color);
+#endif
+	float3 Position = OriginAndRow.xyz + Placed.x * AxisUAndWidget.xyz + Placed.y * AxisVAndLayer.xyz;
 	float3x3 LayerRotation;
 	float3 CanvasPosition = DreamUI_RenderLayerToCanvas(Position, AxisUAndWidget.w, LayerRotation);
 	Out.Position = mul(float4(CanvasPosition, 1.0), DreamUI_MVP);
 	Out.ScreenPosition = Out.Position;
 	Out.LocalPosition = CanvasPosition;
-#if COMPILER_GLSL_ES3_1 && !MOBILE_EMULATION
+#if COMPILER_GLSL_ES3_1 && !MOBILE_EMULATION && !DREAMUI_ANIMATE_RECT
 	Color.rgba = Color.bgra;
 #endif
 	Out.Color = Color;

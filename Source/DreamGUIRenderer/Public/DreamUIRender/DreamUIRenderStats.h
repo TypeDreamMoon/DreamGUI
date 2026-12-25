@@ -106,6 +106,8 @@ namespace DreamUIRenderStats
 		RectInstanceFallbackSections,
 		/** Bytes uploaded to instance vertex streams. Reusing a cached stream adds nothing. */
 		RectInstanceUploadBytes,
+		/** Instances actually submitted with a vertex animation snapshot (a subset of RectInstances). */
+		RectAnimatedInstances,
 		Num
 	};
 

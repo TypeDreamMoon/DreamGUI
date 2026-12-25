@@ -209,7 +209,9 @@ void DreamUIPipelines::CollectRenderer(FCollector& Collector)
 	// The built-in shader (FDreamUIRenderer::DrawBuiltInBatch): each permutation it draws with, each blend mode as the
 	// draw resolves it, with and without a layer's depth test. Helper geometry's plain-colour permutation is the gizmo's.
 	const TShaderRef<FDreamUIBaseVS> BaseVertexShader = Collector.Find<FDreamUIBaseVS>();
-	const TShaderRef<FDreamUIRectVS> RectVertexShader = Collector.Find<FDreamUIRectVS>();
+	FDreamUIRectVS::FPermutationDomain Animated;
+	Animated.Set<FDreamUIRectVS::FAnimate>(true);
+	const TShaderRef<FDreamUIRectVS> RectShaders[] = { Collector.Find<FDreamUIRectVS>(), Collector.Find<FDreamUIRectVS>(Animated) };
 	for (int32 Bits = 0; Bits < 8 && BaseVertexShader.IsValid(); ++Bits)
 	{
 		const bool bBlendDepth = (Bits & 1) != 0;
@@ -250,11 +252,14 @@ void DreamUIPipelines::CollectRenderer(FCollector& Collector)
 					}
 				};
 				AddPipeline();
-				if (RectVertexShader.IsValid() && Asked == EDreamUIBlendMode::Alpha && !bBackdrop)
+				for (const auto& RectVertexShader : RectShaders)
 				{
-					InitBuiltIn(Init, Collector.FeatureLevel, RectVertexShader.GetVertexShader(), PixelShader.GetPixelShader(),
-						Drawn, bIsDepthValid, false, true);
-					AddPipeline();
+					if (RectVertexShader.IsValid() && Asked == EDreamUIBlendMode::Alpha && !bBackdrop)
+					{
+						InitBuiltIn(Init, Collector.FeatureLevel, RectVertexShader.GetVertexShader(), PixelShader.GetPixelShader(),
+							Drawn, bIsDepthValid, false, true);
+						AddPipeline();
+					}
 				}
 			}
 		}

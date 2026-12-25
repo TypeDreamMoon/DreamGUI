@@ -69,6 +69,7 @@ struct FDreamUIMeshBatchContainer
 	int32 NumVerts = 0;
 	/** Bound in addition to the shared four corners. Empty for a draw of the ordinary section mesh. */
 	FBufferRHIRef RectInstanceBuffer;
+	TSharedPtr<const FDreamUIRectAnimationFrame, ESPMode::ThreadSafe> RectAnimationFrame;
 	int32 NumRectInstances = 0;
 	int32 NumRectSections = 1;
 	/** Drawn with the built-in UI shader instead of Mesh.MaterialRenderProxy: the section's say, in any view but a wireframe. */

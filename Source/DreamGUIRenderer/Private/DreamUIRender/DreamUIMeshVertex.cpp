@@ -63,6 +63,8 @@ void FDreamUIRectInstanceDeclaration::MakeElements(FVertexDeclarationElementList
 	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, RectUV), VET_Float4, 4, Stride, true));
 	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, SpriteUV), VET_Float4, 5, Stride, true));
 	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, Color), VET_Color, 6, Stride, true));
+	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, Motion), VET_Float4, 7, Stride, true));
+	OutElements.Add(FVertexElement(1, STRUCT_OFFSET(FDreamUIRectInstance, Position), VET_Float2, 8, Stride, true));
 }
 
 void FDreamUIRectInstanceDeclaration::InitRHI(FRHICommandListBase& RHICmdList)
