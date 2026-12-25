@@ -13,6 +13,9 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### New
 
+- [Rectangle instancing](Docs/concepts/rendering.md#instancing-compatible-rectangles) adds an opt-in
+  hardware path on SM5 and higher with ordered merging across compatible world canvases. Per-view counters
+  report actual instance submissions and stream uploads.
 - [Large canvases](Docs/guides/world-performance.md#pointer-cost) use a local ray index with conservative
   motion bounds and scan fallback. Candidate diagnostics report index maintenance and the number of
   visuals tested.

@@ -115,6 +115,30 @@ For isolated comparisons call `SetRectRowBatchingOverride` on the world's UI man
 optional value on shutdown. The override takes precedence over the batching setting. Recreate the test scene
 between runs so existing allocations and eligibility decisions cannot carry over.
 
+### Instancing compatible rectangles
+
+Call `Face->SetUseRectInstancing(true)` on a `UDreamRectBlock` to opt it into the hardware path.
+The widget, its layout, interaction and shape data keep their identities. The renderer uses a shared quad
+and a stream of affine positions, bounding UVs, colour and row indices for compatible sections. A change of
+eligibility invalidates the stream, including when the vertex bytes happen to be unchanged.
+
+This path requires an SM5 or higher view, the built-in renderer, an alpha rectangle using the default
+shape asset and a supported quad. A custom material, geometry modifier, shape blend or deformation can
+require the mesh path. The renderer preserves the CPU mesh for unsupported views. Use
+`SetUseRectInstancing(false)` to return to ordinary mesh rendering.
+
+After per-view visibility and transparent sorting, adjacent world rectangles with matching state can
+share one instance draw. The renderer preserves their order. The pass boundaries for depth and compositing
+still apply. Clip masks, private clip rows, transform layers, texture mismatches and incompatible transforms
+prevent cross-canvas merging. A single canvas can still use an instance stream. Measure a representative
+scene before opting it in. A single mesh draw that already batches thousands of moving elements can cost
+less on the CPU than packing an instance stream each frame.
+
+Use `DreamUI.Stats` to inspect `RectInstances`, `RectInstanceDraws` and `RectInstanceSections` for the actual
+instance calls. `VerticesRecorded` counts logical mesh vertices. `RectInstanceUploadBytes` tracks instance
+buffer data separately. `RectInstanceFallbackSections` counts sections already packed but rejected for a
+view. It excludes geometry that never qualified for packing.
+
 ## Render layers
 
 A widget whose render transform keeps changing becomes a **render layer** of its canvas: the canvas keeps the geometry
