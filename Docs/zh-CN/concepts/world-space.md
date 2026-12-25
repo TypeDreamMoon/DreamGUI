@@ -5,6 +5,8 @@ description: 把同一个控件蓝图放进关卡：ADreamWorldWidgetActor 与 U
 
 同一个类既可以是关卡里的一个表面，也可以是屏幕上的一层。在 DreamGUI 中，世界空间是画布的一种一等渲染模式，而不是“渲染成纹理再贴到四边形上”，命中测试在任何角度都是准确的。
 
+对于大型群体，请参见 [World UI performance](../guides/world-performance.md)。对于沉浸式项目，请参见 [XR panels](../guides/xr-panels.md) 和 [tracked pointers](../guides/xr-input.md)。
+
 <a id="putting-it-in-a-level"></a>
 
 ## 放进关卡
@@ -117,6 +119,29 @@ UDreamUIBPLibrary::AttachWidgetToSceneComponent(Panel, GetRootComponent());
 ```
 
 对于控件蓝图类，给 Actor 添加一个 `UDreamWorldWidgetComponent` 并调用 `SetWidgetClass` 更省事：尺寸、轴心、后端和通道都由该组件负责。
+
+<a id="inspecting-an-object-in-the-level"></a>
+
+## 检查关卡中的对象
+
+指针可以从刚性网格体上开始，在那里打开一个轮盘，然后通过常规的世界射线检测器与轮盘交互。以下原生辅助函数不需要物理体或渲染目标。
+
+1. 将 `DreamGUIExtensions` 添加到使用方的依赖项中。包含 `Extensions/DreamSurfacePicker.h`。使用局部位置、三角形索引和可选整数标签构建一个 `FDreamSurfacePicker`。包含窗户等遮挡面。使用当前组件变换进行追踪，并在跨组件找到最近的面**之后**选择操作。局部几何体发生变化时，需要生成新的快照。刚性运动只需更新变换。
+2. 保留该组件和命中点的局部坐标。随着部件移动，将该点变换回世界空间。`FDreamWorldGuide::FacePoint` 在 `Extensions/DreamWorldGuide.h` 中提供沿视线方向留出间距的视图对齐姿态。使用以设计单位表示的投影焦距，以保持恒定的表观大小。在立体模式下，双眼使用共同的头部姿态。对于位于视图后方的点，它返回 false。调用方负责可见性、关闭和遮挡检查。
+3. 对于刻度标记，将线段、圆弧和刻度追加到 `FDreamWorldGuide`，并将 `GetItems()` 传递给 `UDreamWorldBatch`。这些是局部 Y/Z 中的非交互四边形。除非指定了不同的起始 ID，否则新建的引导从 ID 零开始。如果替换内容包含的项更少，请清除现有批次。
+4. 对于带动画的命令轮盘，添加 `DreamGUIControls` 并包含 `Controls/DreamRingReveal.h`。将 `FDreamRingReveal::Apply(Menu, Phase, FirstIndex)` 从零驱动到一。使用所选索引反转相位，让该扇区最后消失。该辅助函数会为内置扇区的渲染缩放和不透明度制作动画。在显示完成之前，保持父面板不可被射线检测，并在关闭过程中将其禁用。菜单自身的 Open 和 Close 仍负责焦点及其整个轮盘的动画。
+
+```cpp
+FDreamSurfaceHit Hit;
+if (Picker.Trace(RayOrigin, RayDirection, ComponentTransform, 5000., Hit))
+{
+    // Hit.Distance is in world units, even with nonuniform component scale.
+    const FVector Anchor = ComponentTransform.TransformPosition(Hit.LocalPoint);
+    FTransform Facing;
+    if (FDreamWorldGuide::FacePoint(Eye, CameraRotation, Anchor, FocalUnits, 8., Facing))
+        MenuMount->SetWorldTransform(Facing);
+}
+```
 
 <a id="level-sequence"></a>
 

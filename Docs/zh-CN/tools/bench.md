@@ -14,6 +14,20 @@ description: Tools/Bench 里的两面按钮墙——一屏 5000 个按钮和一�
 
   **这些场景不在仓库中。** 它们属于使用 DreamGUI 的项目的内容，而不是插件的内容。运行前请将它们复制到测试主机的 `Content` 中：对于屏幕墙，是一个控件蓝图，其根节点包含这些按钮，并带有一个 `Button_On_Clicked` 事件（或带有 `CallAnimation` 函数的行），其名称由 `-ScreenWidget` 指定；对于世界墙，是一个由 `DreamWorldWidgetActor` 组成的关卡，其名称由 `-Map` 指定。这些默认值就是它们在开发项目中所用的名称。
 
+<a id="generated-world-workloads"></a>
+
+## 生成的世界工作负载
+
+在已构建好的宿主中，从插件根目录运行。这一对测试不需要基准测试地图或额外资产。
+
+```powershell
+pwsh -NoProfile -File Tools/Bench/bench_world_xr.ps1 -Project '<host>/DreamGUITestHost.uproject' -Engine '<UE_5.8>' -Panels '100,500,1000,3000' -Samples 30 -Warmup 5
+```
+
+每种规模运行一个无头会话，在 LOD 关闭和开启的情况下测量静态内容、动画内容、移动以及视野外的面板。第二个测试在空间索引禁用和启用的情况下比较两条射线，其中包括所有根节点都在移动的情况。射线测试比较命中结果，不包含姿态写入和物理。两者都是使用 NullRHI 进行的**游戏线程 CPU 测量**。它们无法确定 GPU 时间、显示延迟或头显帧率。
+
+每个会话都会把新的样本、日志和自动化索引写入 Saved/DreamGUIBench 下该次运行中。查看 summary.md 获取中位数和 P95。测试缺失、出现 ensure、数据过期或统计数据不匹配都会使该会话无效。测量时请关闭调试绘制，并避免同时进行其他构建。
+
 <a id="running"></a>
 
 ## 运行

@@ -1,7 +1,8 @@
-#dreamdocs-align 1	source=Docs/concepts/world-space.md	rev=3d0541959a6d	model=deepseek-v4.1-flash	page=b18cabee3564
+#dreamdocs-align 1	source=Docs/concepts/world-space.md	rev=eb3e6770e88a	model=deepseek-v4.1-flash	page=9020376c66f3
 meta:title	53da4ae865dc	900a9c06	m
 meta:description	bc37c1356a24	bb0a5520	m
 p	b01f0a620b90	ceb7b378	m
+p	f7e1953156c9	38866312	m
 h2	ebfff99880cb	2025fd22	m
 p	e45592776510	2f820b60	m
 li	d0dbec0f3495	7cfa7849	m
@@ -46,6 +47,12 @@ p	0fce57c183b1	3ab2b173	m
 h2	6bccb1b118ff	7bca2b03	m
 p	8a78304fbeb8	a3b3b7c0	m
 p	38412eacbd3f	fd2f6a5b	m
+h2	74ed75b3c4fa	d9016686	m
+p	282300b32115	5d2ef14c	m
+li	11af1b5c6151	2dcbaaec	m
+li	d121dcb4d28e	547f291f	m
+li	8ad6edb1000f	da37f0c3	m
+li	03868f58e140	018709bf	m
 h2	2ae1b10583ab	e6feac73	m
 p	553dc42d4caf	388601cb	m
 h2	654e385287d8	4eec1607	m

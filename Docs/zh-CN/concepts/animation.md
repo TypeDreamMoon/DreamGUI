@@ -1,15 +1,49 @@
 ---
 title: 动
-description: 让物体运动的三种方式——DreamTween 模块提供的补间（针对面板内控件的 RenderOffsetTo、RenderScaleTo、RenderAngleTo、RenderRotationTo、RenderPoseTo 和 RenderTranslationTo，同一时间每个属性只能有一个补间，EDreamTweenEase，DreamTween.MaxStepSeconds），控件动画（UDreamWidgetAnimation 和 Sequencer），以及 .dui 时间轴。
+description: 共享矩形时钟动画、DreamTween 模块提供的补间（针对面板内控件的 RenderOffsetTo、RenderScaleTo、RenderAngleTo、RenderRotationTo、RenderPoseTo 和 RenderTranslationTo，同一时间每个属性只能有一个补间，EDreamTweenEase，DreamTween.MaxStepSeconds）、控件动画（UDreamWidgetAnimation 和 Sequencer），以及 .dui 时间轴。
 ---
 
-在 DreamGUI 中让物体运动有三种方式，每种适用于不同类型的任务：
+根据运动的制作方式及其影响的 UI 部分选择动画系统。
 
 | 方式 | 适用于 | 位置 |
 | --- | --- | --- |
 | **补间** | 在代码中决定的运动：入场、悬停、值变化 | `DreamTween` 模块，`UDreamTweener` |
 | **控件动画** | 在 Sequencer 中编辑的设计动画 | `UDreamWidgetAnimation`，嵌入在类中 |
 | **`.dui` 时间轴** | 由文本拥有、每次编译都会重建的控件动画 | `.dui` 中的 `timeline` 块 |
+| **矩形时钟** | 大批简单矩形以不同相位同步运动 | `DreamGUI` 中的 `FDreamRectAnimation` |
+
+<a id="rectangle-clocks"></a>
+
+## 矩形时钟
+
+当许多叶子按钮使用相同的动画公式时，使用此 C++ 路径。每个按钮保留其控件和事件。包含 `Core/Components/DreamRectAnimation.h` 和 `Core/Components/DreamRectBlock.h`。在动画运行期间保持该组存活。从已注册且居中的矩形开始。
+
+```cpp
+// The owner stores this group between ticks.
+TSharedPtr<FDreamRectAnimation> Group = MakeShared<FDreamRectAnimation>();
+const TArray<FColor> Ramp{ FColor(45, 95, 213), FColor(90, 230, 195), FColor(244, 255, 175) };
+FDreamRectAnimationParameters Params;
+Params.PhaseRate = -1.5f;
+Params.AngleCosine = 30.f;
+Params.ScaleBase = .7f;
+Params.ScaleCrest = .25f;
+if (Group->SetPalette(Ramp) && Group->SetParameters(Params))
+{
+    Face->SetUseRectInstancing(true);
+    if (!Group->Bind(Face, { PhaseRadians, .5f, 0.f, Centre }))
+    {
+        // Keep this face on the existing animation path.
+    }
+}
+```
+
+将其他面绑定到同一组，各自使用自己的相位（弧度）、偏置、静止角度（度）和二维脉冲中心。每个 tick 调用一次 `Group->SetFrame(ElapsedSeconds)`。保持时间会暂停动画。`FrozenPoseTime` 仅保持缩放和角度，而颜色继续变化。可选的 `FDreamRectPulse` 使用传入 `Bind` 的中心的坐标系。使用 `SetOverride` 设置最多四种悬停或按下颜色，使用空的可选值可释放其中一种。
+
+对于符合条件的[实例化矩形](rendering.md#instancing-compatible-rectangles)，顶点着色器采样共享的时间、参数以及最多 256 种调色板颜色。它可以绕中心旋转，并在原始包围球内收缩。显示的变换会按需采样以用于矩形命中测试。使用 `Sample` 获取显示的姿态。在 GPU 路径上，布局和编写时设定的变换保持不变。
+
+使用不超过 1 的正缩放范围以及一致的平面内世界缩放。带有子级、像素吸附、自定义射线几何体、透视或切变、不支持的材质、裁剪源角色、冻结的画布或目标不兼容的矩形使用 CPU setter。失去资格的面会留在 CPU 上，直到重新绑定。使用 `Unbind` 释放面，或在替换树之前调用 `Reset`。这会恢复原始的渲染旋转、缩放和视觉颜色。避免在这些通道上同时使用补间。
+
+`GetGpuCount` 报告符合条件的绑定数。`DreamUI.Stats` 中的 `RectAnimatedInstances` 报告实际使用动画着色器提交的实例数。线框和网格边调试视图使用底层的网格姿态。当矩形符合实例化条件时，Android Vulkan ES 3.1 使用相同的顶点动画。Android OpenGL ES 和桌面 ES 3.1 预览使用 CPU 路径。在立体模式下，计数器可能包含双眼。逻辑按钮使用绑定数，已提交的工作使用渲染器计数器。
 
 <a id="tweens"></a>
 

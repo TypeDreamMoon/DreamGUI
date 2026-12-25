@@ -55,6 +55,42 @@ r.FidelityFX.FI.CaptureDebugUI=1
 
 内置绘制会保留渲染器收集批次时用于存放其渐变行的绘制纹理。如果世界添加足够多的行以使纹理增长，即使画布的绘制列表已冻结，下一次绘制也会使用更高的分配。较早的绘制会保留其原始分配，直到其渲染通道完成。
 
+<a id="updating-rectangles-without-rebuilding-the-tree"></a>
+
+### 在不重建树的情况下更新矩形
+
+使用 `UDreamVisual::SetColor` 设置的顶点着色会与表面颜色相乘。它可以在每一帧变化，而无需重写形状记录。使用 `UDreamRectBlock::SetBodyColor` 可更改表面本身。显式更改主体、渐变、阴影、圆角或尺寸仍会写入记录，即使同一帧中顶点着色也发生变化。
+
+每个世界在根画布阶段按数据资产批量处理矩形写入。已经开启批次的调用方保留所有权。稀疏写入会跳过未触及的行。对于密集突发写入，渲染器可基于其完整的 CPU 副本将小间隙纳入同一个跨度。比较 `DreamUI.Stats` 中的三个级别：`DataTextureUpdates`（逻辑写入）、`DataTextureCommands`（在纹理资源上执行的命令）和 `DataTextureRegions`（实际更新跨度）。`DataTextureRegionBytes` 统计这些跨度，包括任何间隙。它不包括资源创建和增长。`UploadedBytes` 统计提交的负载，包括网格变更。
+
+同一世界中未裁剪的画布共享一个只读的空裁剪行。第一个实际裁剪或组遮罩会在根上分配四个私有行，并更新树中保留的区段。第零行仍表示不裁剪。新的控件属性表从八行开始。每个私有表就地增长，并回收已释放的行。
+
+移动世界根时，只要其区段的顺序、布局、裁剪、剔除和材质仍然一致，就可以保留这些区段。即使局部顶点保持不变，渲染器也会更新其边界和变换。布局发生变化或重叠不确定时会走重建路径。对于大型固定批次，刷新可在工作线程上收集不同的视觉快照。只有在最后一个读取方释放存储后，存储才可复用。
+
+| 设置 | 默认值 | 设为 0 时的比较 |
+| --- | ---: | --- |
+| `r.DreamUI.RectTintOnly` | 1 | 顶点着色变化时一并重建形状行 |
+| `r.DreamUI.BatchRectRows` | 1 | 立即提交矩形写入，除非调用方拥有批次 |
+| `r.DreamUI.CompactCanvasTextures` | 1 | 新建画布每张表初始包含 128 个私有行 |
+| `r.DreamUI.RefreshWorldRootMoves` | 1 | 移动世界根时重建 |
+| `r.DreamUI.DeferRefreshCombine` | 1 | 在做出补丁决策前合并区段几何体 |
+| `r.DreamUI.ParallelGeometryRefreshMin` | 1024 | 在每次绘制内串行收集几何体 |
+| `r.DreamUI.RecycleGeometrySnapshots` | 1 | 每次都为变更的几何快照重新分配 |
+
+对于隔离比较，请在世界的 UI 管理器上调用 `SetRectRowBatchingOverride`，并在关闭时恢复之前的可选值。该覆盖优先于批处理设置。请在两次运行之间重新创建测试场景，以免现有分配和适用性判定延续下来。
+
+<a id="instancing-compatible-rectangles"></a>
+
+### 实例化兼容矩形
+
+在 `UDreamRectBlock` 上调用 `Face->SetUseRectInstancing(true)`，使其选择启用硬件路径。该控件及其布局、交互和形状数据保持各自的标识。渲染器为兼容的区段使用共享四边形以及由仿射位置、边界 UV、颜色和行索引组成的流。适用性发生变化会使该流失效，即使顶点字节恰好未发生变化也是如此。
+
+此路径在设备上支持 SM5 或更高版本的视图以及 Android Vulkan ES 3.1。静态和动画顶点着色器都会为 Android Vulkan 进行烘焙。桌面端 ES 3.1 预览和 Android OpenGL ES 使用网格路径。实例化要求使用内置渲染器、使用默认形状资产的 Alpha 矩形以及受支持的四边形。自定义材质、几何体修改器、形状混合或变形可能要求使用网格路径。对于不受支持的视图，渲染器会保留 CPU 网格。使用 `SetUseRectInstancing(false)` 可返回普通网格渲染。
+
+在按视图可见性和透明排序之后，状态匹配的相邻世界矩形可以共享一次实例绘制。渲染器会保持它们的顺序。深度和合成的通道边界仍然适用。裁剪遮罩、私有裁剪行、变换层、纹理不匹配和不兼容的变换会阻止跨画布合并。单个画布仍可使用实例流。在选择启用前，请测量具有代表性的场景。一个已经批处理数千个移动元素的单次网格绘制，其 CPU 开销可能低于每帧打包实例流。
+
+使用 `DreamUI.Stats` 检查 `RectInstances`、`RectInstanceDraws` 和 `RectInstanceSections`，以查看实际的实例调用。`VerticesRecorded` 统计逻辑网格顶点。`RectInstanceUploadBytes` 单独跟踪实例缓冲区数据。`RectInstanceFallbackSections` 统计已经打包但因视图而被拒绝的区段。它不包括从未符合打包条件的几何体。
+
 <a id="render-layers"></a>
 
 ## 渲染图层

@@ -1,4 +1,4 @@
-#dreamdocs-align 1	source=Docs/concepts/screen-space-markers.md	rev=0a8ffba7c524	model=deepseek-v4.1-flash	page=aff48068d8ec
+#dreamdocs-align 1	source=Docs/concepts/screen-space-markers.md	rev=eb3e6770e88a	model=deepseek-v4.1-flash	page=e17f518fc2d7
 meta:title	a26cf58dc92d	cb0f0a1a	m
 meta:description	ed515e7978f9	046f2270	m
 p	5266915e61e1	9767580b	m
@@ -6,7 +6,7 @@ h2	54b86c06234b	615eec8c	m
 p	e45592776510	2f820b60	c
 li	8cd2546866cb	9de3b2d2	m
 li	2a5cccfef2dc	0a7887f7	m
-p	f154173bdbbc	4549a523	m
+p	722a9430be46	09e54f94	m
 h2	313a4508f817	cd316653	c
 row3	0992dd64bbc8	eaa7f282	c
 row3	036bd699eb85	706fd877	m
@@ -17,7 +17,7 @@ row3	d19d19a0882f	487095d0	m
 row3	155732549a84	624be9dc	m
 row3	bf1b7cc56e89	a9d3fa06	m
 row3	4241ddcae884	13e2983c	m
-row3	c10dfb3fdfa1	c0a9655d	m
+row3	a8e1ec7c12fb	2b8a1ea1	m
 p	72abc68f3889	edb91d34	m
 h2	9eece61e192f	d33475c6	m
 p	5e84067d6a3d	586328e2	m
@@ -32,7 +32,11 @@ h2	1fceb2611b66	9ec04bdd	m
 p	70406dbf2dbc	5946d90a	m
 p	26be9ff55e9d	e6b4ae8e	m
 p	af851f6ab8e3	a20a509a	m
-h2	529da86ed8f4	a24b7c46	m
+h2	eaee213c0127	d7749734	m
+p	df200f536527	98f6d9a4	m
+p	1b0ec0cece73	0692aaeb	m
+p	8506abf4ed6a	626d4b54	m
+h2	2079da97f8c9	daf343b1	m
 p	d3ad82a89f25	0baaad33	m
 h2	35d980df0942	10e237b2	m
 p	4e948582b6c6	3d441ec8	m

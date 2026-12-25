@@ -1,15 +1,15 @@
 ---
 title: 平台与状态
-description: 声称支持的平台和真正运行过的平台分开列出——Win64 有自动化测试套件；Android arm64 有真机冒烟测试；发布闸门、移动端与专用服务器的实际状况、测试覆盖范围以及已知缺口。
+description: 声称支持的平台和真正运行过的平台分开列出——Win64 有自动化测试套件；Android arm64 有真机与 Quest 3 冒烟测试；发布闸门、移动端与专用服务器的实际状况、测试覆盖范围以及已知缺口。
 ---
 
-*声称*支持的平台和*真正运行*过的平台是不同的清单，因此两者都列在这里。**Win64 有完整的自动化测试套件；Android 已在一台 arm64 真机上试过。**
+*声称*支持的平台和*真正运行*过的平台是不同的清单，因此两者都列在这里。**Win64 有完整的自动化测试套件；Android 已在一台 arm64 真机和一台 Quest 3 上试过。**
 
 | | 编译过 | 运行过 |
 | --- | --- | --- |
 | **Win64** | 编辑器；游戏目标的 Development 与 Shipping | **编辑器加整套自动化测试**；打包的 Development 游戏——在发布闸门为该版本运行过打包文本冒烟测试之后 |
 | Mac、Linux | 从未 | 从未——这里没有对应的机器或工具链 |
-| Android arm64 | UE 5.8.4 Development 游戏；为 OpenGL ES 3.1 和 Vulkan ES 3.1 烹饪 ETC2 | 一个已签名的演示 APK 在一台真机上运行过；不是 Shipping、Quest 或完整套件验证 |
+| Android arm64 | UE 5.8.4 Development 游戏，ETC2 真机包和 ASTC Quest 包 | 演示在一台真机上运行过。[Quest 3 冒烟测试](#quest-3) 测试了 OpenXR 输入。Shipping 版本和完整自动化测试套件在两者上仍未验证。 |
 | iOS | 从未 | 从未 |
 | 主机 | 否 | 不在任何模块的 `PlatformAllowList` 中 |
 | 专用服务器 | 从未——没有构建过服务器目标 | 否 |
@@ -57,6 +57,14 @@ description: 声称支持的平台和真正运行过的平台分开列出——W
 ## 列出的平台意味着什么
 
 每个模块的 `PlatformAllowList` 和描述符的 `SupportedTargetPlatforms` 列出了代码所面向的五个平台——Win64、Mac、Linux、IOS、Android——并且有一个测试让两者保持一致；`DreamGUIEditor` 和 `DreamGUIK2Nodes` 只列出 Win64、Mac 和 Linux。它们说明的是构建工具会*尝试*编译什么、烹饪器会烹饪什么。实际检查过的构建和运行见上表。
+
+<a id="quest-3"></a>
+
+## Quest 3
+
+2026-12-24，[测试面板](xr-panels.md#launch-the-development-test-panel) 的 Development 构建在独立 Quest 3（Android API 34，arm64）上运行。UE 5.8.4 报告启用了 Meta Mobile OpenXR、Vulkan ES 3.1 和 Mobile Multi-View。在最初记录的 95 秒内，场景记录了 15 次左控制器、12 次右控制器和 9 次头部凝视点击。这些是已分发的点击事件。头部凝视使用头显的前向方向。手指接触、触觉反馈、独立合成器层、PC Link 以及每眼视觉质量仍需设备特定检查。
+
+冷启动**并不干净**。运行时在第 1 帧从 `xrWaitFrame` 返回了错误，随后在视图和手部查询中出现无效时间，并在第 5 帧前出现调用顺序错误。立体渲染和头部跟踪恢复了。在随后直到该次捕获结束的 42 个报告窗口中，共报告了 6012 帧。**窗口平均值**的中位数为 13.89 ms，最慢窗口平均为 16.32 ms。两个启动窗口（每帧 1085.06 和 5811.29 ms）不计入这一稳态数值。这些应用区间包含合成器节拍和所有其他工作。数据无法确定仅 UI 的 GPU 开销或单帧百分位数。
 
 <a id="mobile"></a>
 
