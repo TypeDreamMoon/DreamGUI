@@ -183,6 +183,51 @@ bool FDreamLifecycleWorldTeardownRhiTest::RunTest(const FString& Parameters)
 	return DreamLifecycleWorldTeardownTestLocal::RunRounds(*this, /*bInFlush*/ true);
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRectInstanceLastRootTest,
+	"DreamGUI.Lifecycle.RemovingTheLastWorldRootReleasesMergedRectanglesWithoutAnotherView",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamRectInstanceLastRootTest::RunTest(const FString& Parameters)
+{
+	DreamTests::FScopedGameWorld Scoped;
+	if (!TestNotNull(TEXT("A world was created"), Scoped.World))
+	{
+		return false;
+	}
+	const auto Renderer = FSceneViewExtensions::NewExtension<FDreamUIRenderer>(Scoped.World, EDreamUIRendererType::ScreenSpace_and_WorldSpace);
+	bool bKeptWhileInFlight = false;
+	bool bReleased = false;
+	ENQUEUE_RENDER_COMMAND(DreamTest_RectInstanceLastRoot)([Renderer, &bKeptWhileInFlight, &bReleased](FRHICommandListImmediate&)
+	{
+		// No view will actually draw this primitive. The renderer only needs its registration identity.
+		struct FRoot : IDreamUIRendererPrimitive
+		{
+			bool DreamUI_CanRender() const override { return false; }
+			int DreamUI_GetRenderPriority() const override { return 0; }
+			FPrimitiveComponentId DreamUI_GetPrimitiveComponentId() const override { return {}; }
+			FVector3f DreamUI_GetWorldPositionForSortTranslucent() const override { return FVector3f::ZeroVector; }
+			FBoxSphereBounds DreamUI_GetWorldBounds() const override { return FBoxSphereBounds(EForceInit::ForceInitToZero); }
+			void DreamUI_CollectRenderData(FDreamUIPrimitiveDataArray&) override {}
+			void DreamUI_GetMeshElements(const FSceneViewFamily&, FMeshElementCollector&, const FDreamUIPrimitiveDataContainer&,
+				TArray<FDreamUIMeshBatchContainer>&) override {}
+			FDreamVisualPostProcessRenderProxyPtr DreamUI_GetPostProcessElement(FDreamUIRenderSectionProxy*) const override { return nullptr; }
+		} Root;
+		Renderer->AddWorldSpacePrimitive_RenderThread(FObjectKey(), 0.0f, 0, &Root);
+		FDreamUIRectInstanceSectionPtr Pass = MakeShared<FDreamUIRectInstanceSection, ESPMode::ThreadSafe>();
+		const TWeakPtr<const FDreamUIRectInstanceSection, ESPMode::ThreadSafe> Snapshot = Pass;
+		Renderer->WorldRectRuns.AddDefaulted_GetRef().Entries.Add(FDreamUIWorldRectRun::FEntry{ Pass, FMatrix::Identity });
+		Renderer->RemoveWorldSpacePrimitive_RenderThread(&Root);
+		bKeptWhileInFlight = Snapshot.IsValid();
+		Pass.Reset();
+		bReleased = Renderer->WorldRectRuns.IsEmpty() && !Snapshot.IsValid();
+	});
+	FlushRenderingCommands();
+	TestTrue(TEXT("An in-flight pass can still hold the snapshot"), bKeptWhileInFlight);
+	TestTrue(TEXT("The cache no longer holds the snapshot after the pass releases it"), bReleased);
+	return true;
+}
+
 /*
  * A WORLD'S RENDERER LIVES AS LONG AS WHAT IT HAS SENT THE RENDER THREAD.
  *

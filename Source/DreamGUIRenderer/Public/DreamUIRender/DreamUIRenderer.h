@@ -411,6 +411,7 @@ private:
 	void Resolve_RenderThread(FRDGBuilder& GraphBuilder, FSceneView& InView, const FRecordTargets& Targets);
 #if WITH_DEV_AUTOMATION_TESTS
 	friend struct FDreamUIHDRTestAccess;
+	friend class FDreamRectInstanceLastRootTest;
 	friend class FDreamXRStereoLayoutTest;
 	friend struct FDreamXRStereoPixelTestAccess;
 #endif

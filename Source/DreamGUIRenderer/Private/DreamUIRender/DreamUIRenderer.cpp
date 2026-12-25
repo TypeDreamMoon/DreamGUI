@@ -2905,6 +2905,12 @@ void FDreamUIRenderer::RemoveWorldSpacePrimitive_RenderThread(IDreamUIRendererPr
 		else
 		{
 			WorldSpaceRenderCanvasParameterArray.RemoveAt(existIndex);
+			if (WorldSpaceRenderCanvasParameterArray.IsEmpty())
+			{
+				// With no UI left the renderer can return before recording another view, so no recording will trim
+				// the last view's cache. In-flight passes keep their own section states and instance buffer references.
+				WorldRectRuns.Empty();
+			}
 		}
 	}
 	else
