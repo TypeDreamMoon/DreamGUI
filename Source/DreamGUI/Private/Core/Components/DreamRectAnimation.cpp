@@ -50,7 +50,7 @@ namespace DreamRectAnimationLocal
 	}
 }
 
-struct FDreamRectAnimationData
+struct FDreamRectAnimationData : TSharedFromThis<FDreamRectAnimationData>
 {
 	struct FEntry
 	{
@@ -66,6 +66,8 @@ struct FDreamRectAnimationData
 	TMap<TWeakObjectPtr<UDreamRectBlock>, FEntry> Entries;
 	TSet<TWeakObjectPtr<UDreamRectBlock>> CpuFaces;
 	uint32 NextId = 1;
+	uint64 Revision = 0;
+	bool bResetting = false;
 	TSharedPtr<FDreamUIRectAnimationState, ESPMode::ThreadSafe> RenderState;
 
 	void Publish()
@@ -96,21 +98,47 @@ struct FDreamRectAnimationData
 
 	void ApplyCpu(UDreamRectBlock* Face, const FEntry& Entry) const
 	{
+		// A transform listener can synchronously destroy, unbind or rebind this face. Keep only values
+		// across a setter, never a map entry or an assumption that the next write is still ours.
+		const TWeakObjectPtr<UDreamRectBlock> Weak = Face;
+		const auto StillBound = [Owner = AsShared(), Weak, Id = Entry.Binding.Motion.W, Version = Revision]()
+		{
+			const FEntry* Current = Owner->Entries.Find(Weak);
+			return Owner->Revision == Version && Weak.IsValid() && Current && Current->Binding.Motion.W == Id;
+		};
 		const FDreamRectPose Pose = DreamRectAnimationLocal::Evaluate(Frame, Entry.Binding);
 		UDreamWidget* Widget = Face->GetWidget();
 		Widget->SetRenderTransformAngle(Pose.Angle);
-		Widget->SetRenderScale(FVector(1., Pose.Scale, Pose.Scale));
-		Face->SetColor(Pose.Color);
+		if (StillBound())
+		{
+			Widget->SetRenderScale(FVector(1., Pose.Scale, Pose.Scale));
+			if (StillBound())
+			{
+				Face->SetColor(Pose.Color);
+			}
+		}
 	}
 
 	void ApplyFrame()
 	{
 		Publish();
-		for (const TWeakObjectPtr<UDreamRectBlock>& Weak : CpuFaces)
+		if (CpuFaces.IsEmpty())
 		{
-			if (UDreamRectBlock* Face = Weak.Get())
+			return;
+		}
+		const auto Owner = AsShared();
+		const uint64 Version = ++Revision;
+		const uint32 EndId = NextId;
+		for (const TWeakObjectPtr<UDreamRectBlock>& Weak : CpuFaces.Array())
+		{
+			if (Owner->Revision != Version)
 			{
-				ApplyCpu(Face, Entries.FindChecked(Weak));
+				break; // reset or a newer frame entered during a callback
+			}
+			const FEntry* Entry = Entries.Find(Weak);
+			if (Weak.IsValid() && Entry && uint32(Entry->Binding.Motion.W) < EndId)
+			{
+				ApplyCpu(Weak.Get(), *Entry);
 			}
 		}
 	}
@@ -130,17 +158,28 @@ struct FDreamRectAnimationData
 				Frame.OverrideIds[I] = 0;
 			}
 		}
-		Face->AnimationGroup.Reset();
+		// Keep the binding reserved until all three original values have been restored.
 		Face->VertexAnimation.Reset();
-		if (UDreamWidget* Widget = Face->GetWidget())
+		const TWeakObjectPtr<UDreamRectBlock> Weak = Face;
+		if (UDreamWidget* Widget = Face->GetWidget(); IsValid(Widget))
 		{
 			if (Entry.Binding.State && Face->IsRegistered())
 			{
 				Face->MarkVerticesDirty();
 			}
 			Widget->SetRenderRotation(Entry.OriginalRotation);
-			Widget->SetRenderScale(Entry.OriginalScale);
-			Face->SetColor(Entry.OriginalColor);
+			if (Weak.IsValid() && IsValid(Widget))
+			{
+				Widget->SetRenderScale(Entry.OriginalScale);
+				if (Weak.IsValid())
+				{
+					Face->SetColor(Entry.OriginalColor);
+				}
+			}
+		}
+		if (Weak.IsValid())
+		{
+			Face->AnimationGroup.Reset();
 		}
 	}
 };
@@ -192,7 +231,7 @@ bool FDreamRectAnimation::SetParameters(const FDreamRectAnimationParameters& P)
 
 bool FDreamRectAnimation::Bind(UDreamRectBlock* InFace, const FDreamRectAnimationItem& InItem)
 {
-	if (!IsValid(InFace) || !InFace->IsRegistered() || InFace->AnimationGroup.IsValid() || Data->NextId > (1u << 24)
+	if (Data->bResetting || !IsValid(InFace) || !InFace->IsRegistered() || InFace->AnimationGroup.IsValid() || Data->NextId > (1u << 24)
 		|| !FMath::IsFinite(InItem.Phase) || !FMath::IsFinite(InItem.Angle) || !FMath::IsFinite(InItem.Bias)
 		|| InItem.Position.ContainsNaN())
 	{
@@ -244,20 +283,27 @@ void FDreamRectAnimation::Unbind(UDreamRectBlock* InFace)
 
 void FDreamRectAnimation::Reset()
 {
+	if (Data->bResetting)
+	{
+		return;
+	}
+	const auto Owner = Data;
+	TGuardValue<bool> Resetting(Owner->bResetting, true);
+	++Owner->Revision;
 	TArray<TWeakObjectPtr<UDreamRectBlock>> Faces;
-	Data->Entries.GenerateKeyArray(Faces);
+	Owner->Entries.GenerateKeyArray(Faces);
 	for (const TWeakObjectPtr<UDreamRectBlock>& Weak : Faces)
 	{
 		if (UDreamRectBlock* Face = Weak.Get())
 		{
-			Data->Unbind(Face);
+			Owner->Unbind(Face);
 		}
 	}
-	Data->Entries.Reset();
-	Data->CpuFaces.Reset();
-	Data->Frame.OverrideIds = FUintVector4(0);
-	Data->NextId = 1;
-	Data->RenderState.Reset();
+	Owner->Entries.Reset();
+	Owner->CpuFaces.Reset();
+	Owner->Frame.OverrideIds = FUintVector4(0);
+	Owner->NextId = 1;
+	Owner->RenderState.Reset();
 }
 
 void FDreamRectAnimation::SetFrame(float InTime, const FDreamRectPulse& InPulse)
@@ -376,8 +422,8 @@ void UDreamRectBlock::CheckRectAnimation()
 			FDreamRectAnimationData::FEntry& Entry = Group->Entries.FindChecked(this);
 			Entry.Binding.State.Reset();
 			Group->CpuFaces.Add(this);
-			Group->ApplyCpu(this, Entry);
 			MarkVerticesDirty();
+			Group->ApplyCpu(this, Entry);
 		}
 	}
 }

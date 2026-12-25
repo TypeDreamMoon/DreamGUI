@@ -9,6 +9,7 @@
 #include "Core/Components/DreamWidget.h"
 #include "DreamUIRender/IDreamUIRendererPrimitive.h"
 #include "Driver/DreamDriverRig.h"
+#include "Lifecycle/DreamLifecycleFixtures.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamRectAnimationClockTest,
@@ -103,6 +104,19 @@ bool FDreamRectAnimationClockTest::RunTest(const FString& Parameters)
 	TestEqual(TEXT("Original roll restored"), Widget->GetRenderTransformAngle(), -36.f);
 	TestTrue(TEXT("Original scale restored"), Widget->GetRenderScale().Equals(FVector(1., .7, .7)));
 	TestFalse(TEXT("Detached faces have no sample"), Animation.Sample(Face, Pose));
+	{
+		const DreamTests::Lifecycle::FScopedConsoleVariable Immediate(TEXT("r.DreamUI.DeferTransformNotifications"), 0);
+		TestTrue(TEXT("Bind before installing a transform listener"), Animation.Bind(Face, Item));
+		const FDelegateHandle Listener = Widget->GetTransformChangedEvent().AddLambda([&Animation, Face]()
+		{
+			Animation.Unbind(Face);
+		});
+		Animation.SetFrame(2.5f);
+		Widget->GetTransformChangedEvent().Remove(Listener);
+		TestEqual(TEXT("A synchronous listener can detach the face"), Animation.GetCpuCount(), 0);
+		TestEqual(TEXT("No stale colour write after detach"), Face->GetColor(), FColor::Blue);
+		TestTrue(TEXT("No stale scale write after detach"), Widget->GetRenderScale().Equals(FVector(1., .7, .7)));
+	}
 	TestTrue(TEXT("Rebind after reset"), Animation.Bind(Face, Item));
 	Widget->DestroyWidget();
 	TestEqual(TEXT("Unregister removes the binding"), Animation.GetCpuCount(), 0);
