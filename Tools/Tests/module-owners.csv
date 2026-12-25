@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUIControls/Public/Controls/DreamRingReveal.h,DreamGUIControls,native staggered wedge reveal API
+Source/DreamGUIControls/Private/Controls/DreamRingReveal.cpp,DreamGUIControls,clocked sector opacity and scale
 Source/DreamGUIExtensions/Public/Extensions/DreamWorldGuide.h,DreamGUIExtensions,world canvas guide geometry and anchor API
 Source/DreamGUIExtensions/Private/Extensions/DreamWorldGuide.cpp,DreamGUIExtensions,overlay strokes and camera-facing placement
 Source/DreamGUIExtensions/Public/Extensions/DreamSurfacePicker.h,DreamGUIExtensions,rigid mesh surface hit data
