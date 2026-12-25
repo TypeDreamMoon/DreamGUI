@@ -2305,7 +2305,7 @@ bool UDreamUIMeshComponent::PatchMeshSection(FDreamUIRenderSection_Mesh* InMeshS
 		const int32 Count = InGeometries.Num() != 1 && Geometry.Triangles.IsEmpty() ? 0 : Geometry.Vertices.Num();
 		if (InGeometries[Index] != InMeshSection->SourceGeometries[Index])
 		{
-			if (Count > 0)
+			if (Count > 0 && Patch.ChangedVertices > 0)
 			{
 				FMemory::Memcpy(InMeshSection->Vertices.GetData() + First, Geometry.Vertices.GetData(), Count * sizeof(FDreamUIMeshVertex));
 			}

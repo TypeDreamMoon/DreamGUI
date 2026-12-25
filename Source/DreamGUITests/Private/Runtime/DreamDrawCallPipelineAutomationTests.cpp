@@ -620,8 +620,17 @@ bool FDreamDrawCallGeometryListsShareLayoutTest::RunTest(const FString& Paramete
 		&& Patch.Runs[0].Key == 0 && Patch.Runs[0].Value == 8 && Patch.ChangedVertices == Patch.SectionVertices);
 	TestTrue(TEXT("An unchanged list needs no upload"), FDreamUIDrawCall::GeometryListsShareLayout(
 		FList{ First }, FList{ First }, &Patch) && Patch.Runs.IsEmpty() && Patch.ChangedVertices == 0);
+	Gap.Vertices[0].Color = FColor::Red;
 	TestTrue(TEXT("A single triangleless element keeps its vertices"), FDreamUIDrawCall::GeometryListsShareLayout(
 		FList{ Skipped }, FList{ Shared(Gap) }, &Patch) && Patch.SectionVertices == 4 && Patch.ChangedVertices == 4);
+	FDreamUIGeometry Metadata = *First;
+	Metadata.TransformRelativeToCanvas = FTransform(FVector(0, 2, 3));
+	Metadata.BoundsMax2DInCanvasSpace.X += 1;
+	TestTrue(TEXT("A metadata-only snapshot needs no vertex upload"), FDreamUIDrawCall::GeometryListsShareLayout(
+		FList{ First }, FList{ Shared(Metadata) }, &Patch) && Patch.SectionVertices == 4 && Patch.Runs.IsEmpty());
+	Metadata.Vertices.Last().TextureCoordinate[3].X += 1;
+	TestTrue(TEXT("A row link edit at the final vertex still uploads"), FDreamUIDrawCall::GeometryListsShareLayout(
+		FList{ First }, FList{ Shared(Metadata) }, &Patch) && Patch.ChangedVertices == 4 && Patch.Runs.Num() == 1);
 	TestFalse(TEXT("Index changes reject a patch"), FDreamUIDrawCall::GeometryListsShareLayout(
 		FList{ First, Second }, FList{ SecondMoved, SecondTurned }, &Patch));
 	return true;
