@@ -620,6 +620,8 @@ bool UDreamRectBlock::IsRectInstanceEligible() const
 void UDreamRectBlock::OnBeforeCreateOrUpdateGeometry()
 {
 	// A clip can come or go without changing a vertex. Snapshot it alongside the geometry for the batch worker.
+	CheckRectAnimation();
+	UIGeometry->RectAnimation = VertexAnimation;
 	UIGeometry->bUseRectInstancing = IsRectInstanceEligible();
 	UIGeometry->bRectHasClip = UIGeometry->bUseRectInstancing && GetClipDataStartPosition() != 0;
 }
@@ -1327,9 +1329,9 @@ bool UDreamRectBlock::LineTraceUIRect(FDreamUIHitResult& OutHit, const FVector& 
 	const bool bPerspective = Widget->HasPerspectiveApplied();
 	const FMatrix WidgetToWorldMatrix = bPerspective ? Widget->GetWorldMatrix() : FMatrix::Identity;
 	const FMatrix WorldToWidgetMatrix = bPerspective ? WidgetToWorldMatrix.Inverse() : FMatrix::Identity;
-	auto InverseTf = Widget->GetWorldTransform().Inverse();
-	auto LocalSpaceRayOrigin = bPerspective ? FVector(WorldToWidgetMatrix.TransformPosition(Start)) : InverseTf.TransformPosition(Start);
-	auto LocalSpaceRayEnd = bPerspective ? FVector(WorldToWidgetMatrix.TransformPosition(End)) : InverseTf.TransformPosition(End);
+	const FTransform& WidgetToWorld = Widget->GetWorldTransform();
+	const FVector LocalSpaceRayOrigin = bPerspective ? FVector(WorldToWidgetMatrix.TransformPosition(Start)) : WidgetToWorld.InverseTransformPosition(Start);
+	const FVector LocalSpaceRayEnd = bPerspective ? FVector(WorldToWidgetMatrix.TransformPosition(End)) : WidgetToWorld.InverseTransformPosition(End);
 
 	//DrawDebugLine(this->GetWorld(), Start, End, FColor::Red, false);//just for test
 	//start and end point must be different side of X plane
@@ -1339,6 +1341,10 @@ bool UDreamRectBlock::LineTraceUIRect(FDreamUIHitResult& OutHit, const FVector& 
 		// Melted into a shape blend: where the melted shape is, and this the member nearest it -- the shader's formula.
 		const UDreamShapeBlendGroup* Group = IsMeltedIntoShapeBlend() ? ShapeBlendGroup.Get() : nullptr;
 		const FVector WorldResult = bPerspective ? FVector(WidgetToWorldMatrix.TransformPosition(result)) : Widget->GetWorldTransform().TransformPosition(result);
+		if (VertexAnimation)
+		{
+			result = UndoRectAnimation(result);
+		}
 		const bool bOnShape = Group != nullptr
 			? Group->HitTest(this, WorldResult)
 			: (result.Y > Widget->GetLocalSpaceLeft() && result.Y < Widget->GetLocalSpaceRight() && result.Z > Widget->GetLocalSpaceBottom() && result.Z < Widget->GetLocalSpaceTop());
@@ -1348,9 +1354,7 @@ bool UDreamRectBlock::LineTraceUIRect(FDreamUIHitResult& OutHit, const FVector& 
 			OutHit.TraceStart = Start;
 			OutHit.TraceEnd = End;
 			OutHit.Widget = Widget;
-			OutHit.Location = bPerspective
-				? FVector(WidgetToWorldMatrix.TransformPosition(result))
-				: Widget->GetWorldTransform().TransformPosition(result);
+			OutHit.Location = WorldResult;
 			OutHit.Normal = bPerspective
 				? FVector(WidgetToWorldMatrix.TransformVector(FVector(1, 0, 0)))
 				: Widget->GetWorldTransform().TransformVector(FVector(1, 0, 0));

@@ -457,7 +457,8 @@ bool FDreamUIDrawCall::CanConsumeUIGeometryForBatchMesh(const FDreamUIGeometry& 
 	if (this->Type != EDreamUIDrawCallType::BatchMesh)return false;
 	// Keep an explicit opt-in stream separate from ordinary UI sharing the same atlas (including labels).
 	if (!BatchMeshGeometryArray.IsEmpty() && BatchMeshGeometryArray[0].IsValid()
-		&& BatchMeshGeometryArray[0]->bUseRectInstancing != geo.bUseRectInstancing)return false;
+		&& (BatchMeshGeometryArray[0]->bUseRectInstancing != geo.bUseRectInstancing
+			|| BatchMeshGeometryArray[0]->RectAnimationGroup() != geo.RectAnimationGroup()))return false;
 	// Whatever render layers its elements are in: each vertex is placed through its own layer's row, on the GPU.
 	// Compared as the keys they are, never resolved: this runs on the batching thread, and == and != resolve both weak
 	// pointers whenever they differ, reading the object array while a collection may be under way on the game thread. Two
@@ -489,11 +490,16 @@ FDreamUIRectInstanceSectionPtr FDreamUIDrawCall::BuildRectInstances(const TArray
 		return nullptr;
 	}
 	auto Section = MakeShared<FDreamUIRectInstanceSection, ESPMode::ThreadSafe>();
+	if (InGeometries[0]->RectAnimation)
+	{
+		Section->Animation = InGeometries[0]->RectAnimation->State;
+	}
 	Section->Instances.Reserve(InGeometries.Num());
 	constexpr FDreamUIMeshIndex Indices[] = { 0, 3, 2, 0, 1, 3 };
 	for (const TSharedPtr<const FDreamUIGeometry>& Geo : InGeometries)
 	{
 		if (!Geo || !Geo->bUseRectInstancing || !Geo->Material.IsExplicitlyNull()
+			|| Geo->RectAnimationGroup() != Section->Animation.Get()
 			|| Geo->BlendMode != EDreamUIBlendMode::Alpha || Geo->bIsFont
 			|| Geo->Vertices.Num() != 4 || Geo->Triangles.Num() != UE_ARRAY_COUNT(Indices)
 			|| FMemory::Memcmp(Geo->Triangles.GetData(), Indices, sizeof(Indices)) != 0)
@@ -534,6 +540,11 @@ FDreamUIRectInstanceSectionPtr FDreamUIDrawCall::BuildRectInstances(const TArray
 		Instance.AxisUAndWidget = FVector4f(U, V[0].TextureCoordinate[1].X);
 		Instance.AxisVAndLayer = FVector4f(W, static_cast<float>(Geo->RenderLayerRow));
 		Instance.Color = V[0].Color;
+		if (Geo->RectAnimation)
+		{
+			Instance.Motion = Geo->RectAnimation->Motion;
+			Instance.Position = Geo->RectAnimation->Position;
+		}
 		Section->bCanMerge &= !Geo->bRectHasClip && !Geo->IsInRenderLayer() && Geo->RenderLayerRow == 0
 			&& Geo->MaskTextures.IsSameAs(FDreamUIMaskTextures());
 	}

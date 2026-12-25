@@ -1810,6 +1810,7 @@ bool UDreamCanvas::CanRefreshDrawCallsInPlace()
 				const FDreamUIGeometry* Now = Visual != nullptr ? Visual->GetGeometry() : nullptr;
 				if (Batched == nullptr || Now == nullptr
 					|| Now->bUseRectInstancing != Batched->bUseRectInstancing
+					|| Now->RectAnimation != Batched->RectAnimation
 					|| Now->Vertices.Num() != Batched->Vertices.Num() || Now->Triangles.Num() != Batched->Triangles.Num()
 					|| Now->RenderLayer != Batched->RenderLayer || Now->RenderLayerRow != Batched->RenderLayerRow
 					|| (bWorldRootMovedSinceUpdate && !Now->MatchesBatchLayout(*Batched)))

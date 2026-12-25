@@ -8,6 +8,7 @@
 #include "Core/DreamUIClipMask.h"
 #include "DreamUIRender/DreamUIMeshIndex.h"
 #include "DreamUIRender/DreamUIMeshVertex.h"
+#include "DreamUIRender/DreamUIRectAnimation.h"
 #include "UObject/ObjectKey.h"
 
 struct FDreamUISpriteInfo;
@@ -61,6 +62,7 @@ public:
 		  bSupportDrawcallBatching(Other.bSupportDrawcallBatching),
 		  bUseRectInstancing(Other.bUseRectInstancing),
 		  bRectHasClip(Other.bRectHasClip),
+		  RectAnimation(Other.RectAnimation),
 		  BlendMode(Other.BlendMode),
 		  MaskTextures(Other.MaskTextures),
 		  TransformRelativeToCanvas(Other.TransformRelativeToCanvas),
@@ -87,6 +89,7 @@ public:
 			bSupportDrawcallBatching = Other.bSupportDrawcallBatching;
 			bUseRectInstancing = Other.bUseRectInstancing;
 			bRectHasClip = Other.bRectHasClip;
+			RectAnimation = Other.RectAnimation;
 			BlendMode = Other.BlendMode;
 			MaskTextures = Other.MaskTextures;
 			TransformRelativeToCanvas = Other.TransformRelativeToCanvas;
@@ -113,6 +116,7 @@ public:
 		  bSupportDrawcallBatching(Other.bSupportDrawcallBatching),
 		  bUseRectInstancing(Other.bUseRectInstancing),
 		  bRectHasClip(Other.bRectHasClip),
+		  RectAnimation(Other.RectAnimation),
 		  BlendMode(Other.BlendMode),
 		  MaskTextures(Other.MaskTextures),
 		  TransformRelativeToCanvas(Other.TransformRelativeToCanvas),
@@ -137,6 +141,7 @@ public:
 			bSupportDrawcallBatching = Other.bSupportDrawcallBatching;
 			bUseRectInstancing = Other.bUseRectInstancing;
 			bRectHasClip = Other.bRectHasClip;
+			RectAnimation = Other.RectAnimation;
 			BlendMode = Other.BlendMode;
 			MaskTextures = Other.MaskTextures;
 			TransformRelativeToCanvas = Other.TransformRelativeToCanvas;
@@ -166,6 +171,8 @@ public:
 	/** Only opt-in rect quads may share an instance stream. A clip needs this canvas's widget records. */
 	bool bUseRectInstancing = false;
 	bool bRectHasClip = false;
+	TSharedPtr<const FDreamUIRectAnimationBinding, ESPMode::ThreadSafe> RectAnimation;
+	const FDreamUIRectAnimationState* RectAnimationGroup() const { return RectAnimation ? RectAnimation->State.Get() : nullptr; }
 	/**
 	 * How this element composites. Part of a draw-call's identity: two elements that composite
 	 * differently cannot share one draw-call, because the blend state is set once per draw-call.
@@ -245,6 +252,7 @@ public:
 		bSupportDrawcallBatching = Other.bSupportDrawcallBatching;
 		bUseRectInstancing = Other.bUseRectInstancing;
 		bRectHasClip = Other.bRectHasClip;
+		RectAnimation = Other.RectAnimation;
 		//a batching key, so it has to survive the copy for the same reason the transform below does
 		BlendMode = Other.BlendMode;
 		MaskTextures = Other.MaskTextures;

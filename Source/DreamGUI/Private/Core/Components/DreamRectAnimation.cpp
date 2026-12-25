@@ -5,6 +5,8 @@
 #include "Core/Components/DreamRectBlock.h"
 #include "Core/Components/DreamWidget.h"
 #include "DreamUIRender/DreamUIRectAnimation.h"
+#include "RHIGlobals.h"
+#include "RenderingThread.h"
 
 namespace DreamRectAnimationLocal
 {
@@ -63,6 +65,20 @@ struct FDreamRectAnimationData
 	TMap<TWeakObjectPtr<UDreamRectBlock>, FEntry> Entries;
 	TSet<TWeakObjectPtr<UDreamRectBlock>> CpuFaces;
 	uint32 NextId = 1;
+	TSharedPtr<FDreamUIRectAnimationState, ESPMode::ThreadSafe> RenderState;
+
+	void Publish()
+	{
+		if (RenderState && Entries.Num() > CpuFaces.Num())
+		{
+			// Publish once for the whole group. An RDG pass already recording keeps its own immutable frame.
+			ENQUEUE_RENDER_COMMAND(DreamUIRectClock)(
+				[State = RenderState, Snapshot = MakeShared<FDreamUIRectAnimationFrame, ESPMode::ThreadSafe>(Frame)](FRHICommandListImmediate&)
+				{
+					State->Current = Snapshot;
+				});
+		}
+	}
 
 	FDreamRectAnimationData()
 	{
@@ -88,6 +104,7 @@ struct FDreamRectAnimationData
 
 	void ApplyFrame()
 	{
+		Publish();
 		for (const TWeakObjectPtr<UDreamRectBlock>& Weak : CpuFaces)
 		{
 			if (UDreamRectBlock* Face = Weak.Get())
@@ -113,8 +130,13 @@ struct FDreamRectAnimationData
 			}
 		}
 		Face->AnimationGroup.Reset();
+		Face->VertexAnimation.Reset();
 		if (UDreamWidget* Widget = Face->GetWidget())
 		{
+			if (Entry.Binding.State)
+			{
+				Face->MarkVerticesDirty();
+			}
 			Widget->SetRenderTransformAngle(Entry.OriginalAngle);
 			Widget->SetRenderScale(Entry.OriginalScale);
 			Face->SetColor(Entry.OriginalColor);
@@ -188,8 +210,26 @@ bool FDreamRectAnimation::Bind(UDreamRectBlock* InFace, const FDreamRectAnimatio
 	Entry.Binding.Motion = FVector4f(InItem.Phase, InItem.Bias, InItem.Angle, float(Data->NextId++));
 	Entry.Binding.Position = InItem.Position;
 	InFace->AnimationGroup = Data;
-	Data->CpuFaces.Add(InFace);
-	Data->ApplyCpu(InFace, Entry);
+	if (InFace->CanAnimateRectOnGpu())
+	{
+		if (!Data->RenderState)
+		{
+			Data->RenderState = MakeShared<FDreamUIRectAnimationState, ESPMode::ThreadSafe>();
+		}
+		Entry.Binding.State = Data->RenderState;
+		InFace->VertexAnimation = MakeShared<FDreamUIRectAnimationBinding, ESPMode::ThreadSafe>(Entry.Binding);
+		InFace->SetColor(FColor::White);
+		InFace->MarkVerticesDirty();
+		if (GetGpuCount() == 1)
+		{
+			Data->Publish();
+		}
+	}
+	else
+	{
+		Data->CpuFaces.Add(InFace);
+		Data->ApplyCpu(InFace, Entry);
+	}
 	return true;
 }
 
@@ -216,6 +256,7 @@ void FDreamRectAnimation::Reset()
 	Data->CpuFaces.Reset();
 	Data->Frame.OverrideIds = FUintVector4(0);
 	Data->NextId = 1;
+	Data->RenderState.Reset();
 }
 
 void FDreamRectAnimation::SetFrame(float InTime, const FDreamRectPulse& InPulse)
@@ -258,7 +299,14 @@ bool FDreamRectAnimation::SetOverride(UDreamRectBlock* InFace, TOptional<FColor>
 	}
 	Data->Frame.OverrideIds[Slot] = InColor.IsSet() ? Id : 0;
 	Data->Frame.OverrideColors[Slot] = InColor.IsSet() ? InColor->ToPackedRGBA() : 0;
-	Data->ApplyCpu(InFace, *Entry);
+	if (Entry->Binding.State)
+	{
+		Data->Publish();
+	}
+	else
+	{
+		Data->ApplyCpu(InFace, *Entry);
+	}
 	return true;
 }
 
@@ -281,6 +329,78 @@ int32 FDreamRectAnimation::GetGpuCount() const
 int32 FDreamRectAnimation::GetCpuCount() const
 {
 	return Data->CpuFaces.Num();
+}
+
+bool UDreamRectBlock::CanAnimateRectOnGpu() const
+{
+	const UDreamWidget* Widget = GetWidget();
+	if (GUsingNullRHI || GetClass() != StaticClass() || !IsRectInstanceEligible()
+		|| GetRaycastType() != EDreamVisualRaycastType::Rect || GetEnableOuterShadow()
+		|| Widget->GetChildrenCount() != 0 || Widget->HasRenderTransform()
+		|| Widget->HasPerspectiveApplied() || Widget->HasShearApplied() || Widget->GetPixelSnappingInHierarchy()
+		|| Widget->GetPivot() != FVector2D(.5, .5) || Widget->GetRenderTransformPivot() != FVector2D(.5, .5)
+		|| GetFinalTintColor() != FColor::White)
+	{
+		return false;
+	}
+	const FVector Scale = Widget->GetWorldTransform().GetScale3D();
+	return Scale.Y > UE_SMALL_NUMBER && FMath::IsNearlyEqual(Scale.Y, Scale.Z);
+}
+
+void UDreamRectBlock::CheckRectAnimation()
+{
+	// A changed material, modifier, canvas or snapping setting can revoke instancing. Continue from the same
+	// sample on the CPU; never keep an animated hit rectangle over unanimated fallback geometry.
+	if (VertexAnimation && !CanAnimateRectOnGpu())
+	{
+		VertexAnimation.Reset();
+		if (TSharedPtr<FDreamRectAnimationData> Group = AnimationGroup.Pin())
+		{
+			FDreamRectAnimationData::FEntry& Entry = Group->Entries.FindChecked(this);
+			Entry.Binding.State.Reset();
+			Group->CpuFaces.Add(this);
+			Group->ApplyCpu(this, Entry);
+			MarkVerticesDirty();
+		}
+	}
+}
+
+FVector UDreamRectBlock::UndoRectAnimation(const FVector& Point) const
+{
+	if (TSharedPtr<FDreamRectAnimationData> Group = AnimationGroup.Pin())
+	{
+		const FDreamRectPose Pose = DreamRectAnimationLocal::Evaluate(Group->Frame, *VertexAnimation);
+		// Positive roll turns +Y towards -Z. The ray has crossed the original plane, so undo only its in-plane pose.
+		float Sine, Cosine;
+		FMath::SinCos(&Sine, &Cosine, FMath::DegreesToRadians(FMath::Fmod(Pose.Angle, 360.f)));
+		return FVector(Point.X, (Point.Y * Cosine - Point.Z * Sine) / Pose.Scale, (Point.Y * Sine + Point.Z * Cosine) / Pose.Scale);
+	}
+	return Point;
+}
+
+void UDreamRectBlock::GetGeometryBoundsInLocalSpace(FVector2D& OutMinPoint, FVector2D& OutMaxPoint) const
+{
+	Super::GetGeometryBoundsInLocalSpace(OutMinPoint, OutMaxPoint);
+	if (VertexAnimation)
+	{
+		// Draw ordering and culling must cover every pose including the soft edge. Exact pointer testing still
+		// uses the original width, height and corner radii; the widget sphere already bounds this centred rotation.
+		const double Radius = FMath::Max(OutMinPoint.Size(), OutMaxPoint.Size());
+		OutMaxPoint = FVector2D(Radius, Radius);
+		OutMinPoint = -OutMaxPoint;
+	}
+}
+
+void UDreamRectBlock::GetGeometryBounds3DInLocalSpace(FVector& OutMinPoint, FVector& OutMaxPoint) const
+{
+	Super::GetGeometryBounds3DInLocalSpace(OutMinPoint, OutMaxPoint);
+	if (VertexAnimation)
+	{
+		FVector2D Min, Max;
+		GetGeometryBoundsInLocalSpace(Min, Max);
+		OutMinPoint = FVector(OutMinPoint.X, Min.X, Min.Y);
+		OutMaxPoint = FVector(OutMaxPoint.X, Max.X, Max.Y);
+	}
 }
 
 void UDreamRectBlock::DetachRectAnimation()

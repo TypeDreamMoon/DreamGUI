@@ -72,6 +72,7 @@ enum class EDreamRectBlockTextureMode : uint8
 class UDreamUISpriteData_BaseObject;
 class UDreamShapeBlendGroup;
 struct FDreamRectAnimationData;
+struct FDreamUIRectAnimationBinding;
 
 /**
  * UV channel-
@@ -497,7 +498,13 @@ private:
 	friend class FDreamRectAnimation;
 	friend struct FDreamRectAnimationData;
 	TWeakPtr<FDreamRectAnimationData> AnimationGroup;
+	TSharedPtr<const FDreamUIRectAnimationBinding, ESPMode::ThreadSafe> VertexAnimation;
 	void DetachRectAnimation();
+	bool CanAnimateRectOnGpu() const;
+	void CheckRectAnimation();
+	FVector UndoRectAnimation(const FVector& Point) const;
+	virtual void GetGeometryBoundsInLocalSpace(FVector2D& OutMinPoint, FVector2D& OutMaxPoint)const override;
+	virtual void GetGeometryBounds3DInLocalSpace(FVector& OutMinPoint, FVector& OutMaxPoint)const override;
 
 	void MarkNeedUpdateBlockData();
 	uint8 bNeedUpdateBlockData : 1;
