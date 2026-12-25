@@ -29,6 +29,7 @@
 #include "Core/Components/DreamWidget.h"
 #include "Core/DreamUIBlendMath.h"
 #include "Core/DreamUISettings.h"
+#include "Core/DreamUIDrawCall.h"
 #include "DreamUIRender/DreamUIRenderStats.h"
 #include "Core/DreamUserWidget.h"
 #include "Core/DreamWidgetPropertyBinding.h"
@@ -569,6 +570,65 @@ bool FDreamWorldSpaceRectInstancePixelTest::RunTest(const FString& Parameters)
 			FDreamPixelProbe::ExpectColorAt(*this, Pixels, PanelSize, PixelOf(FVector2D(32.0, 0.0)),
 				FColor(225, 200, 30), 5, TEXT("The patched instance replaces the cached colour"));
 		}
+		if (State->Top.IsValid())
+		{
+			// Keep the patched colour and the shape fixed across the switch. The disabled section must be able
+			// to draw its CPU mirror even if no ordinary vertex buffer was uploaded while instances were active.
+			State->Top->SetUseRectInstancing(false);
+		}
+	});
+	auto CheckSwitch = [this, State](FDreamDriverContext& Context, bool bInstances, bool bCanMerge, FColor ExpectedColour)
+	{
+		TArray<FColor> Pixels;
+		if (!TestTrue(TEXT("The same rectangle still owns the face"), State->Top.IsValid())
+			|| !ReadPanel(*this, Context.World, *State, Pixels))
+		{
+			return;
+		}
+		FDreamPixelProbe::ExpectColorAt(*this, Pixels, PanelSize, PixelOf(FVector2D(32.0, 0.0)), ExpectedColour, 5,
+			TEXT("Toggling, clipping and restoring the same face all preserve the current colour"));
+		const UDreamWidget* Widget = State->Top->GetWidget();
+		const UDreamCanvas* Canvas = Widget ? Widget->GetRenderCanvas() : nullptr;
+		if (!TestNotNull(TEXT("The face still belongs to its canvas"), Canvas))
+		{
+			return;
+		}
+		const auto& Calls = Canvas->GetCurrentDrawCalls();
+		if (!TestEqual(TEXT("The top canvas still holds one draw"), Calls.Num(), 1))
+		{
+			return;
+		}
+		const auto Packed = FDreamUIDrawCall::BuildRectInstances(Calls[0].BatchMeshGeometryArray);
+		TestEqual(TEXT("Current batching key matches the requested path"), Packed.IsValid(), bInstances);
+		if (Packed)
+		{
+			TestEqual(TEXT("The current clip controls whether this root may merge"), Packed->bCanMerge, bCanMerge);
+		}
+	};
+	Steps.WaitFrames(8);
+	Steps.Then([State, CheckSwitch](FDreamDriverContext& Context)
+	{
+		CheckSwitch(Context, false, false, FColor(225, 200, 30));
+		if (State->Top.IsValid())
+		{
+			State->Top->SetUseRectInstancing(true);
+			State->Top->GetWidget()->SetClipping(EDreamWidgetClipping::ClipToBounds);
+			State->Top->GetWidget()->SetClippingMargin(FMargin(0.0f, 0.0f, -56.0f, 0.0f));
+		}
+	});
+	Steps.WaitFrames(8);
+	Steps.Then([State, CheckSwitch](FDreamDriverContext& Context)
+	{
+		CheckSwitch(Context, true, false, FColor(200, 45, 40));
+		if (State->Top.IsValid())
+		{
+			State->Top->GetWidget()->SetClipping(EDreamWidgetClipping::Inherit);
+		}
+	});
+	Steps.WaitFrames(8);
+	Steps.Then([CheckSwitch](FDreamDriverContext& Context)
+	{
+		CheckSwitch(Context, true, true, FColor(225, 200, 30));
 	});
 	Steps.PerformLatent();
 	Rig->Finish();

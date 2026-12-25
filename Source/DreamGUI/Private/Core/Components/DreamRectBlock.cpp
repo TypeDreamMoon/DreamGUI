@@ -589,9 +589,11 @@ void UDreamRectBlock::SetUseRectInstancing(bool bEnabled)
 	if (bUseRectInstancing != bEnabled)
 	{
 		bUseRectInstancing = bEnabled;
-		if (GetWidget() != nullptr)
+		if (UDreamWidget* Widget = GetWidget())
 		{
-			MarkVerticesDirty();
+			// OnBeforeCreateOrUpdateGeometry refreshes the batching key even on an unchanged quad. Rebuild the
+			// draw calls, without forcing another transform or re-uploading the rectangle's shape texture row.
+			Widget->MarkCanvasUpdate(true);
 		}
 	}
 }

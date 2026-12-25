@@ -4,6 +4,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Core/DreamUIDrawCall.h"
+#include "Core/Components/DreamCanvas.h"
 #include "DreamUIRender/DreamUIMeshVertex.h"
 #include "DreamUIRender/IDreamUIRendererPrimitive.h"
 
@@ -80,6 +81,57 @@ bool FDreamRectInstancePackingTest::RunTest(const FString& Parameters)
 	Second->Vertices[0].Color.A = 128;
 	Second->Triangles.Swap(1, 2);
 	TestFalse(TEXT("Different winding stays a mesh"), Pack().IsValid());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamRectInstanceToggleTest,
+	"DreamGUI.Render.RectInstances.SplitAndRejoinMatchingQuadsWithoutChangingVertices",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamRectInstanceToggleTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRectInstanceTests;
+	auto First = Quad(2);
+	auto Last = Quad(3);
+	TArray<FDreamUIDrawCall> Draws;
+	auto Rebatch = [&]()
+	{
+		TArray<FDreamUIRenderData> Entries;
+		for (const auto& Source : { First, Last })
+		{
+			auto Prepared = MakeShared<FDreamUIGeometry>();
+			Prepared->CopyDataForPrepare(*Source);
+			Entries.Emplace_GetRef(EDreamUIDrawCallType::BatchMesh).BatchMeshGeometry = Prepared;
+		}
+		UDreamCanvas::BatchDrawCallAsync(FVector2D(-64, -64), FVector2D(64, 64), Entries, Draws, false, nullptr);
+	};
+	Rebatch();
+	if (!TestEqual(TEXT("Same atlas, both enabled"), Draws.Num(), 1))
+	{
+		return false;
+	}
+	const auto Enabled = Draws[0].BatchMeshGeometryArray.Last();
+	Last->bUseRectInstancing = false;
+	TestFalse(TEXT("The opt-out invalidates the prepared snapshot"), Last->MatchesDataForPrepare(*Enabled));
+	Rebatch();
+	if (!TestEqual(TEXT("The two quads now need different streams"), Draws.Num(), 2))
+	{
+		return false;
+	}
+	TestTrue(TEXT("Only the original rectangle still packs"), FDreamUIDrawCall::BuildRectInstances(Draws[0].BatchMeshGeometryArray).IsValid()
+		&& !FDreamUIDrawCall::BuildRectInstances(Draws[1].BatchMeshGeometryArray).IsValid());
+	First->bUseRectInstancing = false;
+	Rebatch();
+	if (!TestEqual(TEXT("Both off, one ordinary mesh"), Draws.Num(), 1))
+	{
+		return false;
+	}
+	TestFalse(TEXT("The ordinary mesh has no stale instance stream"), FDreamUIDrawCall::BuildRectInstances(Draws[0].BatchMeshGeometryArray).IsValid());
+	First->bUseRectInstancing = true;
+	Last->bUseRectInstancing = true;
+	Rebatch();
+	TestTrue(TEXT("Restoring the key restores the batch without a colour change"), Draws.Num() == 1
+		&& FDreamUIDrawCall::BuildRectInstances(Draws[0].BatchMeshGeometryArray).IsValid());
 	return true;
 }
 
