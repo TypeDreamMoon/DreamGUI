@@ -1,4 +1,5 @@
 path,module,reason
+Source/DreamGUITests/Private/Runtime/DreamUIRowRegionAutomationTests.cpp,DreamGUITests,sparse and dense data row coverage and recycling
 Source/DreamGUI/Public/Core/DreamUITextureRegions.h,DreamGUI,adaptive dirty spans for data texture uploads
 Source/DreamGUITests/Private/Runtime/DreamRectInstanceAutomationTests.cpp,DreamGUITests,rectangle instance packing and sorted world stream validation
 Source/DreamGUIRenderer/Public/DreamUIRender/DreamUIRectInstance.h,DreamGUIRenderer,hardware instance stream for built-in rectangle sections
