@@ -1,4 +1,5 @@
 path,module,reason
+Source/DreamGUITests/Private/Runtime/DreamSurfacePickerAutomationTests.cpp,DreamGUITests,rigid surface picking world label placement and ring reveal coverage
 Source/DreamGUIControls/Public/Controls/DreamRingReveal.h,DreamGUIControls,native staggered wedge reveal API
 Source/DreamGUIControls/Private/Controls/DreamRingReveal.cpp,DreamGUIControls,clocked sector opacity and scale
 Source/DreamGUIExtensions/Public/Extensions/DreamWorldGuide.h,DreamGUIExtensions,world canvas guide geometry and anchor API
