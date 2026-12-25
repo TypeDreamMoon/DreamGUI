@@ -37,10 +37,16 @@ namespace DreamCanvasRayIndexLocal
 
 void UDreamCanvas::DirtyRayBounds(UDreamWidget* Widget)
 {
-	if (RayIndex && RayIndex->Dirty.Num() <= FMath::Max(8, VisualList.Num() / 8))
+	if (!RayIndex || RayIndex->bBulkDirty)return;
+	const int32 Limit = FMath::Max(8, VisualList.Num() / 8);
+	// Moving a panel with thousands of children is a single write, but a dense refit.
+	// Keep it on the scan path while it moves, just as for many separate writes.
+	if (RayIndex->Dirty.Num() >= Limit || Widget->GetChildrenCount() >= Limit)
 	{
-		RayIndex->Dirty.Add(Widget);
+		RayIndex->bBulkDirty = true;
+		return;
 	}
+	RayIndex->Dirty.Add(Widget);
 }
 
 bool UDreamCanvas::TryGetIndexedRayBounds(FBox& OutBounds)const
@@ -51,7 +57,7 @@ bool UDreamCanvas::TryGetIndexedRayBounds(FBox& OutBounds)const
 	// canvas. An unknown bound keeps the root until a real gather has measured it.
 	OutBounds = FBox(ForceInit);
 	const UDreamWidget* Root = GetWidget();
-	if (RayIndex && !RayIndex->bSuspended && RayIndex->Dirty.IsEmpty() && RayIndex->Unbounded.IsEmpty()
+	if (RayIndex && !RayIndex->bSuspended && !RayIndex->bBulkDirty && RayIndex->Dirty.IsEmpty() && RayIndex->Unbounded.IsEmpty()
 		&& Root && !Root->HasPerspectiveApplied() && Root->GetWorldTransform().GetScale3D() == RayIndex->Scale
 		&& RayIndex->Bounds.IsValid)
 	{
@@ -250,9 +256,11 @@ bool FDreamCanvasRayIndex::Select(UDreamCanvas& Canvas, const FVector& Origin, c
 
 	if (!Canvas.RayIndex)Canvas.RayIndex = MakeShared<FDreamCanvasRayIndex>();
 	FDreamCanvasRayIndex& Index = *Canvas.RayIndex;
-	if (Index.bSuspended && (Index.Dirty.Num() > FMath::Max(8, Count / 8) || Index.Scale != Frame.GetScale3D()))
+	if (Index.bBulkDirty || (!Index.Entries.IsEmpty() && Index.Scale != Frame.GetScale3D()))
 	{
 		// Keep the old parallel scan while bulk layout writes continue.
+		Index.bBulkDirty = false;
+		Index.bSuspended = true;
 		Index.Scale = Frame.GetScale3D();
 		Index.Dirty.Reset();
 		return false;
@@ -262,11 +270,10 @@ bool FDreamCanvasRayIndex::Select(UDreamCanvas& Canvas, const FVector& Origin, c
 		Index.Build(Canvas, Frame);
 		++Stats.IndexBuilds;
 	}
-	else if (Index.Scale != Frame.GetScale3D() || !Index.Dirty.IsEmpty())
+	else if (!Index.Dirty.IsEmpty())
 	{
-		if (Index.Scale != Frame.GetScale3D() || !Index.Refit(Canvas, Frame))
+		if (!Index.Refit(Canvas, Frame))
 		{
-			Index.Scale = Frame.GetScale3D();
 			Index.Dirty.Reset();
 			Index.bSuspended = true;
 			return false;

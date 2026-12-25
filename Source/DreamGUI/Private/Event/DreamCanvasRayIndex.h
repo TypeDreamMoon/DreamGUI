@@ -41,5 +41,6 @@ private:
 	TSet<int32> Unbounded;
 	TMap<TWeakObjectPtr<UDreamWidget>, int32> Slots;
 	TArray<TWeakObjectPtr<UDreamWidget>> Dirty;
+	bool bBulkDirty = false;
 	bool bSuspended = false;
 };

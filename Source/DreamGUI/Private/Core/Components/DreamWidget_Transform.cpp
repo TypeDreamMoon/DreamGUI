@@ -553,7 +553,7 @@ void UDreamWidget::ApplyRenderTransformChange()
 	// animating a laid-out widget's position fights the layout instead of moving it.
 	// A centred spin or shrink can change the exact result without changing the enclosing
 	// sphere. Entering or leaving that contract always invalidates, even between two rays.
-	if (Canvas && Canvas->HasRayIndex())
+	if (!bIsCanvasWidget && Canvas && Canvas->HasRayIndex())
 	{
 		const bool bCovered = HasBoundedRayMotion();
 		if (!bCovered || !bRayMotionEnvelope)Canvas->DirtyRayBounds(this);

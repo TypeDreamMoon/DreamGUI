@@ -390,13 +390,18 @@ bool FDreamCanvasRayIndexSubcanvasTest::RunTest(const FString& Parameters)
 		return Stage.Hits.Num() == 1 && Stage.Hits[0].Widget.Get() == Target;
 	};
 	TestTrue(TEXT("Nested hit"), Trace(Tiles[40]));
+	const FDreamCanvasRaycastStats Built = UDreamBaseRaycaster::GetCanvasRaycastStats();
 	Child->SetRenderTranslation(FVector(0, -500, 100));
 	TestTrue(TEXT("Moved subcanvas"), Trace(Tiles[4]));
 	const FDreamCanvasRaycastStats Before = UDreamBaseRaycaster::GetCanvasRaycastStats();
+	TestTrue(TEXT("A moving subcanvas keeps its local bounds"), Before.IndexReuses == Built.IndexReuses + 1);
 	for (UDreamWidget* Tile : Tiles)Tile->SetRenderTranslation(FVector(0, 0, 250));
 	TestTrue(TEXT("Bulk edit uses the scan"), Trace(Tiles[23]));
 	const FDreamCanvasRaycastStats Fallback = UDreamBaseRaycaster::GetCanvasRaycastStats();
 	TestTrue(TEXT("Both canvases fell back"), Fallback.FallbackCanvases == Before.FallbackCanvases + 2);
+	for (UDreamWidget* Tile : Tiles)Tile->SetRenderTranslation(FVector(0, 0, 500));
+	TestTrue(TEXT("Bulk movement continues"), Trace(Tiles[33]));
+	TestTrue(TEXT("No build during sustained writes"), UDreamBaseRaycaster::GetCanvasRaycastStats().IndexBuilds == Fallback.IndexBuilds);
 	TestTrue(TEXT("Same answer after rebuilding"), Trace(Tiles[23]));
 	const FDreamCanvasRaycastStats Rebuilt = UDreamBaseRaycaster::GetCanvasRaycastStats();
 	TestTrue(TEXT("Quiet canvas recovered"), Rebuilt.IndexBuilds == Fallback.IndexBuilds + 1);
