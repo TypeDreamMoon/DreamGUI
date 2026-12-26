@@ -81,9 +81,11 @@ Defined in `presets.json`; the runner owns the list, and nothing depends on the 
 
 | Preset | Runs | Editor arguments |
 | --- | --- | --- |
-| `Quick` | every `DreamGUI.*` and `DreamTween.*` test except the PIE layer (`DreamGUI.Pie.*`) | `-nullrhi` |
+| `Quick` | every `DreamGUI.*` and `DreamTween.*` test except PIE and the separate exit smoke test | `-nullrhi` |
 | `Interaction` | the tests declared under `Private/Interaction` and `Private/Driver/Tests` | `-nullrhi` |
-| `Designer` | `DreamGUI.Designer.*` | `-nullrhi` |
+| `Designer` | `DreamGUI.Designer.*` and `DreamGUI.SpatialDesigner.*` | `-nullrhi` |
+| `Spatial` | anchors, callouts, interaction, layouts and 3D Designer panel readback | `-RenderOffScreen` |
+| `Profiler` | runtime recording, session changes, export and editor panel readback | `-RenderOffScreen` |
 | `Rhi` | every test flagged `NonNullRHI`, except the PIE layer's and the benchmark | `-RenderOffScreen` |
 | `Validate` | the same, under the RHI validation layer | `-RenderOffScreen -rhivalidation` |
 | `Pie` | `DreamGUI.Pie.*` (its `NonNullRHI` tests run in `PieRhi`) | `-nullrhi` |

@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/DreamUIManager.h"
+#include "Core/DreamUIProfilerInternal.h"
 #include "Core/DreamUIDataAsTexture.h"
 #include "Core/DreamUIGoneCount.h"
 #include "Core/DreamUIWorldContext.h"
@@ -193,6 +194,7 @@ void UDreamUIManagerWorldSubsystem::BeginRectRowStore(UDreamUIDataAsTexture* Sto
 void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 {
 	DREAMUI_STAGE_SCOPE(ManagerTick);
+	const DreamUIProfile::FClock ProfileTick(DreamUIProfile::Active() && DreamUIProfile::Captures(this));
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_SweepParkedWidgets);
 		SweepExpiredParkedWidgets();
@@ -336,6 +338,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 
 	//update layout
 	int32 LayoutPassesThisTick = 0;
+	const DreamUIProfile::FClock ProfileLayout(ProfileTick.Start != 0);
 	RunLayoutPasses(LayoutPassesThisTick);
 	// What places itself against the settled layout does it here -- the popup layer, after the openers it follows --
 	// and whatever layout that dirtied is laid out right after, so nothing it moved is drawn a frame late.
@@ -345,6 +348,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 		OnLayoutPassesFinished.Broadcast();
 		RunLayoutPasses(LayoutPassesThisTick);
 	}
+	const double ProfileLayoutMs = ProfileLayout.ElapsedMs();
 
 	// Every move since the last flush -- animations, tweens, input, the behaviours and the layout pass
 	// above -- announced once, before the clips and the canvases below read what it tells them.
@@ -410,6 +414,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 	}
 
 	//update draw-call
+	const DreamUIProfile::FClock ProfileCanvas(ProfileTick.Start != 0);
 	{
 		SCOPE_CYCLE_COUNTER(STAT_DreamUIUpdateRootCanvas);
 		TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_UpdateRootCanvases);
@@ -448,6 +453,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 			OwnedRectRowStores.Reset();
 		}
 	}
+	const double ProfileCanvasMs = ProfileCanvas.ElapsedMs();
 	UpdateFSROverlayCapture();
 	UDreamUIFontData_FreeTypeRender::FlushPendingFontTextures();
 
@@ -492,6 +498,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 			}
 		}
 	}
+	if (ProfileTick.Start) DreamUIProfile::Tick(this, DeltaTime, ProfileTick.ElapsedMs(), ProfileLayoutMs, ProfileCanvasMs, LayoutPassesThisTick);
 }
 
 void UDreamUIManagerWorldSubsystem::RunLayoutPasses(int32& InOutPassesThisTick)
@@ -851,6 +858,7 @@ void UDreamUIManagerWorldSubsystem::SubmitCanvasDrawCall()
 {
 	SCOPE_CYCLE_COUNTER(STAT_DreamUISubmitCanvasDrawCall);
 	DREAMUI_STAGE_SCOPE(DrawCallSubmit);
+	const DreamUIProfile::FClock ProfileSubmit(DreamUIProfile::Active() && DreamUIProfile::Captures(this));
 	UDreamUIFontData_FreeTypeRender::FlushPendingFontTextures();
 	// The frame's writes to the paint rows -- a text's table, a gradient taken up -- go up before the draw calls that read
 	// them: a phase animated from a tick, a Blueprint or Sequencer, or written while the canvases updated.
@@ -1001,6 +1009,7 @@ void UDreamUIManagerWorldSubsystem::SubmitCanvasDrawCall()
 			}
 		}
 	}
+	if (ProfileSubmit.Start) DreamUIProfile::Submit(this, ProfileSubmit.ElapsedMs());
 }
 
 bool UDreamUIManagerWorldSubsystem::IsBehaviourOnTickVisit(const UDreamUIBehaviour* InBehaviour) const
@@ -1231,6 +1240,7 @@ void UDreamUIManagerWorldSubsystem::CalculateLayoutTree(UDreamWidget* RootLayout
 	//Iterate a copy: UpdateLayout can re-enter CalculateLayoutTree through RebuildLayoutImmediately, and the
 	//FindOrAdd there may rehash the map out from under a reference into it.
 	const TArray<TWeakObjectPtr<UDreamWidget>> LayoutTreeArray = LayoutTree.WidgetArray;
+	const bool bProfileLayout = DreamUIProfile::Active() && DreamUIProfile::Captures(this);
 	for (int i = 0; i < LayoutTreeArray.Num(); i++)
 	{
 		UDreamWidget* Widget = LayoutTreeArray[i].Get();
@@ -1254,6 +1264,7 @@ void UDreamUIManagerWorldSubsystem::CalculateLayoutTree(UDreamWidget* RootLayout
 				LayoutContainerArrayWhichHasSnapshot.Add(LayoutContainer);
 			}
 		}
+		const DreamUIProfile::FWidgetScope ProfileWidget(Widget, /*bLayout*/true, bProfileLayout);
 		Widget->UpdateLayout();
 	}
 }

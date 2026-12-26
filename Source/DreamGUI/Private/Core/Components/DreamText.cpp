@@ -3491,6 +3491,9 @@ void UDreamText::UpdateCacheTextGeometry()const
 	auto LayOutAt = [&](float InFontSize)
 	{
 		CacheTextGeometryData.SetLayoutInput(MakeLayoutInput(this, InFontSize));
+		// Only this cache feeds a visible text. Keep MeasureFit and width probes
+		// free to reserve advances without preparing first-frame ink.
+		TGuardValue<bool> DisplayRequest(Font->bBuildingTextGeometry, true);
 		bAnyLayoutRan |= CacheTextGeometryData.EnsureLayout();
 		return CacheTextGeometryData.GetPreferredSize();
 	};

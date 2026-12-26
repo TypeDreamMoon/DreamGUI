@@ -1,4 +1,38 @@
 path,module,reason
+Source/DreamGUITests/Private/Runtime/DreamTextFirstFrameAutomationTests.cpp,DreamGUITests,first-draw font atlas and widget regression tests
+Source/DreamGUITests/Private/RHI/DreamTextFirstFramePixelTests.cpp,DreamGUITests,first submitted text frame on a render target
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialAnchorQuery.h,DreamGUIExtensions,short-lived native mesh queries
+Source/DreamGUITests/Private/Runtime/DreamSpatialInteractionTestTypes.h,DreamGUITests,interaction lifetime test probe
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerCaptureTest.cpp,DreamGUIEditor,offscreen Slate capture test
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerPanel.cpp,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerPanel.h,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerCharts.cpp,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerCharts.h,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerRows.h,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesignerAutomationTests.cpp,DreamGUIEditor,designer commands and viewport tests
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesigner.cpp,DreamGUIEditor,spatial arrangement controls
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesigner.h,DreamGUIEditor,spatial arrangement controls
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialVisualizer.cpp,DreamGUIEditor,spatial viewport tools
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialVisualizer.h,DreamGUIEditor,spatial viewport tools
+Source/DreamGUIEditor/Private/Spatial/SDreamSpatialDesigner.cpp,DreamGUIEditor,spatial arrangement controls
+Source/DreamGUITests/Private/Runtime/DreamUIProfilerAutomationTests.cpp,DreamGUITests,profile sessions and recorded metrics
+Source/DreamGUITests/Private/Runtime/DreamSpatialAnchorAutomationTests.cpp,DreamGUITests,surface hit and bone transform tests
+Source/DreamGUITests/Private/Runtime/DreamSpatialCalloutAutomationTests.cpp,DreamGUITests,label solver regression coverage
+Source/DreamGUITests/Private/Runtime/DreamSpatialInteractionAutomationTests.cpp,DreamGUITests,spatial actions and teardown
+Source/DreamGUITests/Private/Runtime/DreamSpatialLayoutAutomationTests.cpp,DreamGUITests,procedural placement tests
+Source/DreamGUI/Public/Core/DreamUIProfiler.h,DreamGUI,world profiler sessions and snapshots
+Source/DreamGUI/Private/Core/DreamUIProfilerInternal.h,DreamGUI,low overhead capture hooks
+Source/DreamGUI/Private/Core/DreamUIProfiler.cpp,DreamGUI,bounded frame capture and trigger control
+Source/DreamGUI/Private/Core/DreamUIProfilerExport.cpp,DreamGUI,historical capture export
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialLayout.h,DreamGUIExtensions,spatial layout settings and Blueprint operations
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialLayout.cpp,DreamGUIExtensions,surface and parametric spatial placement
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialInteractionComponent.h,DreamGUIExtensions,world interaction zones and action menus
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialInteractionComponent.cpp,DreamGUIExtensions,component owned world panels and contextual actions
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialInteractionTrigger.h,DreamGUIExtensions,world panel input bridge
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialCallouts.h,DreamGUIExtensions,projected label placement API
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialCallouts.cpp,DreamGUIExtensions,collision avoidance and leader routing
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialAnchor.h,DreamGUIExtensions,spatial anchor and surface snapshot API
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialAnchor.cpp,DreamGUIExtensions,rigid spline and skinned surface sampling
 Source/DreamGUITests/Private/Runtime/DreamSurfacePickerAutomationTests.cpp,DreamGUITests,rigid surface picking world label placement and ring reveal coverage
 Source/DreamGUIControls/Public/Controls/DreamRingReveal.h,DreamGUIControls,native staggered wedge reveal API
 Source/DreamGUIControls/Private/Controls/DreamRingReveal.cpp,DreamGUIControls,clocked sector opacity and scale

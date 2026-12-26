@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/DreamUIManager.h"
+#include "Core/DreamUIProfiler.h"
 #include "Core/DreamUIWorldContext.h"
 #include "Core/DreamGUISettings.h"
 
@@ -291,6 +292,9 @@ void UDreamUIManagerWorldSubsystem::TeardownWorld()
 	bWorldTornDown = true;
 	UpdateFSROverlayCapture();
 	UWorld* World = GetWorld();
+#if !UE_BUILD_SHIPPING
+	if (World && FDreamUIProfiler::GetWorld() == World) FDreamUIProfiler::Stop();
+#endif
 
 	// The services, highest priority first: the input services stop captures, drags and the cursor
 	// before the layers let go of their roots, and all of it before any tree comes down under them.

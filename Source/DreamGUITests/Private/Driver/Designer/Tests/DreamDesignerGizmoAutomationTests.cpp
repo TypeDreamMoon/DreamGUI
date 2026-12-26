@@ -12,6 +12,7 @@
 #include "Designer/DreamWidgetBlueprintEditor.h"
 #include "Designer/DreamWidgetDesignerViewportClient.h"
 
+#include "Application/ThrottleManager.h"
 #include "Editor.h"
 #include "EditorViewportClient.h"
 #include "HitProxies.h"
@@ -148,22 +149,22 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	"DreamGUI.Designer.RHI.DraggingTheRotateGizmosRingInThe3DViewTurnsTheWidgetInItsPlaneAndUndoTurnsItBack",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
 
-bool FDreamDesignerGizmoRotateTest::RunTest(const FString&)
+static bool RunDreamDesignerRingGesture(FAutomationTestBase& Test, bool bThrottle)
 {
 	using namespace DreamDesignerGizmoTestLocal;
-	const FDesignerLatentRef State = OpenLatentDesigner(*this, TEXT("DesignerGizmoRotate"));
+	const FDesignerLatentRef State = OpenLatentDesigner(Test, bThrottle ? TEXT("DesignerGizmoWhileThrottled") : TEXT("DesignerGizmoRotate"));
 	// Held by the teardown, which lets it go -- and the grid with it -- once the designer has closed.
 	TSharedPtr<FScopedRotationGridOff> RotationGrid = MakeShared<FScopedRotationGridOff>();
 	State->OnTeardown.Add([RotationGrid]() mutable { RotationGrid.Reset(); });
 	TSharedRef<FRingGrip> Grip = MakeShared<FRingGrip>();
 	TSharedRef<FQuat> RotationBefore = MakeShared<FQuat>(FQuat::Identity);
 	EnqueueDesignerFrames(State, 2, /*bInDraw*/ true);
-	EnqueueDesignerAction(State, [this, State, RotationBefore]()
+	EnqueueDesignerAction(State, [&Test, State, RotationBefore]()
 	{
 		FDreamDesignerDriver& Driver = *State->Driver;
 		UDreamWidget* Template = DropOntoRootAndFindTemplate(Driver, /*Plain Widget row*/ nullptr, Driver.ViewportCentrePixel());
 		FEditorViewportClient* Client = Driver.ViewportClient();
-		if (!TestNotNull(TEXT("A plain widget was dropped under the root"), Template) || Client == nullptr)
+		if (!Test.TestNotNull(TEXT("A plain widget was dropped under the root"), Template) || Client == nullptr)
 		{
 			State->bAlive = false;
 			return;
@@ -183,19 +184,19 @@ bool FDreamDesignerGizmoRotateTest::RunTest(const FString&)
 		}
 		Client->SetWidgetMode(UE::Widget::WM_Rotate);
 	});
-	EnqueueDesignerUntil(State, this, [State]()
+	EnqueueDesignerUntil(State, &Test, [State]()
 	{
 		FEditorViewportClient* Client = State->Driver->ViewportClient();
 		return Client != nullptr && Client->IsPerspective() && !Client->GetViewTransform().IsPlaying()
 			&& Client->GetWidgetMode() == UE::Widget::WM_Rotate;
 	}, 3.0, TEXT("the 3D view standing still with the rotate gizmo up"), /*bInDraw*/ true);
 	EnqueueDesignerFrames(State, 2, /*bInDraw*/ true);
-	EnqueueDesignerAction(State, [this, State, Grip]()
+	EnqueueDesignerAction(State, [&Test, State, Grip]()
 	{
 		FDreamDesignerDriver& Driver = *State->Driver;
 		*Grip = FindRing(Driver, Driver.PreviewFor(State->Get(TEXT("Target"))));
-		AddInfo(FString::Printf(TEXT("The rotate gizmo's X ring: %s."), *Grip->Searched));
-		if (!TestTrue(TEXT("The rotate gizmo's in-plane ring is drawn where a pointer can grab it"), Grip->bFound))
+		Test.AddInfo(FString::Printf(TEXT("The rotate gizmo's X ring: %s."), *Grip->Searched));
+		if (!Test.TestTrue(TEXT("The rotate gizmo's in-plane ring is drawn where a pointer can grab it"), Grip->bFound))
 		{
 			State->bAlive = false;
 			return;
@@ -206,7 +207,7 @@ bool FDreamDesignerGizmoRotateTest::RunTest(const FString&)
 	});
 	// Asked for a cursor every frame, as Slate asks the widget under the pointer every frame, until the hover lands: the
 	// query is where an editor viewport notes the hit proxy under the pointer, and its next tick makes that the axis.
-	EnqueueDesignerUntil(State, this, [State]()
+	EnqueueDesignerUntil(State, &Test, [State]()
 	{
 		FEditorViewportClient* Client = State->Driver->ViewportClient();
 		State->Driver->QueryCursor();
@@ -226,18 +227,38 @@ bool FDreamDesignerGizmoRotateTest::RunTest(const FString&)
 			Viewport.IsValid() && Viewport->IsCursorVisible() ? TEXT("visible") : TEXT("hidden"),
 			Client != nullptr && Client->IsTracking() ? 1 : 0, Client != nullptr ? static_cast<int32>(Client->GetCurrentWidgetAxis()) : -1);
 	});
+	// Keep the hover and the undo outside the throttled interval, just as
+	// when the editor starts a notification while the pointer is down.
+	const TSharedRef<FThrottleRequest> Throttle = MakeShared<FThrottleRequest>();
+	const auto ReleaseThrottle = [Throttle]()
+	{
+		if (Throttle->IsValid())
+		{
+			FSlateThrottleManager::Get().LeaveResponsiveMode(*Throttle);
+		}
+	};
+	if (bThrottle)
+	{
+		State->OnTeardown.Add(ReleaseThrottle);
+		EnqueueDesignerAction(State, [&Test, Throttle]()
+		{
+			*Throttle = FSlateThrottleManager::Get().EnterResponsiveMode();
+			Test.TestFalse(TEXT("The drag runs during Slate throttling"), FSlateThrottleManager::Get().IsAllowingExpensiveTasks());
+		});
+	}
 	// Grabbed and carried along the ring, a frame a move, then let go.
 	EnqueueDesignerPointerDrag(State,
 		[Grip]() { return Grip->Pixel; },
 		[Grip]() { return Grip->Pixel + FIntPoint(FMath::RoundToInt32(Grip->Tangent.X * 150.0), FMath::RoundToInt32(Grip->Tangent.Y * 150.0)); },
 		/*Steps*/ 6);
+	if (bThrottle) EnqueueDesignerAction(State, ReleaseThrottle);
 	EnqueueDesignerFrames(State, 2, /*bInDraw*/ true);
-	EnqueueDesignerAction(State, [this, State, RotationBefore]()
+	EnqueueDesignerAction(State, [&Test, State, RotationBefore]()
 	{
 		FDreamDesignerDriver& Driver = *State->Driver;
 		UDreamWidget* Template = State->Get(TEXT("Target"));
 		const UDreamWidget* Preview = Driver.PreviewFor(Template);
-		if (!TestTrue(TEXT("The widget and its preview are still there"), Template != nullptr && Preview != nullptr))
+		if (!Test.TestTrue(TEXT("The widget and its preview are still there"), Template != nullptr && Preview != nullptr))
 		{
 			State->bAlive = false;
 			return;
@@ -246,20 +267,35 @@ bool FDreamDesignerGizmoRotateTest::RunTest(const FString&)
 		double Degrees = 0.0;
 		FVector Axis = FVector::ZeroVector;
 		AngleAndAxis(Turn, Degrees, Axis);
-		TestTrue(FString::Printf(TEXT("The drag along the ring turned the widget, in the asset: %.2f degrees"), Degrees), FMath::Abs(Degrees) > 1.0);
-		TestTrue(FString::Printf(TEXT("...about the axis its face points down, its own X: the axis is %s"), *Axis.ToString()),
+		Test.TestTrue(FString::Printf(TEXT("The drag along the ring turned the widget, in the asset: %.2f degrees"), Degrees), FMath::Abs(Degrees) > 1.0);
+		Test.TestTrue(FString::Printf(TEXT("...about the axis its face points down, its own X: the axis is %s"), *Axis.ToString()),
 			FMath::Abs(Axis.X) > 0.99);
-		TestTrue(TEXT("...and the preview shows the asset's turn"), Preview->GetRelativeRotation().Equals(Template->GetRelativeRotation(), 1e-3));
-		TestTrue(TEXT("There is something to undo"), GEditor->UndoTransaction());
+		Test.TestTrue(TEXT("...and the preview shows the asset's turn"), Preview->GetRelativeRotation().Equals(Template->GetRelativeRotation(), 1e-3));
+		Test.TestTrue(TEXT("There is something to undo"), GEditor->UndoTransaction());
 	});
 	EnqueueDesignerFrames(State, 2, /*bInDraw*/ true);
-	EnqueueDesignerAction(State, [this, State, RotationBefore]()
+	EnqueueDesignerAction(State, [&Test, State, RotationBefore]()
 	{
 		const UDreamWidget* Template = State->Get(TEXT("Target"));
-		TestTrue(TEXT("One undo turns the widget back"), Template != nullptr && Template->GetRelativeRotation().Equals(*RotationBefore, 1e-3));
+		Test.TestTrue(TEXT("One undo turns the widget back"), Template != nullptr && Template->GetRelativeRotation().Equals(*RotationBefore, 1e-3));
 	});
 	EnqueueDesignerTeardown(State);
 	return true;
+}
+
+bool FDreamDesignerGizmoRotateTest::RunTest(const FString&)
+{
+	return RunDreamDesignerRingGesture(*this, false);
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamDesignerGizmoThrottleTest,
+	"DreamGUI.Designer.RHI.DraggingTheRotateGizmoWhileSlateThrottlesStillCommitsAndUndoes",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FDreamDesignerGizmoThrottleTest::RunTest(const FString&)
+{
+	return RunDreamDesignerRingGesture(*this, true);
 }
 
 #endif

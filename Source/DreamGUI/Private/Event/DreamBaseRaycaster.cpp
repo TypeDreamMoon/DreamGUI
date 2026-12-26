@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Event/DreamBaseRaycaster.h"
+#include "Core/DreamUIProfilerInternal.h"
 #include "DreamGUI.h"
 #include "Event/DreamCanvasRayIndex.h"
 #include "Core/DreamUIWorldContext.h"
@@ -341,6 +342,7 @@ void UDreamBaseRaycaster::RaycastCandidates(TArrayView<UDreamVisual* const> InCa
 		if (Visual->LineTraceUI(ThisHit, InRayOrigin, InRayEnd) && Widget->IsPointVisibleOnClip(ThisHit.Location))
 		{
 			OutHitResultArray.Add(ThisHit);
+			if (DreamUIProfile::Active()) DreamUIProfile::Hit(Widget, ThisHit.Distance, ThisHit.Location);
 		}
 	}
 

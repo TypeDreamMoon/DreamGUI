@@ -13,6 +13,13 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### New
 
+- [Spatial UI](Docs/guides/spatial-interaction.md) places interactive zones on actors, sockets, bones, splines and mesh
+  surfaces. Arrange them with seven layouts and keep moving labels legible with the callout solver.
+- [DreamGUI 3D Designer](Docs/tools/spatial-designer.md) lets you pick, move, snap and preview those zones in the
+  Level Editor. Edits participate in undo and respect component and level locks.
+- [DreamGUI Profiler](Docs/tools/profiler.md) records one world's UI activity on request. Freeze on a long frame,
+  inspect canvases, widgets, invalidations, batches and hits in the editor, and export a selection or history to JSON.
+
 - [Object inspection](Docs/concepts/world-space.md#inspecting-an-object-in-the-level) adds native rigid mesh picking,
   camera-facing anchors, batched guide lines and an optional staggered reveal for ring menus.
 
@@ -514,10 +521,9 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
   needs VS Code 1.147 or later; it still reads the old files from an older plugin. See
   [The VS Code extension](Docs/tools/vscode.md#the-symbols-intermediatedreamsourceuidb).
 
-- **Cold text on Android waits for the worker, not the frame.** With asynchronous glyph rasterization on, Android
-  generates no outline-field glyphs on the game thread by default: an uncached glyph the worker supports reserves its
-  advance at once and its ink appears when the worker finishes; cached glyphs are not delayed. In one handset run the
-  longest cold layout pass fell from about 710 ms to 5 ms. The allowance is a setting of its own,
+- **Android has a separate budget for full outline fields.** Android defaults to making these fields on the worker,
+  including when immediate previews are enabled. In an earlier handset run with deferred ink, the longest cold
+  layout pass fell from about 710 ms to 5 ms. The allowance is a setting of its own,
   `AndroidAsyncGlyphSyncBudgetPerFrame` (0, Meta Quest included), beside `AsyncGlyphSyncBudgetPerFrame` (24, every other
   platform). See [Fonts and packaging](Docs/guides/fonts-and-packaging.md#cold-text-on-android).
 
@@ -697,6 +703,9 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Fixed
 
+- The widget designer now processes 3D gizmo movement while Slate throttles viewport updates. Releasing a
+  rotation drag during a notification could previously leave the widget unchanged, so Undo reverted the preceding edit.
+
 - On DX12 when FSR redraws Slate, DreamGUI enables UI capture while a game
   overlay is active if FSR left capture off by default. An explicit project setting still wins.
   See [Rendering](Docs/concepts/rendering.md#flicker-with-fsr-frame-generation).
@@ -726,12 +735,16 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
   default material standing in, or the source's render proxy appearing -- updated a uniform buffer laid out for the old
   one, which a cooked build checks and stops on; it makes the buffer again.
 
+- **Text no longer appears letter by letter on first use.** Visible labels draw a first pass immediately.
+  The worker refines outline fields in place. **Immediate Glyph Preview** is on by default and can be disabled
+  under the DreamUI text settings. See [Fonts](Docs/concepts/text.md#fonts).
+
 - **A page of new CJK text no longer holds the frame after it opens.** A frame generated up to
   `AsyncGlyphSyncBudgetPerFrame` (24) new outline glyphs on the game thread before the rest went to the worker; a CJK
   distance-field glyph costs about 7 ms on a desktop and more on a phone, so a page of new Chinese text held one frame
   for over 200 ms. `AsyncGlyphSyncBudgetMs` (2 ms, *Project Settings ▸ Plugins ▸ DreamUI ▸ Text*) now also stops the
   frame's synchronous glyphs once what it has spent on them, plus what a glyph has cost lately, would pass it; a burst
-  still makes its first glyph on the frame. The rest are drawn once the worker has them, as past the count. `0` leaves
+  still makes its first glyph on the frame where the count permits it. The worker makes the remaining full fields. `0` leaves
   only the count. See [Fonts](Docs/concepts/text.md#fonts).
 - **A control you resized keeps its size.** A Button, TextInput, SpinBox, Dropdown, ProgressBar, scroll bar, Toggle,
   RadioButton or key selector dragged taller in the designer -- or given a height in a `.dui` or the details panel --

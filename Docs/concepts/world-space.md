@@ -153,6 +153,14 @@ UDreamUIBPLibrary::AttachWidgetToSceneComponent(Panel, GetRootComponent());
 For a widget Blueprint class, adding a `UDreamWorldWidgetComponent` to the actor and calling `SetWidgetClass` is less work:
 the component looks after the size, the pivot, the backend and the channel.
 
+## Place several interactive zones on one actor
+
+Use [interaction zones](../guides/spatial-interaction.md) when several independent buttons or widget Blueprints
+belong to one object. The [3D Designer](../tools/spatial-designer.md) edits the component on a level instance.
+Choose an [anchor](../guides/spatial-anchors.md) for a moving target or [arrange a group](../guides/spatial-layouts.md)
+on a curve or surface. For annotations that move around reserved parts of the screen, project the target into the
+view and feed it to the [callout solver](../guides/spatial-callouts.md).
+
 ## Inspecting an object in the level
 
 A pointer can start on a rigid mesh, open a wheel there and then interact with the wheel through

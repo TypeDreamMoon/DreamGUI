@@ -153,9 +153,20 @@ system's language, so the same game broke Japanese lines differently on a Japane
 
 ### Cold text on Android
 
-With asynchronous glyph rasterization enabled, Android generates no outline-field glyphs synchronously by default. An
-uncached glyph that the worker supports reserves its advance immediately; its ink appears when the worker finishes.
-Cached glyphs are not delayed. The allowance is its own setting, **Async Glyph Sync Budget Per Frame (Android)**
-(`AndroidAsyncGlyphSyncBudgetPerFrame` in `[/Script/DreamGUI.DreamUISettings]` in Engine config, 0 by default); it
-covers every Android device, Meta Quest included. Other platforms read `AsyncGlyphSyncBudgetPerFrame`, 24 by default,
-so editing that one in the editor's Project Settings does not change Android.
+Android and Meta Quest send full outline fields to the worker by default. `UDreamText` draws a temporary field in
+the final atlas cell on first use, so a newly opened label already has its letters. The high-quality pixels replace
+it in place. The first pass and visible colour emoji still cost game-thread time. Measure a cold page on the target
+device if it contains many different characters.
+
+The Android allowance for synchronous high-quality fields is independent of the desktop count. These are the
+defaults in the project's Engine configuration.
+
+```ini
+[/Script/DreamGUI.DreamUISettings]
+bAsyncGlyphRasterization=True
+bImmediateGlyphPreview=True
+AndroidAsyncGlyphSyncBudgetPerFrame=0
+```
+
+Set `bImmediateGlyphPreview=False` to keep the lower-cost, deferred first draw. The desktop count
+`AsyncGlyphSyncBudgetPerFrame` defaults to 24. See [text rendering](../concepts/text.md#fonts).

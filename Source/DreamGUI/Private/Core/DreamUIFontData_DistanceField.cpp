@@ -11,6 +11,7 @@
 #include "Core/Components/DreamWidget.h"
 #include "Engine/Texture2DArray.h"
 #include "Utils/sdf/sdf.h"
+#undef SDF_IMPLEMENTATION
 #include "Core/Text/DreamGlyphSdf.h"
 #include "UObject/DreamGUIObjectVersion.h"
 #include "HAL/IConsoleManager.h"

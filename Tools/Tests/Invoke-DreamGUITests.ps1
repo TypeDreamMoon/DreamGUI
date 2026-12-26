@@ -31,7 +31,7 @@
     the test module's own scratch root, whose subdirectories the tests delete.
 
 .PARAMETER Preset
-    A preset from presets.json: Quick (default), Interaction, Designer, Rhi, Validate, Pie, All.
+    A preset from presets.json: Quick (default), Interaction, Designer, Spatial, Profiler, Rhi, Validate, Pie, All.
 .PARAMETER Project
     The .uproject. Default: $env:DREAMGUI_TEST_PROJECT; with neither, the runner stops and says so.
 .PARAMETER Engine
