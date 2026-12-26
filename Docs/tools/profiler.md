@@ -50,6 +50,9 @@ Heatmap rectangles enclose the four transformed widget corners in the owning can
 
 **Hits** lists accepted UI ray intersections after the clip test, with world-space positions and distances. Several widgets can intersect one ray. The list precedes final sorting and input routing, so a hit alone does not establish which widget handled a click.
 
+See [Runtime Inspector and input routing](runtime-inspector.md) for the final pointer target, handlers that
+stopped propagation, focus and press changes, property setter names and binding poll costs.
+
 ### Batch boundaries
 
 Each row comes from the canvas's current draw list after submission. It includes the draw index within that canvas, mesh geometry, associated widgets and binding keys. Structural entries such as child canvases, post processes and group markers are included. The row count can differ from the renderer's draw count.
@@ -88,8 +91,8 @@ if (!History.IsEmpty())
 
 The example writes one file each time it runs. Invoke it on demand. Copy a frame pointer to keep it beyond eviction. Repeated submissions without another manager tick do not produce extra frames. Multiple updates before one submission contribute to the same CPU measurements. A long update can still freeze the recorder even when a shorter update immediately follows it before submission.
 
-The recorder retains up to the requested 1–600 frames, 131,072 combined widget, canvas, batch and hit rows, or 48 MiB of snapshot payload, whichever limit is reached first. It evicts the oldest frames first. The `storageBytes` value counts the frame and its allocated strings and arrays, including unused capacity. The budget excludes temporary capture data, shared pointer bookkeeping, editor views and evicted frames held by callers.
+The recorder retains up to the requested 1–600 frames, 131,072 combined widget, canvas, batch, hit and event rows, or 48 MiB of snapshot payload, whichever limit is reached first. It evicts the oldest frames first. The `storageBytes` value counts the frame and its allocated strings and arrays, including unused capacity. The budget excludes temporary capture data, shared pointer bookkeeping, editor views and evicted frames held by callers.
 
-Each frame holds at most 8,192 widgets, 512 canvases, 4,096 draw entries, 16,384 batch-to-widget links and 512 hits. Paths are limited to 384 character units and display names to 128, keeping the end of long values. **TRUNCATED** flags shortened values or partial data. If one frame alone exceeds the byte budget, the recorder keeps its timing and process data and omits its detail rows.
+Each frame holds at most 8,192 widgets, 512 canvases, 4,096 draw entries, 16,384 batch-to-widget links, 512 hits and 1,024 event steps. Paths are limited to 384 character units and display names to 128, keeping the end of long values. **TRUNCATED** flags shortened values or partial data. If one frame alone exceeds the byte budget, the recorder keeps its timing and process data and omits its detail rows.
 
-Exports are UTF-8 JSON under `Saved/DreamGUI/Profiler/`. Both export options produce a versioned object with `schemaVersion` and a `frames` array in chronological order. Each frame includes `canvases`, `widgets`, `batches`, `hits` and a `truncated` flag. Indices are zero-based and local to a frame. A missing link uses −1. Review project object paths and display names before sharing an archive.
+Exports are UTF-8 JSON under `Saved/DreamGUI/Profiler/`. Both export options produce a versioned object with `schemaVersion` and a `frames` array in chronological order. Each frame includes `events`, `canvases`, `widgets`, `batches`, `hits` and a `truncated` flag. Indices are zero-based and local to a frame. A missing link uses −1. Review project object paths and display names before sharing an archive.

@@ -16,6 +16,14 @@
 #include "DreamUIRender/DreamUIRenderStats.h"
 #include "RHIGlobals.h"
 #include "DreamWorldRaycastTestTypes.h"
+#include "DreamInputPipelineTestTypes.h"
+#include "DreamViewModelRuntimeTestTypes.h"
+#include "Editor/DreamUITextStructureTestFixtures.h"
+#include "Window/DreamUIWidgetInspector.h"
+#include "Event/DreamUIInspector.h"
+#include "Event/DreamUIInputSubsystem.h"
+#include "Event/DreamUIInputUser.h"
+#include "Event/InputModule/DreamPointerInputModule.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
 #include "Event/DreamPointerEventData.h"
@@ -151,6 +159,8 @@ bool FDreamProfilerCanvasTest::RunTest(const FString& Parameters)
 	Stage.Frame();
 	if (!TestTrue(TEXT("Start collecting"), FProfiler::Start(Stage.Scope.World))) return false;
 	First->SetWidth(52.f);
+	// Force an actual rebuild after capture starts so the worker can report the terminal decision.
+	First->MarkCanvasUpdate(true);
 	UDreamWidget::MarkLayoutForRebuild(First, EDreamLayoutInvalidation::Measure);
 	Stage.Frame();
 	const auto& History = FProfiler::GetHistory();
@@ -162,9 +172,14 @@ bool FDreamProfilerCanvasTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Time from actual manager work"), Snapshot->TickMs > 0 && Snapshot->SubmitMs > 0 && Snapshot->CanvasMs >= Surface.UpdateMs);
 	TestTrue(TEXT("Widget inclusive time"), Row->CpuMs > 0 && Row->CpuMs == Row->VisualMs + Row->LayoutMs);
 	TestTrue(TEXT("Layout reason and passes"), Row->DirtyCount > 0 && Row->DirtyReasons.Contains(TEXT("Measure")) && Snapshot->LayoutPasses > 0);
+	TestTrue(TEXT("Setter captured at the notification"), Row->DirtySources.Contains(TEXT("Width")));
 	TestTrue(TEXT("Canvas-space size and placement"), (Row->Max - Row->Min).Equals(FVector2D(52, 20), 0.01) && Row->Max.X < Surface.Size.X * 0.5);
 	TestEqual(TEXT("Retained draw list"), Surface.BatchCount, Canvas->GetCurrentDrawCalls().Num());
 	TestTrue(TEXT("Geometry attributed"), Row->Vertices > 0 && Row->Triangles > 0 && Surface.Vertices > Row->Vertices);
+	TestTrue(TEXT("Worker reported actual search stop"), Snapshot->Batches.ContainsByPredicate([](const auto& Draw)
+	{
+		return Draw.DrawIndex > 0 && !Draw.SearchStop.IsEmpty();
+	}));
 	TestTrue(TEXT("Blend incompatibility observed"), Snapshot->Batches.ContainsByPredicate([](const auto& Draw)
 	{
 		return Draw.BreakReason.Contains(TEXT("Blend")) && !Draw.WidgetIndices.IsEmpty();
@@ -297,6 +312,184 @@ bool FDreamProfilerHitsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Canvas and location"), Frame.Canvases.IsValidIndex(Hit.CanvasIndex) && Hit.Location.Equals(Hits[0].Location));
 	Stage.Frame();
 	TestTrue(TEXT("No stale hits"), History.Last()->Hits.IsEmpty() && !History.Last()->bTruncated);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamProfilerRouteTest,
+	"DreamGUI.Profiler.DedicatedRayPickAndNestedConsumptionKeepTheRightUserAndPointer",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamProfilerRouteTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamProfilerTestLocal;
+	if (!TestNull(TEXT("No existing recording"), FProfiler::GetWorld())) return false;
+	FCapture Capture;
+	FStage Stage;
+	UWorld* World = Stage.Scope.World;
+	auto* Input = UDreamUIInputSubsystem::Get(World);
+	if (!TestNotNull(TEXT("Input"), Input)) return false;
+	auto* User = Input->GetOrCreateUser(2);
+	auto* Root = Stage.Widget(TEXT("WorldPanel"));
+	auto* Canvas = Root->AddComponent<UDreamCanvas>();
+	if (!TestNotNull(TEXT("User"), User) || !TestNotNull(TEXT("Canvas"), Canvas)) return false;
+	Canvas->SetRenderMode(EDreamRenderMode::WorldSpace);
+	auto* Target = Stage.Widget(TEXT("Button"), Root);
+	if (!TestNotNull(TEXT("Real hit surface"), Target->CreateNewVisual<UDreamVisualEmpty>())) return false;
+	auto* Child = Target->AddComponent<UDreamPointerLedger>();
+	auto* Parent = Root->AddComponent<UDreamPointerLedger>();
+	if (!TestNotNull(TEXT("Child handler"), Child) || !TestNotNull(TEXT("Parent handler"), Parent)) return false;
+	Child->bAllowBubble = true;
+	Parent->ActFrom(EDreamUIPointerEventType::Down, [User, Target](UDreamPointerEventData* Data)
+	{
+		User->SetSelectWidget(Target, Data);
+	});
+	Stage.Frame();
+	auto* Owner = World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("Pointer host"), Owner)) return false;
+	auto* Ray = NewObject<UDreamWorldSpaceRaycasterFixedRay>(Owner);
+	constexpr int32 Id = 1023;
+	Ray->SetUserIndex(2);
+	Ray->SetPointerID(Id);
+	Ray->RegisterComponent();
+	auto* Data = User->AcquireRayPointer(Id, Ray);
+	if (!TestNotNull(TEXT("Dedicated ray"), Data)) return false;
+	if (!TestTrue(TEXT("Start recording"), FProfiler::Start(World))) return false;
+	const FVector At = Target->GetWorldLocation();
+	TArray<FDreamUIHitResult> Hits;
+	Ray->RaycastUIAlongRay(Canvas, At - FVector(100, 0, 0), At + FVector(100, 0, 0), Hits);
+	if (!TestEqual(TEXT("One UI hit"), Hits.Num(), 1)) return false;
+	FDreamUIHitResultContainer Trace;
+	Trace.HitResult = Hits[0];
+	Trace.Raycaster = Ray;
+	bool bHit = false;
+	FDreamUIHitResult Result;
+	Data->bNowIsTriggerPressed = true;
+	UDreamPointerInputModule::ProcessPointerEvent(User, Data, true, Trace, bHit, Result);
+	TestTrue(TEXT("Pick actual target"), DreamUIInspector::FindHit(World, 2, Id) == Target);
+	TestNull(TEXT("Other player"), DreamUIInspector::FindHit(World, 1, Id));
+	TestNull(TEXT("Other pointer"), DreamUIInspector::FindHit(World, 2, Id + 1));
+	TestNull(TEXT("Query did not create a pointer"), User->FindPointerEventData(Id + 1));
+	Data->bNowIsTriggerPressed = false;
+	UDreamPointerInputModule::ProcessPointerEvent(User, Data, true, Trace, bHit, Result);
+	Stage.Frame();
+	const auto& History = FProfiler::GetHistory();
+	if (!TestEqual(TEXT("One frame"), History.Num(), 1)) return false;
+	const auto Snapshot = History.Last();
+	const auto& Steps = Snapshot->Events;
+	auto Step = [&Steps](const TCHAR* StageName, const TCHAR* EventName)
+	{
+		return Steps.IndexOfByPredicate([=](const auto& E)
+		{
+			return E.Stage == StageName && E.Event == EventName && E.UserIndex == 2 && E.PointerId == Id;
+		});
+	};
+	const int32 Hit = Step(TEXT("Hit"), TEXT("Press"));
+	const int32 Press = Step(TEXT("Capture"), TEXT("Pressed"));
+	const int32 Route = Step(TEXT("Route"), TEXT("Down"));
+	const int32 Handler = Step(TEXT("Handler"), TEXT("Down"));
+	const int32 Stop = Step(TEXT("Consumed"), TEXT("Down"));
+	const int32 Focus = Step(TEXT("Focus"), TEXT("Received"));
+	const int32 Release = Step(TEXT("Capture"), TEXT("Released"));
+	if (!TestTrue(TEXT("Order includes nested focus and the handler that stopped bubbling"),
+		Hit >= 0 && Hit < Press && Press < Route && Route < Handler && Handler < Stop && Stop < Focus && Focus < Release)) return false;
+	TestTrue(TEXT("Ray identity preserved"), Steps[Hit].Raycaster == Ray->GetPathName());
+	TestTrue(TEXT("Child bubbled"), Steps[Handler].Handler == Child->GetPathName());
+	TestTrue(TEXT("Parent consumed"), Steps[Stop].Handler == Parent->GetPathName());
+	TestTrue(TEXT("Consumer links to its own widget"), Snapshot->Widgets.IsValidIndex(Steps[Stop].WidgetIndex)
+		&& Snapshot->Widgets[Steps[Stop].WidgetIndex].Widget.Get() == Root);
+	User->RetirePointer(Id);
+	TestNull(TEXT("No stale pick"), DreamUIInspector::FindHit(World, 2, Id));
+	FString Path;
+	if (!TestTrue(TEXT("Export"), FProfiler::ExportFrameJson(*Snapshot, Path))) return false;
+	ON_SCOPE_EXIT { IFileManager::Get().Delete(*Path); };
+	FString Body;
+	TSharedPtr<FJsonObject> Json;
+	if (!TestTrue(TEXT("Parse archive"), FFileHelper::LoadFileToString(Body, *Path)
+		&& FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Json) && Json.IsValid())) return false;
+	const auto& Exported = Json->GetArrayField(TEXT("frames"))[0]->AsObject()->GetArrayField(TEXT("events"));
+	if (!TestEqual(TEXT("Same route length"), Exported.Num(), Steps.Num())) return false;
+	TestEqual(TEXT("Handler identity survives export"), Exported[Stop]->AsObject()->GetStringField(TEXT("handler")), Steps[Stop].Handler);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamProfilerBindingSourceTest,
+	"DreamGUI.Profiler.LiveTextWidgetResolvesSourceLineAndPolledVisual",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamProfilerBindingSourceTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamProfilerTestLocal;
+	if (!TestNull(TEXT("No existing recording"), FProfiler::GetWorld())) return false;
+	FCapture Capture;
+	DreamUITextStructureFixtures::FScopedDuiFile File(TEXT("BP_ProfilerPoll.dui"));
+	if (!TestTrue(TEXT("Write test source"), File.Write({
+		TEXT("class /Temp/DreamGUITests/BP_ProfilerPoll"),
+		TEXT("viewmodels {"),
+		TEXT("    DreamTestPlayerVM Player"),
+		TEXT("}"),
+		TEXT("Widget Root {"),
+		TEXT("    Text Size {"),
+		TEXT("        FontSize <- Player.Untracked"),
+		TEXT("    }"),
+		TEXT("}")
+	}))) return false;
+	DreamUITextStructureFixtures::FScopedTextBlueprint Source(TEXT("BP_ProfilerPoll"), File.FilePath, false,
+		UDreamTestViewModelWidgetBase::StaticClass());
+	if (!TestNotNull(TEXT("Widget Blueprint"), Source.Blueprint) || !TestEqual(TEXT("Compile"), Source.CompileErrors, 0)) return false;
+	FStage Stage;
+	auto* Owner = CreateDreamWidget(Stage.Scope.World, Source.Blueprint->GeneratedClass.Get());
+	if (!TestNotNull(TEXT("Owner"), Owner)) return false;
+	auto* Target = Owner->GetWidgetFromName(TEXT("Size"));
+	if (!TestNotNull(TEXT("Target"), Target)) return false;
+	FString Path;
+	int32 Line = 0;
+	int32 Column = 0;
+	TestTrue(TEXT("Inspector identifies the owning asset"), DreamUIInspector::ResolveSource(Target, Path, Line, Column) == Source.Blueprint);
+	TestTrue(TEXT("Correct file"), FPaths::IsSamePath(Path, File.FilePath));
+	TestTrue(TEXT("Exact node location"), Line == 6 && Column > 0);
+	if (!TestTrue(TEXT("Start"), FProfiler::Start(Stage.Scope.World))) return false;
+	auto* Player = NewObject<UDreamTestCountingPlayerVM>();
+	Player->Untracked = 42.f;
+	Owner->SetViewModel(TEXT("Player"), Player);
+	Owner->EvaluatePolledPropertyBindings();
+	Stage.Frame();
+	const auto& History = FProfiler::GetHistory();
+	if (!TestEqual(TEXT("One frame"), History.Num(), 1)) return false;
+	const auto* Row = History[0]->Widgets.FindByPredicate([Target](const auto& W) { return W.Widget.Get() == Target; });
+	if (!TestNotNull(TEXT("Visual cost attributed to its widget"), Row)) return false;
+	TestTrue(TEXT("Polling visits and destination"), Row->PollCount > 0 && Row->PollSources.Contains(TEXT("FontSize")) && Row->PollMs >= 0);
+	DreamUIInspector::ResolveSource(nullptr, Path, Line, Column);
+	TestTrue(TEXT("Missing instance clears the last location"), Path.IsEmpty() && Line == 0 && Column == 0);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamProfilerTicketTest,
+	"DreamGUI.Profiler.BoundedInputTraceRejectsLateRepliesAndOtherWorlds",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamProfilerTicketTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamProfilerTestLocal;
+	if (!TestNull(TEXT("No existing recording"), FProfiler::GetWorld())) return false;
+	FCapture Capture;
+	FStage Stage;
+	FStage Other;
+	auto Trace = [](UWorld* World) { return FProfiler::TraceInput(World, 0, 0, TEXT("Handler"), TEXT("Down"), nullptr); };
+	TestTrue(TEXT("Off"), Trace(Stage.Scope.World) == 0);
+	if (!TestTrue(TEXT("Start"), FProfiler::Start(Stage.Scope.World))) return false;
+	TestTrue(TEXT("World isolated"), Trace(Other.Scope.World) == 0);
+	const uint64 Late = Trace(Stage.Scope.World);
+	FProfiler::Pause();
+	TestTrue(TEXT("Paused"), Trace(Stage.Scope.World) == 0);
+	FProfiler::Resume();
+	for (int32 Index = 0; Index < 1025; ++Index) Trace(Stage.Scope.World);
+	FProfiler::MarkConsumed(Late);
+	Stage.Frame();
+	const auto& History = FProfiler::GetHistory();
+	if (!TestEqual(TEXT("A capped frame"), History.Num(), 1)) return false;
+	const auto& Frame = *History[0];
+	TestTrue(TEXT("Explicit truncation"), Frame.bTruncated && Frame.Events.Num() == 1024);
+	TestFalse(TEXT("Late result ignored"), Frame.Events.ContainsByPredicate([](const auto& Event) { return Event.Stage == TEXT("Consumed"); }));
 	return true;
 }
 

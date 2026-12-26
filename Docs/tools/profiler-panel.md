@@ -6,6 +6,10 @@ description: Record one editor or PIE world, freeze on a hitch, inspect widget c
 Open **Window → DreamGUI Profiler** in the Unreal Editor. The panel shares the runtime recorder with
 [`DreamGUI.Profile`](profiler.md). Opening it displays any retained history. Recording starts only on request.
 
+To pick a widget directly, choose **Inspect → Enable Ctrl+Shift+I**, focus the PIE viewport and press
+**Ctrl+Shift+I** over a widget. The [Runtime Inspector](runtime-inspector.md) opens on the live instance.
+The shortcut works with recording stopped. The same menu disables it.
+
 ## Catch a hitch
 
 1. Start Play In Editor (PIE) and open the screen you want to measure. Choose the PIE instance in the world picker.
@@ -66,6 +70,11 @@ A filter follows the canvas object path across samples, even if several canvases
 | **Invalidations** | Only widgets marked dirty in this sample. Compare counts and reasons such as Measure, Arrange and Rebatch. A count records notifications. Several notifications may lead to a single update. |
 | **Batches** | The original draw-list order, including structural markers. Select an entry to see its material, textures, font atlas, blend, masks and widget links. A row may have no mesh section. |
 | **Hits** | Accepted UI ray intersections, with distance and world-space location, before input routing. A hit can exist without a captured widget row. |
+| **Events** | Final targets, handlers, focus and capture changes in dispatch order. Search by user and pointer, for example `U0 P0`. |
+| **Bindings** | Widgets visited by the property poll loop, sorted by time. Select one for getter, destination and poll reason. |
+
+For live picking, event stages, setter attribution, batch search decisions and font counters, see
+[Runtime Inspector and input routing](runtime-inspector.md).
 
 **Split vs previous** compares the entry to its original predecessor on that canvas, even after filtering or sorting.
 It reports observable differences such as texture changes and conflicting mask slots. The batcher may have searched
