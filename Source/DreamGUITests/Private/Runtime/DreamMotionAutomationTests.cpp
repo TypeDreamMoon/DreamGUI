@@ -9,6 +9,7 @@
 #include "Core/Components/DreamRectBlock.h"
 #include "Core/Components/DreamWidget.h"
 #include "DreamTweenManager.h"
+#include "DreamListControlsTestTypes.h"
 #include "Driver/DreamDriverPieRig.h"
 #include "Driver/DreamDriverRig.h"
 #include "Driver/DreamDriverTypes.h"
@@ -129,7 +130,7 @@ bool FDreamMotionVirtualRowsTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("A list"), List)) return false;
 	List->SetVirtualizationThreshold(1);
 	TArray<UObject*> Items;
-	for (int32 I = 0; I < 100; ++I) Items.Add(NewObject<UObject>());
+	for (int32 I = 0; I < 100; ++I) Items.Add(NewObject<UDreamListControlsProbe>());
 	List->SetItemObjects(Items);
 	Rig.PumpFrames(2);
 	UDreamWidget* First = List->GetRowWidget(0);
