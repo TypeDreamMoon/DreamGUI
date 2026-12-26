@@ -1,4 +1,5 @@
 path,module,reason
+Source/DreamGUITests/Private/Runtime/DreamUIProfilerAutomationTests.cpp,DreamGUITests,profile sessions and recorded metrics
 Source/DreamGUITests/Private/Runtime/DreamSpatialAnchorAutomationTests.cpp,DreamGUITests,surface hit and bone transform tests
 Source/DreamGUITests/Private/Runtime/DreamSpatialCalloutAutomationTests.cpp,DreamGUITests,label solver regression coverage
 Source/DreamGUITests/Private/Runtime/DreamSpatialInteractionAutomationTests.cpp,DreamGUITests,spatial actions and teardown
