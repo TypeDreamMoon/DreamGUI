@@ -19,6 +19,17 @@
 
 namespace DreamPointerInputModuleLocal
 {
+	FORCEINLINE void Trace(UDreamUIInputUser* User, const UDreamPointerEventData* Pointer, const TCHAR* Stage, const TCHAR* Event, UObject* Target)
+	{
+#if !UE_BUILD_SHIPPING
+		if (FDreamUIProfiler::IsRecording())
+		{
+			FDreamUIProfiler::TraceInput(User->GetWorld(), User->GetUserIndex(), Pointer->PointerID, Stage, Event,
+				Target, nullptr, Pointer->Raycaster);
+		}
+#endif
+	}
+
 	/**
 	 * Whether the pointer is over what its press would click: the nearest widget at or above the pressed one that answers
 	 * a click -- the pressed widget itself when none does -- or anything inside it. A click is a press and a release both
@@ -313,6 +324,7 @@ void UDreamPointerInputModule::PressWorldTarget(UDreamUIInputUser* InUser, UDrea
 	// Recorded before anything is dispatched: the release goes to this actor whatever the handlers do, and State is
 	// map storage that a handler can move.
 	State->Pressed = Target;
+	DreamPointerInputModuleLocal::Trace(InUser, EventData, TEXT("Capture"), TEXT("Pressed"), Target);
 	// The selection is left alone: a press outside every widget has never touched it.
 	if (bIsDoubleClickPress)
 	{
@@ -357,6 +369,7 @@ void UDreamPointerInputModule::ReleaseWorldTarget(UDreamUIInputUser* InUser, UDr
 	// Let go of before anything is dispatched: a second release -- ClearEvent from inside a handler -- has to find
 	// nothing left to release.
 	State->Pressed.Reset();
+	DreamPointerInputModuleLocal::Trace(InUser, EventData, TEXT("Capture"), TEXT("Released"), Target);
 	if (!IsValid(Target))
 	{
 		return;//pressed, then destroyed: nobody left to tell
@@ -405,6 +418,21 @@ void UDreamPointerInputModule::ProcessPointerEvent(UDreamUIInputUser* InUser, UD
 	// rules (see FDreamUIPointerWorldTarget). Exits go out before enters across both kinds of target, as they do
 	// among widgets.
 	AActor* const NowWorldTarget = ResolveWorldTarget(DreamHitResult, bLineTraceHitSomething);
+#if !UE_BUILD_SHIPPING
+	if (FDreamUIProfiler::IsRecording())
+	{
+		UObject* Target = bLineTraceHitSomething ? OutHitResult.Widget.Get() : nullptr;
+		if (!Target) Target = NowWorldTarget;
+		const TCHAR* Action = EventData->bNowIsTriggerPressed == EventData->bPrevIsTriggerPressed
+			? (EventData->bNowIsTriggerPressed ? TEXT("Hold") : TEXT("Hover"))
+			: (EventData->bNowIsTriggerPressed ? TEXT("Press") : TEXT("Release"));
+		if (EventData->HitWidgetIgnoringEnabled && EventData->HitWidgetIgnoringEnabled.Get() != Target)
+		{
+			DreamPointerInputModuleLocal::Trace(InUser, EventData, TEXT("Disabled"), Action, EventData->HitWidgetIgnoringEnabled);
+		}
+		DreamPointerInputModuleLocal::Trace(InUser, EventData, Target ? TEXT("Hit") : TEXT("Miss"), Action, Target);
+	}
+#endif
 	ExitWorldTargetUnless(InUser, EventData, NowWorldTarget);
 
 	if (bLineTraceHitSomething)
@@ -462,6 +490,7 @@ void UDreamPointerInputModule::ProcessPointerEvent(UDreamUIInputUser* InUser, UD
 				&& !DreamPointerInputModuleLocal::IsPointerOverPressTarget(EventData))
 			{
 				UDreamWidget* LeftPressWidget = EventData->PressWidget;
+				DreamPointerInputModuleLocal::Trace(InUser, EventData, TEXT("Capture"), TEXT("Cancelled"), LeftPressWidget);
 				EventData->PressWidget = nullptr;
 				if (!EventData->bIsUpFiredAtCurrentFrame)
 				{
@@ -521,6 +550,7 @@ void UDreamPointerInputModule::ProcessPointerEvent(UDreamUIInputUser* InUser, UD
 			// widget its release clicks nothing, drags nothing and presses no actor either.
 			if (DreamPointerInputModuleLocal::IsPressTakenByPopups(InUser, bLineTraceHitSomething ? EventData->EnterWidget.Get() : nullptr))
 			{
+				DreamPointerInputModuleLocal::Trace(InUser, EventData, TEXT("Consumed"), TEXT("Popup"), EventData->EnterWidget);
 				EventData->PressWidget = nullptr;
 			}
 			else if (bLineTraceHitSomething)
@@ -538,6 +568,7 @@ void UDreamPointerInputModule::ProcessPointerEvent(UDreamUIInputUser* InUser, UD
 					EventData->SetPressRaycasterRay(DreamHitResult.RayOrigin, DreamHitResult.RayDirection);
 					EventData->PressWorldToLocalTransform = EventData->EnterWidget->GetWorldTransform().Inverse();
 					EventData->PressWidget = EventData->EnterWidget;
+					DreamPointerInputModuleLocal::Trace(InUser, EventData, TEXT("Capture"), TEXT("Pressed"), EventData->PressWidget);
 					//a new press is a new chance at a long press, whatever the previous one did
 					EventData->bIsLongPressFiredForThisPress = false;
 					// Which click of a run this press is, decided HERE and not at the release, because the press is
@@ -595,6 +626,7 @@ void UDreamPointerInputModule::ProcessPointerEvent(UDreamUIInputUser* InUser, UD
 				}
 				// Let go of whether or not it is still there: a widget destroyed while held is told nothing, and is not
 				// left behind as the press.
+				DreamPointerInputModuleLocal::Trace(InUser, EventData, TEXT("Capture"), TEXT("Released"), EventData->PressWidget);
 				EventData->PressWidget = nullptr;
 				if (bLineTraceHitSomething)//hit something when stop drag
 				{
@@ -647,6 +679,7 @@ void UDreamPointerInputModule::ProcessPointerEvent(UDreamUIInputUser* InUser, UD
 					}
 				}
 				// As above: let go of a press on a widget destroyed while held too.
+				if (EventData->PressWidget) DreamPointerInputModuleLocal::Trace(InUser, EventData, TEXT("Capture"), TEXT("Released"), EventData->PressWidget);
 				EventData->PressWidget = nullptr;
 			}
 			// A press that landed on an actor is let go as a widget's is: its up wherever the pointer is now, and its click

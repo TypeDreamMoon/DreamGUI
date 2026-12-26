@@ -408,6 +408,13 @@ void UDreamUIInputUser::SetSelectWidgetForCause(UDreamWidget* InSelectWidget, UD
 		if (Pending.Widget.Get() == InSelectWidget)Pending.bReselected = true;
 	}
 	FocusedWidget = InSelectWidget;
+#if !UE_BUILD_SHIPPING
+	if (FDreamUIProfiler::IsRecording())
+	{
+		if (OldSelected.IsValid()) FDreamUIProfiler::TraceInput(GetWorld(), UserIndex, PointerId, TEXT("Focus"), TEXT("Lost"), OldSelected.Get());
+		if (IsValid(InSelectWidget)) FDreamUIProfiler::TraceInput(GetWorld(), UserIndex, PointerId, TEXT("Focus"), TEXT("Received"), InSelectWidget);
+	}
+#endif
 	MirrorFocusOntoPointers();
 	if (UDreamWidget* OldWidget = OldSelected.Get())
 	{
@@ -1016,17 +1023,27 @@ namespace DreamUIInputUserLocal
 	 */
 	template<class UEventData, class UInterfaceFunction>
 	void ExecuteDreamUIInterfaceOnActor(AActor* InActor, UEventData* InEventData, UClass* InInterfaceClass,
-		UInterfaceFunction InInterfaceFunction, bool bInAllowEventBubbleUp)
+		UInterfaceFunction InInterfaceFunction, bool bInAllowEventBubbleUp, uint8 RoutedType = MAX_uint8)
 	{
 		if (!IsValid(InActor))
 		{
 			return;
 		}
 		bool bBubbleUp = bInAllowEventBubbleUp;
+#if !UE_BUILD_SHIPPING
+		const bool bTrace = FDreamUIProfiler::IsRecording();
+		if (bTrace) UDreamEventSystem::TracePointerStep(InActor, InEventData, RoutedType, TEXT("Route"));
+#endif
 		if (InActor->GetClass()->ImplementsInterface(InInterfaceClass))
 		{
+#if !UE_BUILD_SHIPPING
+			const uint64 Ticket = bTrace ? UDreamEventSystem::TracePointerStep(InActor, InEventData, RoutedType, TEXT("Handler"), InActor) : 0;
+#endif
 			if (InInterfaceFunction(InActor, InEventData) == false)
 			{
+#if !UE_BUILD_SHIPPING
+				if (Ticket) FDreamUIProfiler::MarkConsumed(Ticket);
+#endif
 				bBubbleUp = false;
 			}
 		}
@@ -1036,8 +1053,14 @@ namespace DreamUIInputUserLocal
 			if (!IsValid(Component))continue;
 			if (Component->GetClass()->ImplementsInterface(InInterfaceClass))
 			{
+#if !UE_BUILD_SHIPPING
+				const uint64 Ticket = bTrace ? UDreamEventSystem::TracePointerStep(InActor, InEventData, RoutedType, TEXT("Handler"), Component) : 0;
+#endif
 				if (InInterfaceFunction(Component, InEventData) == false)
 				{
+#if !UE_BUILD_SHIPPING
+					if (Ticket) FDreamUIProfiler::MarkConsumed(Ticket);
+#endif
 					bBubbleUp = false;
 				}
 			}
@@ -1047,7 +1070,7 @@ namespace DreamUIInputUserLocal
 		{
 			if (AActor* ParentActor = InActor->GetAttachParentActor())
 			{
-				ExecuteDreamUIInterfaceOnActor(ParentActor, InEventData, InInterfaceClass, InInterfaceFunction, true);
+				ExecuteDreamUIInterfaceOnActor(ParentActor, InEventData, InInterfaceClass, InInterfaceFunction, true, RoutedType);
 			}
 		}
 	}
@@ -2118,6 +2141,10 @@ void UDreamUIInputUser::EndPressNow(UDreamPointerEventData* EventData)
 		if (IsValid(EventData->PressWidget))
 		{
 			UDreamWidget* OldPressWidget = EventData->PressWidget;
+#if !UE_BUILD_SHIPPING
+			if (FDreamUIProfiler::IsRecording()) FDreamUIProfiler::TraceInput(GetWorld(), UserIndex, EventData->PointerID,
+				TEXT("Capture"), TEXT("Cancelled"), OldPressWidget, nullptr, EventData->PressRaycaster);
+#endif
 			EventData->PressWidget = nullptr;
 			CallOnPointerUp(OldPressWidget, EventData);
 		}

@@ -18,6 +18,7 @@
 #include "Event/DreamUIInputUser.h"
 #include "Core/DreamUIWorldContext.h"
 #include "Event/DreamPointerEventData.h"
+#include "Event/DreamBaseRaycaster.h"
 #include "Event/InputModule/DreamBaseInputModule.h"
 #include "DreamGUI.h"
 #include "Core/Components/DreamWidget.h"
@@ -654,6 +655,20 @@ void UDreamEventSystem::SetGamepadModelOverride(bool bInOverride, EDreamUIGamepa
 #pragma endregion
 
 #pragma region CallEvent
+uint64 UDreamEventSystem::TracePointerStep(UObject* Target, const UDreamBaseEventData* Data, uint8& RoutedType, const TCHAR* Stage, const UObject* Handler)
+{
+	if (!IsValid(Target) || !IsValid(Data)) return 0;
+	const UDreamPointerEventData* Pointer = Cast<UDreamPointerEventData>(Data);
+	const UDreamGestureEventData* Gesture = Cast<UDreamGestureEventData>(Data);
+	const int32 User = Pointer ? Pointer->UserIndex : Gesture ? Gesture->UserIndex : INDEX_NONE;
+	const int32 Id = Pointer ? Pointer->PointerID : Gesture && !Gesture->PointerIDs.IsEmpty() ? Gesture->PointerIDs[0] : INDEX_NONE;
+	// A nested dispatch can reuse the pointer data and overwrite EventType before the next handler.
+	if (RoutedType == MAX_uint8) RoutedType = static_cast<uint8>(Data->EventType);
+	const FString EventName = StaticEnum<EDreamUIPointerEventType>()->GetNameStringByValue(RoutedType);
+	return FDreamUIProfiler::TraceInput(Target->GetWorld(), User, Id, Stage, *EventName, Target, Handler,
+		Pointer ? Pointer->Raycaster.Get() : nullptr);
+}
+
 void UDreamEventSystem::ExecuteEvent_OnPointerEnter(UDreamWidget* TargetWidget, UDreamPointerEventData* PointerEventData, bool AllowEventBubbleUp)
 {
 	PointerEventData->EventType = EDreamUIPointerEventType::Enter;

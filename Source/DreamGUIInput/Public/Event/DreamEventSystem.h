@@ -9,6 +9,7 @@
 #include "Event/DreamUIInputTypes.h"
 #include "GenericPlatform/ICursor.h"
 #include "Core/DreamUIBehaviour.h"
+#include "Core/DreamUIProfiler.h"
 #include "Core/Components/DreamWidget.h"
 #include "DreamEventSystem.generated.h"
 
@@ -410,6 +411,9 @@ public:
 	FDreamUIGamepadModelChangedDelegate& GetGamepadModelChangedEvent();
 #pragma endregion
 public:
+	/** Snapshot before invoking game code. A handler can remove itself or the widget. */
+	static uint64 TracePointerStep(UObject* Target, const UDreamBaseEventData* Data, uint8& RoutedType, const TCHAR* Stage, const UObject* Handler = nullptr);
+
 	/**
 	 * Dispatch EventData to every behaviour of Widget that implements InterfaceClass, bubbling to the parent while
 	 * AllowEventBubbleUp holds and no handler said stop.
@@ -424,13 +428,17 @@ public:
 	static void ExecuteDreamUIInterface(UDreamWidget* Widget,
 		UEventData* EventData,
 		UClass* InterfaceClass, UInterfaceFunction InterfaceFunction,
-		bool AllowEventBubbleUp)
+		bool AllowEventBubbleUp, uint8 RoutedType = MAX_uint8)
 	{
 		if (!IsValid(Widget))
 		{
 			return;
 		}
 		bool TempAllowEventBubbleUp = AllowEventBubbleUp;
+#if !UE_BUILD_SHIPPING
+		const bool bTrace = FDreamUIProfiler::IsRecording();
+		if (bTrace) TracePointerStep(Widget, EventData, RoutedType, TEXT("Route"));
+#endif
 		UDreamWidget* const ParentBeforeHandlers = Widget->GetParent();
 		// A copy, not the live array: InterfaceFunction runs game code, and a handler that adds or removes a
 		// behaviour on the widget it was just dispatched to reallocates the very array being walked.
@@ -440,8 +448,14 @@ public:
 			if (!IsValid(Comp))continue;
 			if (Comp->GetClass()->ImplementsInterface(InterfaceClass))
 			{
+#if !UE_BUILD_SHIPPING
+				const uint64 Ticket = bTrace ? TracePointerStep(Widget, EventData, RoutedType, TEXT("Handler"), Comp) : 0;
+#endif
 				if (InterfaceFunction(Comp, EventData) == false)
 				{
+#if !UE_BUILD_SHIPPING
+					if (Ticket) FDreamUIProfiler::MarkConsumed(Ticket);
+#endif
 					TempAllowEventBubbleUp = false;
 				}
 			}
@@ -450,7 +464,7 @@ public:
 		{
 			ExecuteDreamUIInterface(ParentBeforeHandlers,
 				EventData,
-				InterfaceClass, InterfaceFunction, true);
+				InterfaceClass, InterfaceFunction, true, RoutedType);
 		}
 	}
 	template<class UEventData, class UInterfaceFunction, class UBubbleUpFunction>
