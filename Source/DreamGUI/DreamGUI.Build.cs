@@ -102,6 +102,7 @@ public class DreamGUI : ModuleRules
 			new string[]
 			{
 				"XmlParser",
+				"Json",//opt-in frame history export in development games
 				// The trace channel of the finer timing scopes is defined here (DreamUIDetailTrace.h).
 				"TraceLog",
 				// ... add private dependencies that you statically link with here ...	
@@ -126,8 +127,7 @@ public class DreamGUI : ModuleRules
                 "TargetPlatform",
                 "LevelEditor",
                 "ToolWidgets",//SCustomDialog
-                "Json",
-                "JsonUtilities",//kept with Json; the prefab save round-trip that needed it went with the prefab asset model
+                "JsonUtilities",
             }
             );
         }
