@@ -82,11 +82,21 @@ bool FDreamGlyphPackCultureSurvey::RunTest(const FString&)
 	TestEqual(TEXT("fallback is warm"), UDreamGlyphLibrary::WarmText(Font, TEXT("日本語"), TEXT("ja")), 0);
 
 	auto* LatinOnly = Face(TEXT("Roboto-Regular.ttf"));
-	AddExpectedMessagePlain(TEXT("has no glyph for U+65E5"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	// The shape cache and the one-time resolver warning are not the audit.
+	// The per-row survey must retain the missing codepoint on every bake.
+	Sample.Source = TEXT("Label.Japanese");
 	Sample.Layout.Content = TEXT("日日");
 	if (!TestTrue(TEXT("missing glyph survey"), FDreamGlyphPack::Bake(LatinOnly, TEXT("ja"), {Sample}, 0, Bytes, Survey, Count))) return false;
 	TestTrue(TEXT("missing once, no missing-glyph box baked"), Count == 0 && Survey.Num() == 1 &&
 		Survey[0].Missing.Num() == 1 && Survey[0].Missing[0] == 0x65E5u);
+	TestTrue(TEXT("no .notdef cells installed"), FDreamGlyphPack::Install(LatinOnly, TEXT("ja"), Bytes, Count) && Count == 0);
+	FDreamGlyphSample Caption = Sample;
+	Caption.Source = TEXT("Caption.Japanese");
+	Caption.Layout.Content = TEXT("A日");
+	if (!TestTrue(TEXT("repeated audit"), FDreamGlyphPack::Bake(LatinOnly, TEXT("ja"), {Sample, Caption}, 0, Bytes, Survey, Count))) return false;
+	TestTrue(TEXT("each label reports the missing codepoint and only the Latin glyph is baked"),
+		Count == 1 && Survey.Num() == 2 && Survey[0].Source == Sample.Source && Survey[1].Source == Caption.Source &&
+		Survey[0].Missing == TArray<uint32>{0x65E5u} && Survey[1].Missing == Survey[0].Missing);
 	return true;
 }
 
