@@ -49,8 +49,13 @@ struct DREAMGUIPSD_API FDreamPsdDuiNode
 	void ForEach(TFunctionRef<void(const FDreamPsdDuiNode& Node, const FString& ParentId)> InVisit, const FString& InParentId = FString()) const;
 };
 
+struct FDreamLayerEffects;
+
 namespace DreamPsdDui
 {
+	/** A generated style is one mergeable value. */
+	DREAMGUIPSD_API void SetLayerStyle(FDreamPsdDuiNode& InNode, const FDreamLayerEffects& InStyle);
+
 	/** Values as .dui writes them. Numbers drop trailing zeros; at most three decimals. */
 	DREAMGUIPSD_API FString Number(double InValue);
 	DREAMGUIPSD_API FString Vec2(double InX, double InY);

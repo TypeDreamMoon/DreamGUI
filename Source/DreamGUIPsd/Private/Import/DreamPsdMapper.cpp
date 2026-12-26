@@ -1,6 +1,7 @@
 // Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
 
 #include "Import/DreamPsdMapper.h"
+#include "Core/DreamLayerStyleTypes.h"
 #include "Psd/DreamPsdColor.h"
 #include "Psd/DreamPsdRaster.h"
 #include "Psd/DreamPsdReader.h"
@@ -41,6 +42,12 @@ namespace DreamPsdMapperLocal
 		FLinearColor C = InColour;
 		C.A = FMath::Clamp(InAlpha, 0.0f, 1.0f);
 		return DreamPsdColor::ToColor(C);
+	}
+
+	// Styled layers need the original silhouette to cast a shadow even at zero fill.
+	uint8 BodyAlpha(const FDreamPsdLayer& L)
+	{
+		return L.Effects.HasEnabled() ? 255 : L.FillOpacity;
 	}
 
 	const TCHAR* EffectName(EDreamPsdEffectKind InKind)
@@ -687,9 +694,9 @@ bool FDreamPsdMapper::MapPixels(const FDreamPsdLayer& L, const FNameTags& InTags
 		Out.Set(TEXT("Brush.Margin"), Margin(InTags.NineSlice.Left / Image.Width, InTags.NineSlice.Top / Image.Height,
 			InTags.NineSlice.Right / Image.Width, InTags.NineSlice.Bottom / Image.Height));
 	}
-	if (L.FillOpacity < 255)
+	if (DreamPsdMapperLocal::BodyAlpha(L) < 255)
 	{
-		Out.Set(TEXT("Brush.TintColor"), Color(FColor(255, 255, 255, L.FillOpacity)));
+		Out.Set(TEXT("Brush.TintColor"), Color(FColor(255, 255, 255, DreamPsdMapperLocal::BodyAlpha(L))));
 	}
 	ApplyCommon(L, Out, true);
 	if (!bBake)
@@ -762,7 +769,7 @@ bool FDreamPsdMapper::MapText(const FDreamPsdLayer& L, const FNameTags& InTags, 
 		Out.Set(TEXT("Font"), Asset(Font));
 	}
 	Out.Set(TEXT("FontSize"), Number(FMath::RoundToDouble(Size * 10.0) / 10.0));
-	Out.Set(TEXT("Color"), Color(DreamPsdMapperLocal::WithAlpha(Style.Color, Style.Color.A * L.FillOpacity / 255.0f)));
+	Out.Set(TEXT("Color"), Color(DreamPsdMapperLocal::WithAlpha(Style.Color, Style.Color.A * DreamPsdMapperLocal::BodyAlpha(L) / 255.0f)));
 	const int32 Justification = T.ParagraphRuns.Num() > 0 ? T.ParagraphRuns[0].Justification : 0;
 	Out.Set(TEXT("HAlign"), Justification == 1 ? TEXT("Right") : (Justification == 2 ? TEXT("Center") : (Justification >= 3 ? TEXT("Justify") : TEXT("Left"))));
 	Out.Set(TEXT("VAlign"), T.bBoxText ? TEXT("Top") : TEXT("Middle"));
@@ -835,9 +842,9 @@ bool FDreamPsdMapper::MapShape(const FDreamPsdLayer& L, const FNameTags& InTags,
 		Out.Type = TEXT("Image");
 		Place(Out, ToBox(Region), InParentRect);
 		Out.Set(TEXT("Brush.ResourceObject"), Asset(Path));
-		if (L.FillOpacity < 255)
+		if (DreamPsdMapperLocal::BodyAlpha(L) < 255)
 		{
-			Out.Set(TEXT("Brush.TintColor"), Color(FColor(255, 255, 255, L.FillOpacity)));
+			Out.Set(TEXT("Brush.TintColor"), Color(FColor(255, 255, 255, DreamPsdMapperLocal::BodyAlpha(L))));
 		}
 		ApplyCommon(L, Out, true);
 		ApplyMasks(L, Region, Out, nullptr, false, R);
@@ -865,7 +872,7 @@ bool FDreamPsdMapper::MapShape(const FDreamPsdLayer& L, const FNameTags& InTags,
 	const FVector4 Corners = ToDreamCorners(Radii);
 	SetCorners(Out, TEXT("CornerRadius"), Corners);
 	Out.Set(TEXT("CornerRadiusUnitMode"), TEXT("Value"));
-	const float Fill = L.FillOpacity / 255.0f;
+	const float Fill = DreamPsdMapperLocal::BodyAlpha(L) / 255.0f;
 	if (!L.Stroke.bFillEnabled && L.Stroke.bPresent)
 	{
 		Out.Set(TEXT("bEnableBody"), Bool(false));
@@ -917,7 +924,7 @@ bool FDreamPsdMapper::MapFill(const FDreamPsdLayer& L, const FNameTags& InTags, 
 	using namespace DreamPsdMapperLocal;
 	// A fill layer fills the whole canvas; its masks say where it shows.
 	const FIntRect Canvas(0, 0, Document.Width, Document.Height);
-	const float Fill = L.FillOpacity / 255.0f;
+	const float Fill = DreamPsdMapperLocal::BodyAlpha(L) / 255.0f;
 	if (L.Fill.Kind == FDreamPsdFill::EKind::Pattern)
 	{
 		const FDreamPsdPattern* Pattern = Document.FindPattern(L.Fill.Pattern.PatternId);
@@ -939,9 +946,9 @@ bool FDreamPsdMapper::MapFill(const FDreamPsdLayer& L, const FNameTags& InTags, 
 		Out.Set(TEXT("Brush.ResourceObject"), Asset(Path));
 		Out.Set(TEXT("Brush.DrawAs"), TEXT("Tiled"));
 		Out.Set(TEXT("Brush.ImageSize"), Vec2(Pattern->Image.Width * L.Fill.Pattern.Scale, Pattern->Image.Height * L.Fill.Pattern.Scale));
-		if (L.FillOpacity < 255)
+		if (DreamPsdMapperLocal::BodyAlpha(L) < 255)
 		{
-			Out.Set(TEXT("Brush.TintColor"), Color(FColor(255, 255, 255, L.FillOpacity)));
+			Out.Set(TEXT("Brush.TintColor"), Color(FColor(255, 255, 255, DreamPsdMapperLocal::BodyAlpha(L))));
 		}
 		ApplyCommon(L, Out, true);
 		ApplyMasks(L, Canvas, Out, nullptr, true, R);
@@ -968,19 +975,226 @@ bool FDreamPsdMapper::MapFill(const FDreamPsdLayer& L, const FNameTags& InTags, 
 	return true;
 }
 
+namespace DreamPsdMapperLocal
+{
+	EDreamUIBlendMode EffectMode(const FString& Mode)
+	{
+		const FString Name = FDreamPsdMapper::DescriptorBlendModeName(Mode);
+		return static_cast<EDreamUIBlendMode>(StaticEnum<EDreamUIBlendMode>()->GetValueByNameString(Name));
+	}
+
+	FDreamStyleContour Contour(const FDreamPsdContour& Source)
+	{
+		FDreamStyleContour Out;
+		if (Source.Points.Num() >= 2)
+		{
+			Out.Shape = EDreamStyleContourShape::Custom;
+			for (const auto& P : Source.Points)
+			{
+				Out.Points.Emplace(P.Input / 255.f, P.Output / 255.f, P.bCorner);
+			}
+		}
+		else if (!Source.Name.IsEmpty())
+		{
+			FDreamStyleContour::ParseText(Source.Name, Out);
+		}
+		return Out;
+	}
+
+	FDreamStyleGradientFill GradientEffect(const FDreamPsdGradientFill& Source)
+	{
+		FDreamStyleGradientFill Out;
+		Out.Angle = Source.Angle;
+		Out.Scale = Source.Scale;
+		Out.Offset = FVector2f(Source.Offset / 100.0);
+		Out.bAlignWithLayer = Source.bAlignWithLayer;
+		Out.bReverse = Source.bReverse;
+		Out.bDither = Source.bDither;
+		if (Source.Style == TEXT("Rdl ")) { Out.Type = EDreamStyleGradientType::Radial; }
+		if (Source.Style == TEXT("Angl")) { Out.Type = EDreamStyleGradientType::Angle; }
+		if (Source.Style == TEXT("Rflc")) { Out.Type = EDreamStyleGradientType::Reflected; }
+		if (Source.Style == TEXT("Dmnd")) { Out.Type = EDreamStyleGradientType::Diamond; }
+		Out.Gradient.Smoothness = Source.Gradient.Smoothness;
+		Out.Gradient.ColorStops.Reset();
+		for (const auto& S : Source.Gradient.ColorStops)
+		{
+			Out.Gradient.ColorStops.Emplace(S.Location, DreamPsdColor::ToColor(S.Color), S.Midpoint);
+		}
+		Out.Gradient.OpacityStops.Reset();
+		for (const auto& S : Source.Gradient.AlphaStops)
+		{
+			Out.Gradient.OpacityStops.Emplace(S.Location, S.Opacity, S.Midpoint);
+		}
+		return Out;
+	}
+
+	bool AddEffect(FDreamLayerEffects& Style, const FDreamPsdEffect& E)
+	{
+		using Kind = EDreamPsdEffectKind;
+		if ((E.Kind == Kind::GradientOverlay || E.bUseGradient || E.FillType == TEXT("GrFl"))
+			&& (E.Gradient.Gradient.bNoise || E.Gradient.Gradient.ColorStops.IsEmpty()))
+		{
+			return false;
+		}
+		auto Paint = [&E](auto& D)
+		{
+			D.bEnabled = true;
+			D.BlendMode = EffectMode(E.BlendMode);
+			D.Opacity = E.Opacity;
+			D.Color = DreamPsdColor::ToColor(E.Color);
+		};
+		auto Shadow = [&](auto& D)
+		{
+			Paint(D);
+			D.Size = E.Size;
+			D.Angle = E.Angle;
+			D.Distance = E.Distance;
+			D.bUseGlobalLight = E.bUseGlobalLight;
+			D.Noise = E.Noise;
+			D.bAntiAliased = E.bAntiAlias;
+			D.Contour = Contour(E.Contour);
+		};
+		auto Glow = [&](auto& D)
+		{
+			Paint(D);
+			D.Size = E.Size;
+			D.Noise = E.Noise;
+			D.Range = E.Range;
+			D.Jitter = E.Jitter;
+			D.bAntiAliased = E.bAntiAlias;
+			D.Contour = Contour(E.Contour);
+			D.Technique = E.Technique == TEXT("PrBL") ? EDreamStyleTechnique::Precise : EDreamStyleTechnique::Softer;
+			if (E.bUseGradient)
+			{
+				D.Fill = EDreamStyleGlowFill::Gradient;
+				D.Gradient = GradientEffect(E.Gradient).Gradient;
+			}
+		};
+		switch (E.Kind)
+		{
+		case Kind::DropShadow:
+		{
+			auto& D = Style.DropShadows.AddDefaulted_GetRef();
+			Shadow(D);
+			D.Spread = E.Spread;
+			D.bLayerKnocksOut = E.bLayerKnocksOutShadow;
+			break;
+		}
+		case Kind::InnerShadow:
+		{
+			auto& D = Style.InnerShadows.AddDefaulted_GetRef();
+			Shadow(D);
+			D.Choke = E.Spread;
+			break;
+		}
+		case Kind::InnerGlow:
+			Glow(Style.InnerGlow);
+			Style.InnerGlow.Choke = E.Spread;
+			Style.InnerGlow.Source = E.GlowSource == TEXT("SrcC") ? EDreamStyleGlowSource::Center : EDreamStyleGlowSource::Edge;
+			break;
+		case Kind::OuterGlow:
+			Glow(Style.OuterGlow);
+			Style.OuterGlow.Spread = E.Spread;
+			break;
+		case Kind::ColorOverlay:
+			Paint(Style.ColorOverlays.AddDefaulted_GetRef());
+			break;
+		case Kind::GradientOverlay:
+		{
+			auto& D = Style.GradientOverlays.AddDefaulted_GetRef();
+			D.Opacity = E.Opacity;
+			D.BlendMode = EffectMode(E.BlendMode);
+			D.Fill = GradientEffect(E.Gradient);
+			break;
+		}
+		case Kind::Stroke:
+		{
+			if (E.FillType == TEXT("Ptrn")) { return false; }
+			auto& D = Style.Strokes.AddDefaulted_GetRef();
+			Paint(D);
+			D.Size = E.Size;
+			D.bOverprint = E.bOverprint;
+			if (E.StrokePosition == TEXT("InsF")) { D.Position = EDreamStyleStrokePosition::Inside; }
+			if (E.StrokePosition == TEXT("CtrF")) { D.Position = EDreamStyleStrokePosition::Center; }
+			if (E.FillType == TEXT("GrFl"))
+			{
+				D.Fill = EDreamStyleStrokeFill::Gradient;
+				D.Gradient = GradientEffect(E.Gradient);
+			}
+			break;
+		}
+		case Kind::Satin:
+			Paint(Style.Satin);
+			Style.Satin.Angle = E.Angle;
+			Style.Satin.Distance = E.Distance;
+			Style.Satin.Size = E.Size;
+			Style.Satin.bInvert = E.bInvert;
+			Style.Satin.Contour = Contour(E.Contour);
+			Style.Satin.bAntiAliased = E.bAntiAlias;
+			break;
+		case Kind::BevelEmboss:
+		{
+			if (E.bUseTexture) { return false; }
+			auto& D = Style.BevelEmboss;
+			D.bEnabled = true;
+			if (E.BevelStyle == TEXT("OtrB")) { D.Style = EDreamStyleBevelStyle::OuterBevel; }
+			if (E.BevelStyle == TEXT("Embs")) { D.Style = EDreamStyleBevelStyle::Emboss; }
+			if (E.BevelStyle == TEXT("PlEb")) { D.Style = EDreamStyleBevelStyle::PillowEmboss; }
+			if (E.BevelStyle == TEXT("strokeEmboss")) { D.Style = EDreamStyleBevelStyle::StrokeEmboss; }
+			if (E.Technique == TEXT("PrBL")) { D.Technique = EDreamStyleBevelTechnique::ChiselHard; }
+			if (E.Technique == TEXT("Slmt")) { D.Technique = EDreamStyleBevelTechnique::ChiselSoft; }
+			D.Direction = E.bDirectionUp ? EDreamStyleBevelDirection::Up : EDreamStyleBevelDirection::Down;
+			D.Depth = E.Depth;
+			D.Size = E.Size;
+			D.Soften = E.Soften;
+			D.bUseGlobalLight = E.bUseGlobalLight;
+			D.Angle = E.Angle;
+			D.Altitude = E.Altitude;
+			D.HighlightMode = EffectMode(E.HighlightBlendMode);
+			D.HighlightOpacity = E.HighlightOpacity;
+			D.HighlightColor = DreamPsdColor::ToColor(E.HighlightColor);
+			D.ShadowMode = EffectMode(E.ShadowBlendMode);
+			D.ShadowOpacity = E.ShadowOpacity;
+			D.ShadowColor = DreamPsdColor::ToColor(E.ShadowColor);
+			D.bUseContour = E.bUseShape;
+			D.Contour = Contour(E.Contour);
+			D.ContourRange = E.Range;
+			D.bContourAntiAliased = E.bAntiAlias;
+			D.GlossContour = Contour(E.GlossContour);
+			D.bGlossAntiAliased = E.bGlossAntiAlias;
+			break;
+		}
+		default: return false;
+		}
+		return true;
+	}
+}
+
 bool FDreamPsdMapper::MapLayerEffects(const FDreamPsdLayer& L, FDreamPsdDuiNode& InOutNode, FDreamPsdMapResult& R)
 {
+	FDreamLayerEffects Style;
+	Style.GlobalLightAngle = Document.GlobalAngle;
+	Style.GlobalLightAltitude = Document.GlobalAltitude;
+	Style.Scale = L.Effects.Scale;
+	Style.FillOpacity = L.FillOpacity / 255.f;
 	TArray<FString> Kinds;
+	bool bMapped = false;
 	for (const FDreamPsdEffect& E : L.Effects.Effects)
 	{
-		if (E.bEnabled)
-		{
-			Kinds.AddUnique(DreamPsdMapperLocal::EffectName(E.Kind));
-		}
+		if (!E.bEnabled) { continue; }
+		if (DreamPsdMapperLocal::AddEffect(Style, E)) { bMapped = true; }
+		else { Kinds.AddUnique(DreamPsdMapperLocal::EffectName(E.Kind)); }
 	}
-	R.PendingEffects.Add(FString::Printf(TEXT("%s (%d): %s"), *L.Name, LayerIdOf(L), *FString::Join(Kinds, TEXT(", "))));
-	R.Messages.Warn(FString::Printf(TEXT("its layer effects (%s) are read but not imported yet"), *FString::Join(Kinds, TEXT(", "))), L.Name);
-	return false;
+	if (!Kinds.IsEmpty())
+	{
+		R.PendingEffects.Add(FString::Printf(TEXT("%s (%d): %s"), *L.Name, LayerIdOf(L), *FString::Join(Kinds, TEXT(", "))));
+		R.Messages.Warn(FString::Printf(TEXT("its layer effects (%s) are read but not imported yet"), *FString::Join(Kinds, TEXT(", "))), L.Name);
+	}
+	if (bMapped || L.FillOpacity < 255)
+	{
+		DreamPsdDui::SetLayerStyle(InOutNode, Style);
+	}
+	return bMapped;
 }
 
 bool FDreamPsdMapper::MapAdjustment(const FDreamPsdLayer& L, const FIntRect& InScope, FDreamPsdDuiNode& OutNode, FDreamPsdMapResult& R)

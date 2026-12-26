@@ -1,6 +1,16 @@
 // Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
 
 #include "Import/DreamPsdDuiModel.h"
+#include "Core/DreamLayerStyleTypes.h"
+
+void DreamPsdDui::SetLayerStyle(FDreamPsdDuiNode& InNode, const FDreamLayerEffects& InStyle)
+{
+	// A quoted reflected struct is read by the builder's ImportText path, including custom contours and gradients.
+	const FDreamLayerEffects Defaults;
+	FString Value;
+	FDreamLayerEffects::StaticStruct()->ExportText(Value, &InStyle, &Defaults, nullptr, PPF_None, nullptr);
+	InNode.AddComponent(TEXT("DreamLayerStyle")).Properties.Add({ TEXT("Style"), String(Value) });
+}
 
 void FDreamPsdDuiNode::Set(const FString& InName, const FString& InValue, bool bInSeedOnly)
 {
@@ -252,11 +262,12 @@ bool DreamPsdDui::IsOwnedProperty(const FString& InType, const FString& InName)
 
 bool DreamPsdDui::IsOwnedComponent(const FString& InClassName)
 {
-	return InClassName == TEXT("DreamLayerGroup") || InClassName == TEXT("UIButton") || InClassName == TEXT("UIToggle") || InClassName == TEXT("UISlider");
+	return InClassName == TEXT("DreamLayerStyle") || InClassName == TEXT("DreamLayerGroup") || InClassName == TEXT("UIButton") || InClassName == TEXT("UIToggle") || InClassName == TEXT("UISlider");
 }
 
 bool DreamPsdDui::IsOwnedComponentProperty(const FString& InClassName, const FString& InName)
 {
+	if (InClassName == TEXT("DreamLayerStyle")) { return InName == TEXT("Style"); }
 	if (InClassName == TEXT("DreamLayerGroup"))
 	{
 		static const TSet<FString> Names = {

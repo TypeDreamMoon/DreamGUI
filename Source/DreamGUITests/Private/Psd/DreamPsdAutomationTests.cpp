@@ -13,6 +13,7 @@
 
 #include "Core/Components/DreamImage.h"
 #include "Core/Components/DreamLayerGroup.h"
+#include "Core/Components/DreamLayerStyle.h"
 #include "Core/Components/DreamRectBlock.h"
 #include "Core/Components/DreamText.h"
 #include "Core/Components/DreamWidget.h"
@@ -1290,7 +1291,7 @@ bool FDreamPsdReimportTest::RunTest(const FString& Parameters)
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamPsdPendingTest,
-	"DreamGUI.Psd.EffectsAdjustmentsAndWarpsAreListedAsPending",
+	"DreamGUI.Psd.ShadowsBuildAndUnsupportedEffectsAdjustmentsAndWarpsStayPending",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
 
 bool FDreamPsdPendingTest::RunTest(const FString& Parameters)
@@ -1300,10 +1301,15 @@ bool FDreamPsdPendingTest::RunTest(const FString& Parameters)
 	FDreamPsdDescriptor Shadow;
 	Shadow.ClassId = TEXT("DrSh");
 	Shadow.Items.Emplace(TEXT("enab"), MakeBool(true));
+	Shadow.Items.Emplace(TEXT("Dstn"), MakeUnitFloat(TEXT("#Pxl"), 13.0));
 	FDreamPsdDescriptor Root;
 	Root.ClassId = TEXT("null");
 	Root.Items.Emplace(TEXT("masterFXSwitch"), MakeBool(true));
 	Root.Items.Emplace(TEXT("DrSh"), MakeDescriptor(Shadow));
+	FDreamPsdDescriptor Pattern;
+	Pattern.ClassId = TEXT("patternFill");
+	Pattern.Items.Emplace(TEXT("enab"), MakeBool(true));
+	Root.Items.Emplace(TEXT("patternFill"), MakeDescriptor(Pattern));
 	FDreamPsdWriteDocument Doc;
 	Doc.Width = 50;
 	Doc.Height = 50;
@@ -1326,7 +1332,19 @@ bool FDreamPsdPendingTest::RunTest(const FString& Parameters)
 	FDreamPsdMapper Mapper(Read, Options(TEXT("Pending")));
 	FDreamPsdMapResult R;
 	Mapper.Map(R);
-	TestTrue(FString::Printf(TEXT("the effects are listed (%s)"), *FString::Join(R.PendingEffects, TEXT("; "))), R.PendingEffects.Num() == 1 && R.PendingEffects[0].Contains(TEXT("drop shadow")));
+	TestTrue(TEXT("only the unsupported effect is pending"), R.PendingEffects.Num() == 1
+		&& R.PendingEffects[0].Contains(TEXT("pattern overlay")) && !R.PendingEffects[0].Contains(TEXT("drop shadow")));
+	DreamPsdImporter::MakeTextures(R.Textures, false, Messages);
+	const FString Dui = DreamPsdDui::Print(R.Root, FString(), TEXT("Effects.psd"));
+	FDreamUIDiagnosticBag Diagnostics;
+	FDreamUIAst Ast;
+	TArray<FDreamWidgetPropertyBinding> Bindings;
+	const bool bParsed = FDreamUISourceFile::Parse(Dui, TEXT("Effects.dui"), Ast, Diagnostics);
+	TStrongObjectPtr<UDreamWidgetTree> Tree(bParsed ? FDreamUITextBuilder::Build(Ast, GetTransientPackage(), Diagnostics, Bindings) : nullptr);
+	UDreamWidget* Node = Tree.IsValid() ? FindWidget(Tree->RootWidget.Get(), TEXT("Styled_psd1")) : nullptr;
+	const UDreamLayerStyle* Style = Node ? Node->GetComponent<UDreamLayerStyle>() : nullptr;
+	TestTrue(FString::Printf(TEXT("the imported shadow keeps its authored distance: %s"), *Diagnostics.ToString()),
+		Style && Style->GetStyle().DropShadows.Num() == 1 && Style->GetStyle().DropShadows[0].Distance == 13.f);
 	TestTrue(TEXT("...and the layer itself is still an image"), FindNode(R.Root, TEXT("Styled_psd1")) != nullptr);
 	TestTrue(FString::Printf(TEXT("the adjustment is listed (%s)"), *FString::Join(R.PendingAdjustments, TEXT("; "))), R.PendingAdjustments.Num() == 1 && R.PendingAdjustments[0].Contains(TEXT("curves")));
 	TestNull(TEXT("...and makes no node yet"), FindNode(R.Root, TEXT("Warm_psd2")));

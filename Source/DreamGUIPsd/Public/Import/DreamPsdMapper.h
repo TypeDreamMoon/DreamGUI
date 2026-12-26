@@ -92,8 +92,8 @@ struct DREAMGUIPSD_API FDreamPsdMapResult
  * | clipping | `bClipToBelow` |
  * | blend mode, opacity, fill opacity | `BlendMode` / the group's, `RenderOpacity`, the body's alpha |
  *
- * Layer effects, adjustment layers and text warps are read but not mapped yet: MapLayerEffects, MapAdjustment and
- * MapTextWarp are where they will be, and until then they are listed in the result (PendingEffects...).
+ * Layer effects become editable DreamLayerStyle behaviours. The result lists unsupported effects, adjustment
+ * layers and text warps.
  */
 class DREAMGUIPSD_API FDreamPsdMapper
 {
@@ -124,8 +124,7 @@ public:
 
 protected:
 	/**
-	 * Map a layer's effects onto InOutNode (a `+ DreamLayerStyle` block, once there is one). The default records them
-	 * in PendingEffects and returns false.
+	 * Map supported effects to a `+ DreamLayerStyle` block and record the remainder in PendingEffects.
 	 */
 	virtual bool MapLayerEffects(const FDreamPsdLayer& InLayer, FDreamPsdDuiNode& InOutNode, FDreamPsdMapResult& OutResult);
 
