@@ -6,6 +6,13 @@
 #include "DreamUIBPLibrary.h"
 #include "Core/Components/DreamWidget.h"
 #include "Misc/ScopeExit.h"
+#include "HAL/IConsoleManager.h"
+
+static TAutoConsoleVariable<int32> CVarDreamSkipUnseenLines(
+    TEXT("DreamGUI.Scroll.SkipUnseenLines"), 1,
+    TEXT("On a long jump through fixed-size cells, bind only the destination. ")
+    TEXT("0 keeps per-line callbacks for intermediate items. Looping lists always visit every line."),
+    ECVF_Default);
 
 
 void UUIRecyclableScrollView::Awake()
@@ -320,84 +327,33 @@ void UUIRecyclableScrollView::ScrollToByDataIndex(int InDataIndex, bool InEaseAn
         return;
     }
 
-    auto ValidMinCellDataIndex = GetValidCellDataIndex(MinCellDataIndex);
+    if (!CheckParameters())return;
+    RecalculateRange();
+    const int32 Stride = Horizontal ? Rows : Columns;
+    if (Stride <= 0 || !Content.IsValid() || !ContentParent.IsValid())return;
+    const int32 First = GetValidCellDataIndex(MinCellDataIndex);
+    const int32 Lines = InDataIndex / Stride - First / Stride;
+
+    // MinCellPosition is measured from the top-left of the content. A scroll
+    // value instead positions its pivot, possibly in anchored coordinates.
+    // As in ScrollTo, move by the difference in viewport space so both pivots
+    // and the view's selected coordinate mode are respected.
+    const FVector2D ViewCenter = ContentParent->GetLocalSpaceCenter();
+    const FVector Location = Content->GetRelativeLocation();
+    FVector2D Target = GetContentPosition();
     if (Horizontal)
     {
-        float CellWidth = WorkingCellTemplateSize.X;
-        float StartPos = MinCellPosition + CellWidth * 0.5f;//start cell center horizontal position
-        float TargetContentPos = StartPos;
-        if (InDataIndex == ValidMinCellDataIndex)
-        {
-
-        }
-        else if (InDataIndex > ValidMinCellDataIndex)//data index bigger than current minimal cell
-        {
-            for (int StartIndex = ValidMinCellDataIndex + 1; StartIndex <= InDataIndex; StartIndex += Rows)
-            {
-                TargetContentPos += CellWidth + Space.X;
-            }
-        }
-        else if (InDataIndex < ValidMinCellDataIndex)
-        {
-            for (int StartIndex = ValidMinCellDataIndex - 1; StartIndex >= InDataIndex; StartIndex -= Rows)
-            {
-                TargetContentPos -= CellWidth + Space.X;
-            }
-        }
-
-        TargetContentPos = FMath::Clamp(-TargetContentPos, HorizontalRange.X, HorizontalRange.Y);
-        if (InEaseAnimation)
-        {
-            // The view's own glide, not a tween of its own: the glide is what a drag, a wheel notch or a setter stops
-            // when it takes the content over, and what IsScrolling counts. A tween started here and forgotten went on
-            // writing the content after the player grabbed it, putting it back on its way the very next frame. With
-            // no tween manager -- a world no game instance owns -- the glide lands at once, as the eased branch did.
-            FVector2D Target = GetContentPosition();
-            Target.X = TargetContentPos;
-            GlideContentTo(Target, true, InAnimationDuration);
-        }
-        else
-        {
-            SetScrollValue(FVector2D(TargetContentPos, 0));
-        }
+        const double Width = WorkingCellTemplateSize.X;
+        const double Center = MinCellPosition + Lines * (Width + Space.X) + Width * 0.5;
+        Target.X += ViewCenter.X - (Location.Y + Content->GetLocalSpaceLeft() + Center);
     }
-    else if (Vertical)
+    else
     {
-        float CellHeight = WorkingCellTemplateSize.Y;
-        float StartPos = MinCellPosition - CellHeight * 0.5f;//start cell center vertical position
-        float TargetContentPos = StartPos;
-        if (InDataIndex == ValidMinCellDataIndex)
-        {
-
-        }
-        else if (InDataIndex > ValidMinCellDataIndex)
-        {
-            for (int StartIndex = ValidMinCellDataIndex + 1; StartIndex <= InDataIndex; StartIndex += Columns)
-            {
-                TargetContentPos -= CellHeight + Space.Y;
-            }
-        }
-        else if (InDataIndex < ValidMinCellDataIndex)
-        {
-            for (int StartIndex = ValidMinCellDataIndex - 1; StartIndex >= InDataIndex; StartIndex -= Columns)
-            {
-                TargetContentPos += CellHeight + Space.Y;//Y: this is the vertical branch, as three lines up
-            }
-        }
-
-        TargetContentPos = FMath::Clamp(-TargetContentPos, VerticalRange.X, VerticalRange.Y);
-        if (InEaseAnimation)
-        {
-            // The horizontal branch's glide, on the other axis.
-            FVector2D Target = GetContentPosition();
-            Target.Y = TargetContentPos;
-            GlideContentTo(Target, true, InAnimationDuration);
-        }
-        else
-        {
-            SetScrollValue(FVector2D(0, TargetContentPos));
-        }
+        const double Height = WorkingCellTemplateSize.Y;
+        const double Center = MinCellPosition - Lines * (Height + Space.Y) - Height * 0.5;
+        Target.Y += ViewCenter.Y - (Location.Z + Content->GetLocalSpaceTop() + Center);
     }
+    GlideContentTo(ClampToRange(Target), InEaseAnimation, InAnimationDuration);
 }
 
 void UUIRecyclableScrollView::SetCellTemplate(UDreamWidget* value)
@@ -736,6 +692,48 @@ void UUIRecyclableScrollView::InitializeOnDataSource()
     OnScrollEventDelegateHandle = this->GetOnValueChangedEvent().AddUObject(this, &UUIRecyclableScrollView::OnScrollCallback);
     //this->SetScrollProgress(PrevProgress);
 }
+void UUIRecyclableScrollView::SkipUnseenLines(const FVector2D& ContentPosition)
+{
+    // A scrollbar jump can cross thousands of complete windows. An item that
+    // would be assigned and immediately replaced in this same callback never
+    // reaches the viewport. Leave the last full turn to the ordinary loops:
+    // each physical cell then gets its final index, activation and callbacks.
+    const int32 Stride = Horizontal ? Rows : Columns;
+    const int32 Pool = CacheCellList.Num();
+    if (CVarDreamSkipUnseenLines.GetValueOnGameThread() == 0 || IsLooping() || Stride <= 0 || Pool == 0 || Pool % Stride != 0 || DataItemCount <= Pool)return;
+    const int32 Lines = Pool / Stride;
+    const double Pitch = Horizontal ? WorkingCellTemplateSize.X + Space.X : WorkingCellTemplateSize.Y + Space.Y;
+    const double Delta = Horizontal ? PrevContentPosition.X - ContentPosition.X : ContentPosition.Y - PrevContentPosition.Y;
+    if (!(Pitch > KINDA_SMALL_NUMBER) || FMath::Abs(Delta) < Lines * Pitch)return;
+
+    const bool bForward = Delta > 0.0;
+    const int32 Slot = bForward ? MinCellIndexInCacheCellList : MaxCellIndexInCacheCellList;
+    const UDreamWidget* Edge = CacheCellList[Slot].Widget;
+    // Match the strict edge tests in OnScrollCallback. At exactly one pitch
+    // past the boundary only one line moves. The final grid line may be short.
+    const double Beyond = Horizontal
+        ? (bForward ? RangeArea.X - (Edge->GetLocalSpaceRight() + Edge->GetRelativeLocation().Y + ContentPosition.X)
+                    : Edge->GetLocalSpaceLeft() + Edge->GetRelativeLocation().Y + ContentPosition.X - RangeArea.Y)
+        : (bForward ? Edge->GetLocalSpaceBottom() + Edge->GetRelativeLocation().Z + ContentPosition.Y - RangeArea.Y
+                    : RangeArea.X - (Edge->GetLocalSpaceTop() + Edge->GetRelativeLocation().Z + ContentPosition.Y));
+    if (!FMath::IsFinite(Beyond) || Beyond <= Lines * Pitch)return;
+    const int64 Available = bForward
+        ? (int64(DataItemCount) - MinCellDataIndex - Pool + Stride - 1) / Stride
+        : int64(MinCellDataIndex) / Stride;
+    if (Available <= Lines)return;
+    const int32 Travel = FMath::CeilToInt32(FMath::Min(Beyond / Pitch, double(Available)));
+    const int32 Skip = Travel - Lines;
+    if (Skip <= 0)return;
+
+    const int32 SignedLines = bForward ? Skip : -Skip;
+    const int32 Items = SignedLines * Stride;
+    MinCellDataIndex += Items;
+    MinCellPosition += SignedLines * (Horizontal ? Pitch : -Pitch);
+    const int32 Shift = Items % Pool;
+    MinCellIndexInCacheCellList = int32((int64(MinCellIndexInCacheCellList) + Shift + Pool) % Pool);
+    MaxCellIndexInCacheCellList = int32((int64(MaxCellIndexInCacheCellList) + Shift + Pool) % Pool);
+}
+
 void UUIRecyclableScrollView::OnScrollCallback(FVector2D value)
 {
     if (!IsValid(DataSource))return;
@@ -758,6 +756,7 @@ void UUIRecyclableScrollView::OnScrollCallback(FVector2D value)
     IUIRecyclableScrollViewDataSource::Execute_BeforeSetCell(DataSource);
     if (!IsCellPassCurrent(Generation))return;
     const auto ContentPosition = FVector2D(Content->GetRelativeLocation().Y, Content->GetRelativeLocation().Z);
+    SkipUnseenLines(ContentPosition);
     if (Horizontal)
     {
         auto CellWidth = WorkingCellTemplateSize.X;
