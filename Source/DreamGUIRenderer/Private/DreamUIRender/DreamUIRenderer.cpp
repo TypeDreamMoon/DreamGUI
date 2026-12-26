@@ -1387,7 +1387,11 @@ void FDreamUIRenderer::RenderDreamUI_RenderThread(
 	, FSceneView& InView
 	, FTextureRHIRef InTargetOverride)
 {
-	if (ScreenSpaceRenderParameter.PrimitiveArray.Num() <= 0 && WorldSpaceRenderCanvasParameterArray.Num() <= 0
+	// A requested render-target draw owns its background even after the last primitive disappears.
+	// PrepareTargets consumes this request's texture and clears it, then Resolve handles MSAA as usual.
+	// A target with no update request never enqueues this draw and keeps its last picture.
+	const bool bRequestedTarget = RendererType == EDreamUIRendererType::RenderTarget && CanvasTargetTexture.IsValid();
+	if (!bRequestedTarget && ScreenSpaceRenderParameter.PrimitiveArray.Num() <= 0 && WorldSpaceRenderCanvasParameterArray.Num() <= 0
 #if WITH_EDITOR
 		&& ScreenSpaceGizmoMeshArray.Num() <= 0
 		&& WorldSpaceGizmoMeshArray.Num() <= 0
