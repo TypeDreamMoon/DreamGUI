@@ -4,6 +4,7 @@
 #include "DreamGUIEditorModule.h"
 #include "Spatial/DreamSpatialDesigner.h"
 #include "Profiler/DreamProfilerPanel.h"
+#include "Studio/DreamComponentStudio.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 
@@ -250,6 +251,7 @@ void FDreamGUIEditorModule::StartupModule()
 	FDreamUIControlRegistry::Get().InitializeDynamicDiscovery();
 	DreamSpatialDesigner::Register();
 	DreamProfilerPanel::Start();
+	DreamComponentStudio::Start();
 
 	// Save a .dui, and the classes built from it recompile: UDreamGUIEditorSubsystem starts the source
 	// watcher with the editor session, not on the first designer open, because the loop it closes does
@@ -582,6 +584,7 @@ void FDreamGUIEditorModule::ShutdownModule()
 	}
 	bStartedEditorSession = false;
 
+	DreamComponentStudio::Stop();
 	DreamProfilerPanel::Stop();
 	DreamSpatialDesigner::Unregister();
 	FDreamUISymbolExport::Unregister();
