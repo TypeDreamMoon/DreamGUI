@@ -110,6 +110,12 @@ same worlds cost nothing on the GPU.
 
 ### Pictures and the benchmark
 
+The checked-in references use DreamGUI's four-sample MSAA setting from
+`Tools/TestHost/Template/Config/DefaultEngine.ini`. When using a game as the host, pass
+`-TestHostMSAA` to the runner to select that setting for the test process only. The game's
+configuration and the engine's scene anti-aliasing settings stay unchanged. Use the
+game's normal settings in performance captures and product screenshots.
+
 Every picture a pixel test holds to a golden image is written to
 `<project>/Saved/DreamGUITests/Captures/<name>.png` whether it matches or not, and where it does not,
 `<name>.diff.png` beside it marks the pixels that differ in magenta. The golden images live in
