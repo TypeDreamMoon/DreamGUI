@@ -28,6 +28,26 @@ namespace DreamUIProfile
 		Number(Json, TEXT("submitMs"), Frame.SubmitMs);
 		Json.WriteValue(TEXT("layoutPasses"), Frame.LayoutPasses);
 		Json.WriteValue(TEXT("truncated"), Frame.bTruncated);
+		const auto& Context = Frame.Process;
+		Json.WriteObjectStart(TEXT("process"));
+		Json.WriteValue(TEXT("countersReset"), Context.bCountersReset);
+		if (Context.AppGpuMs.IsSet()) Number(Json, TEXT("appGpuMs"), Context.AppGpuMs.GetValue());
+		else Json.WriteNull(TEXT("appGpuMs"));
+		const auto Counter = [&](const TCHAR* Key, int64 Value)
+		{
+			if (Context.bCountersReset) Json.WriteNull(Key);
+			else Json.WriteValue(Key, Value);
+		};
+		Counter(TEXT("uploadedBytes"), Context.UploadedBytes);
+		Counter(TEXT("sectionUploads"), Context.SectionUploads);
+		Counter(TEXT("dataTextureRegions"), Context.DataTextureRegions);
+		Counter(TEXT("dataTextureRegionBytes"), Context.DataTextureRegionBytes);
+		Counter(TEXT("rectInstanceUploadBytes"), Context.RectInstanceUploadBytes);
+		Counter(TEXT("rectInstanceDraws"), Context.RectInstanceDraws);
+		Counter(TEXT("rectInstances"), Context.RectInstances);
+		Counter(TEXT("batchesRecorded"), Context.BatchesRecorded);
+		Counter(TEXT("verticesRecorded"), Context.VerticesRecorded);
+		Json.WriteObjectEnd();
 		Json.WriteArrayStart(TEXT("canvases"));
 		for (const auto& Row : Frame.Canvases)
 		{

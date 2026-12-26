@@ -13,6 +13,8 @@
 #include "Core/DreamUIManager.h"
 #include "Core/DreamUIProfiler.h"
 #include "Dom/JsonObject.h"
+#include "DreamUIRender/DreamUIRenderStats.h"
+#include "RHIGlobals.h"
 #include "DreamWorldRaycastTestTypes.h"
 #include "Engine/Texture2D.h"
 #include "Engine/World.h"
@@ -177,6 +179,13 @@ bool FDreamProfilerCanvasTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("JSON parses"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Json) && Json.IsValid())) return false;
 	const auto& Frames = Json->GetArrayField(TEXT("frames"));
 	if (!TestEqual(TEXT("Exactly the selected frame"), Frames.Num(), 1)) return false;
+	const auto& Process = Frames[0]->AsObject()->GetObjectField(TEXT("process"));
+	if (!TestTrue(TEXT("Process context exported"), Process.IsValid())) return false;
+	TestTrue(TEXT("Recorded uploads survive export"), Process->GetNumberField(TEXT("uploadedBytes")) == double(Snapshot->Process.UploadedBytes));
+	if (!Snapshot->Process.AppGpuMs.IsSet())
+	{
+		TestTrue(TEXT("Unavailable application GPU time is null"), Process->HasTypedField<EJson::Null>(TEXT("appGpuMs")));
+	}
 	const auto& Widgets = Frames[0]->AsObject()->GetArrayField(TEXT("widgets"));
 	TestTrue(TEXT("UTF-8 name and quotes survive export"), Widgets.ContainsByPredicate([First](const auto& Value)
 	{
@@ -283,6 +292,41 @@ bool FDreamProfilerHitsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Canvas and location"), Frame.Canvases.IsValidIndex(Hit.CanvasIndex) && Hit.Location.Equals(Hits[0].Location));
 	Stage.Frame();
 	TestTrue(TEXT("No stale hits"), History.Last()->Hits.IsEmpty() && !History.Last()->bTruncated);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamProfilerProcessTest,
+	"DreamGUI.Profiler.ProcessCountersStaySharedAndExcludePausedWork",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamProfilerProcessTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamProfilerTestLocal;
+	using DreamUIRenderStats::ECounter;
+	if (!TestNull(TEXT("No existing recording"), FProfiler::GetWorld())) return false;
+	FCapture Capture;
+	FStage Stage;
+	if (!TestNotNull(TEXT("Manager"), Stage.Manager)) return false;
+	const auto Total = [] { return DreamUIRenderStats::TakeSnapshot(false).Counters[static_cast<int32>(ECounter::UploadedBytes)]; };
+	const int64 Before = Total();
+	if (!TestTrue(TEXT("Start"), FProfiler::Start(Stage.Scope.World))) return false;
+	DreamUIRenderStats::AddCount(ECounter::UploadedBytes, 7);
+	Stage.Frame();
+	const auto& History = FProfiler::GetHistory();
+	if (!TestEqual(TEXT("First frame"), History.Num(), 1)) return false;
+	const auto First = History.Last();
+	const int64 After = Total();
+	TestTrue(TEXT("Recorder did not clear global totals"), After >= Before + 7);
+	TestTrue(TEXT("Delta from start"), !First->Process.bCountersReset && First->Process.UploadedBytes == After - Before);
+	if (GUsingNullRHI) TestFalse(TEXT("No GPU frame on NullRHI"), First->Process.AppGpuMs.IsSet());
+	FProfiler::Pause();
+	DreamUIRenderStats::AddCount(ECounter::UploadedBytes, 31);
+	const int64 ResumedAt = Total();
+	FProfiler::Resume();
+	DreamUIRenderStats::AddCount(ECounter::UploadedBytes, 11);
+	Stage.Frame();
+	TestEqual(TEXT("Resume rebaselines"), History.Last()->Process.UploadedBytes, Total() - ResumedAt);
+	TestEqual(TEXT("Earlier sample stays immutable"), First->Process.UploadedBytes, After - Before);
 	return true;
 }
 

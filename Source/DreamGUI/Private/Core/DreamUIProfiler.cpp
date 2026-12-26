@@ -10,10 +10,13 @@
 #include "Core/DreamUIDrawCall.h"
 #include "Core/DreamUIManager.h"
 #include "Core/DreamUIMesh/DreamUIMeshComponent.h"
+#include "DreamUIRender/DreamUIRenderStats.h"
+#include "DynamicRHI.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "HAL/IConsoleManager.h"
 #include "Materials/MaterialInterface.h"
+#include "RHIGlobals.h"
 
 namespace DreamUIProfile
 {
@@ -51,12 +54,63 @@ namespace DreamUIProfile
 		double FreezeMs = 0;
 		bool bFrozen = false;
 		FPending Pending;
+		DreamUIRenderStats::FSnapshot PreviousTotals;
+		uint64 PreviousResetFrame = 0;
 		TArray<TSharedPtr<const FDreamUIProfileFrame>> History;
 		int32 HistoryRows = 0;
 	};
 
 	static FSession Session;
 	std::atomic_bool Recording{false};
+
+	// A null destination establishes a baseline on start, clear or resume. Never reset shared counters or
+	// wait for render work. These deltas provide context for an interval, not timing or attribution to a world.
+	static void SampleProcess(FDreamUIProfileProcess* Out = nullptr)
+	{
+		using DreamUIRenderStats::ECounter;
+		const auto Current = DreamUIRenderStats::TakeSnapshot(false);
+		const uint64 Frame = GFrameCounter;
+		const uint64 ResetFrame = Frame >= Current.Frames ? Frame - Current.Frames : 0;
+		if (Out)
+		{
+			const auto& Previous = Session.PreviousTotals;
+			// An external reset can be followed by enough new work to hide a decrease. Compare the
+			// reset frame as well as the totals, including same-frame resets detectable by a decrease.
+			Out->bCountersReset = ResetFrame != Session.PreviousResetFrame || Current.Frames < Previous.Frames;
+			for (int32 Index = 0; Index < DreamUIRenderStats::CounterCount; ++Index)
+			{
+				if (Previous.Counters[Index] < 0 || Current.Counters[Index] < Previous.Counters[Index])
+				{
+					Out->bCountersReset = true;
+					break;
+				}
+			}
+			if (!Out->bCountersReset)
+			{
+				const auto Delta = [&](ECounter Counter)
+				{
+					const int32 Index = static_cast<int32>(Counter);
+					return Current.Counters[Index] - Previous.Counters[Index];
+				};
+				Out->UploadedBytes = Delta(ECounter::UploadedBytes);
+				Out->SectionUploads = Delta(ECounter::SectionUploads);
+				Out->DataTextureRegions = Delta(ECounter::DataTextureRegions);
+				Out->DataTextureRegionBytes = Delta(ECounter::DataTextureRegionBytes);
+				Out->RectInstanceUploadBytes = Delta(ECounter::RectInstanceUploadBytes);
+				Out->RectInstanceDraws = Delta(ECounter::RectInstanceDraws);
+				Out->RectInstances = Delta(ECounter::RectInstances);
+				Out->BatchesRecorded = Delta(ECounter::BatchesRecorded);
+				Out->VerticesRecorded = Delta(ECounter::VerticesRecorded);
+			}
+			if (GDynamicRHI && !GUsingNullRHI)
+			{
+				const uint32 Cycles = RHIGetGPUFrameCycles();
+				if (Cycles > 0) Out->AppGpuMs = FPlatformTime::ToMilliseconds(Cycles);
+			}
+		}
+		Session.PreviousTotals = Current;
+		Session.PreviousResetFrame = ResetFrame;
+	}
 
 	static bool Captures(const UObject* Object)
 	{
@@ -440,6 +494,7 @@ namespace DreamUIProfile
 		if (!Captures(Manager) || !Session.Pending.bTicked) return;
 		FPending& Pending = Session.Pending;
 		Pending.Frame.SubmitMs = SubmitMs;
+		SampleProcess(&Pending.Frame.Process);
 		Session.HistoryWorld = Manager->GetWorld();
 		FSnapshot(Pending).Collect(*Manager);
 		const bool bFreeze = Session.FreezeMs > 0.0 && Pending.Frame.DeltaMs >= Session.FreezeMs;
@@ -495,7 +550,8 @@ void FDreamUIProfiler::Pause()
 void FDreamUIProfiler::Resume()
 {
 	check(IsInGameThread());
-	if (!GetWorld()) return;
+	if (!GetWorld() || IsRecording()) return;
+	DreamUIProfile::SampleProcess();
 	DreamUIProfile::Session.bFrozen = false;
 	DreamUIProfile::Recording = true;
 }
@@ -509,6 +565,7 @@ void FDreamUIProfiler::Clear()
 	State.HistoryRows = 0;
 	State.Pending = DreamUIProfile::FPending();
 	State.bFrozen = false;
+	if (IsRecording()) DreamUIProfile::SampleProcess();
 }
 
 bool FDreamUIProfiler::IsRecording()

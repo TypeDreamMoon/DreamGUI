@@ -77,6 +77,27 @@ struct FDreamUIProfileHit
 	FVector Location = FVector::ZeroVector;
 };
 
+/**
+ * Process-wide context between samples. Includes other worlds and asynchronously recorded work.
+ * UploadedBytes counts mesh and data rows on the game thread. Texture region bytes can overlap it.
+ */
+struct FDreamUIProfileProcess
+{
+	int64 UploadedBytes = 0;
+	int64 SectionUploads = 0;
+	int64 DataTextureRegions = 0;
+	int64 DataTextureRegionBytes = 0;
+	int64 RectInstanceUploadBytes = 0;
+	int64 RectInstanceDraws = 0;
+	int64 RectInstances = 0;
+	int64 BatchesRecorded = 0;
+	int64 VerticesRecorded = 0;
+	/** An external reset invalidated this interval. Ignore all nine counter deltas in that case. */
+	bool bCountersReset = false;
+	/** Latest whole-application GPU frame from the RHI. Unset when unavailable. Independent of counter resets. */
+	TOptional<double> AppGpuMs;
+};
+
 struct FDreamUIProfileFrame
 {
 	uint64 FrameNumber = 0;
@@ -88,6 +109,7 @@ struct FDreamUIProfileFrame
 	double SubmitMs = 0;
 	int32 LayoutPasses = 0;
 	bool bTruncated = false;
+	FDreamUIProfileProcess Process;
 	TArray<FDreamUIProfileWidget> Widgets;
 	TArray<FDreamUIProfileCanvas> Canvases;
 	TArray<FDreamUIProfileBatch> Batches;
@@ -96,7 +118,7 @@ struct FDreamUIProfileFrame
 
 /**
  * Opt-in game-thread diagnostics for one world. Start replaces the session. Stop detaches and keeps history.
- * The frame is published after canvas submission. Timings measure CPU elapsed time, never GPU execution.
+ * The frame is published after canvas submission. World timings are CPU elapsed times. Process is separate.
  * Shipping builds cannot start capture.
  */
 class DREAMGUI_API FDreamUIProfiler
