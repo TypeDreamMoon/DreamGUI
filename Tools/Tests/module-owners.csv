@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialCallouts.h,DreamGUIExtensions,projected label placement API
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialCallouts.cpp,DreamGUIExtensions,collision avoidance and leader routing
 Source/DreamGUIExtensions/Public/Extensions/DreamSpatialAnchor.h,DreamGUIExtensions,spatial anchor and surface snapshot API
 Source/DreamGUIExtensions/Private/Extensions/DreamSpatialAnchor.cpp,DreamGUIExtensions,rigid spline and skinned surface sampling
 Source/DreamGUITests/Private/Runtime/DreamSurfacePickerAutomationTests.cpp,DreamGUITests,rigid surface picking world label placement and ring reveal coverage
