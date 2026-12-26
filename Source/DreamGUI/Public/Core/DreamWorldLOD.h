@@ -111,6 +111,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "DreamGUI|World")
 	FDreamWorldLODStats GetLastFrameStats() const { return Stats; }
 
+	/** Collect a complete family of local perspective views. Empty on incomplete or unavailable data. */
+	static void GetLocalViews(UWorld* World, TArray<FDreamWorldLODView, TInlineAllocator<4>>& OutViews);
+
 	void UpdateBeforeBindings(float DeltaSeconds);
 	bool HasManagedPanels() const { return !Panels.IsEmpty(); }
 	bool ShouldPoll(const UDreamUserWidget* Widget);

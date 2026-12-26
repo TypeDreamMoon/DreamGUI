@@ -99,6 +99,12 @@ void UDreamWorldLODSubsystem::SetManaged(UDreamWorldWidgetComponent* Panel, bool
 	else Panels.Remove(Panel);
 }
 
+void UDreamWorldLODSubsystem::GetLocalViews(UWorld* World, TArray<FDreamWorldLODView, TInlineAllocator<4>>& OutViews)
+{
+	OutViews.Reset();
+	if (World && !DreamWorldLODLocal::GatherViews(World, OutViews))OutViews.Reset();
+}
+
 void UDreamWorldLODSubsystem::UpdateBeforeBindings(float DeltaSeconds)
 {
 	if (bUpdating)return;
@@ -111,7 +117,7 @@ void UDreamWorldLODSubsystem::UpdateBeforeBindings(float DeltaSeconds)
 	if (TestViews.IsSet())Views.Append(TestViews.GetValue());
 	else
 #endif
-	if (!DreamWorldLODLocal::GatherViews(GetWorld(), Views))Views.Reset();
+	GetLocalViews(GetWorld(), Views);
 	Stats.Views = Views.Num();
 	InteractionRoots.Reset();
 	if (const UDreamUIInputServices* Input = UDreamUIInputServices::Get(this))
