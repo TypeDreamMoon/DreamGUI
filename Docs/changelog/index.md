@@ -444,6 +444,8 @@ What is on `main` after 1.0.0, and ships with the next version.
 
 ### Fixed
 
+- A requested render target now clears when its last primitive disappears. A manual target keeps the previous picture until its owner requests the next frame.
+- Component Studio refreshes its render targets when a state change or a manual step happens more than once in a single editor frame.
 - **A sprite keeps its atlas page, and a material that falls back keeps drawing.** Both stopped the gallery on an
   Android handset. A runtime sprite no longer owns its cached atlas page — the atlas does — and a sprite whose page was
   collected looks it up again. A draw's material proxy whose parent material changed — its source collected and the

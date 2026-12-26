@@ -136,6 +136,10 @@ In `RenderTarget` mode a canvas draws into `RenderTarget`, or into one it makes 
 | `RenderTargetSizeMode` | `RenderTargetFitToCanvas` (the target follows the canvas; the default), `CanvasFitToRenderTarget` (the other way), `None` |
 | `RenderTargetResolutionScale` | The target's resolution scale when it follows the canvas |
 
+An update clears the target to `RenderTargetClearColor` even if the last drawable widget disappeared.
+In `WhenRequest` mode the previous picture remains until you request the next update. This also applies to
+a projected panel and to the individual targets in [Component Studio](../tools/component-studio.md).
+
 A render-target canvas is drawn by **a render command of its own** after its sections change, not inside one of its
 world's views — so it updates whether or not anything renders its world. To show what it drew, put a
 `CanvasRenderTargetPreviewer` visual in another tree (`SetPreviewCanvas` names the canvas), or have a

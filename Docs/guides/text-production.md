@@ -30,7 +30,7 @@ Omitting it uses the project's default font.
 
 | Source | What the commandlet reads |
 | --- | --- |
-| `-Dui=` | A file or a directory searched recursively. The parser reads literal property strings, including lists and map values, components, styles and resource values. This deliberately includes some non-display strings. Bindings do not execute. Use compiled assets or translated rows for localized values. |
+| `-Dui=` | A file or a directory searched recursively. Style and resource libraries can omit the root. A widget class still requires its hierarchy. The parser reads literal property strings, including lists and map values, components, styles and resource values. This deliberately includes some non-display strings. Bindings do not execute. Use compiled assets or translated rows for localized values. |
 | `-Table=` | A String Table asset. Each key is looked up as localized `FText` in the process culture. Load the game's localization resources before collecting. Missing translations can fall back to source strings. |
 | `-Blueprint=` | Direct `FText` fields on widget templates and the generated class default, plus saved `UDreamText` visuals with their size, language, font style, rich text data and readings in the chosen family. It does not spawn the screen, execute a graph or resolve parent constraints. |
 | `-Rows=` | UTF-8 tab-separated measurements for the actual available content area, with margins already removed. Use these for fit checks. |

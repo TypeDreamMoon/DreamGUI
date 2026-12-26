@@ -710,6 +710,8 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Fixed
 
+- A requested render target now clears when its last primitive disappears. A manual target keeps the previous picture until its owner requests the next frame.
+- Component Studio refreshes its render targets when a state change or a manual step happens more than once in a single editor frame.
 - The widget designer now processes 3D gizmo movement while Slate throttles viewport updates. Releasing a
   rotation drag during a notification could previously leave the widget unchanged, so Undo reverted the preceding edit.
 
