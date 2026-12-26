@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Templates/SubclassOf.h"
+#include "Core/DreamVisualState.h"
 #include "DreamWidgetTree.generated.h"
 
 class UDreamWidget;
@@ -34,6 +35,10 @@ class DREAMGUI_API UDreamWidgetTree : public UObject
 	GENERATED_BODY()
 
 public:
+	/** Compiled with the tree. Each instance owns a separate player. */
+	UPROPERTY()
+	FDreamVisualStateSet VisualStates;
+
 	virtual UWorld* GetWorld() const override;
 	/** Restores the Parent back-pointers, which serialization does not carry. See RebuildParentLinks. */
 	virtual void PostLoad() override;

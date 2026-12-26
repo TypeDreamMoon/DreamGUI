@@ -41,6 +41,7 @@
 class UDreamWidgetTree;
 class UDreamUserWidget;
 class UDreamUserWidgetEventBridge;
+class UDreamVisualStatePlayer;
 class UDreamViewModelSubsystem;
 class FObjectPropertyBase;
 class APlayerController;
@@ -94,6 +95,26 @@ public:
 	 * Blueprint event, to re-read anything the widget caches per culture.
 	 */
 	virtual void OnCultureChanged_Implementation() override;
+
+	/** Switch a named group. Returns false for an unknown group or state. */
+	UFUNCTION(BlueprintCallable, Category="DreamGUI|Visual States")
+	bool SetVisualState(FName Group, FName State, bool bAnimate = true);
+
+	/** The destination, including during an interrupted transition. */
+	UFUNCTION(BlueprintPure, Category="DreamGUI|Visual States")
+	FName GetVisualState(FName Group) const;
+
+	UFUNCTION(BlueprintPure, Category="DreamGUI|Visual States")
+	bool IsVisualStateTransitioning(FName Group) const;
+
+	UFUNCTION(BlueprintPure, Category="DreamGUI|Visual States")
+	TArray<FName> GetVisualStateGroups() const;
+
+	UFUNCTION(BlueprintPure, Category="DreamGUI|Visual States")
+	TArray<FName> GetVisualStates(FName Group) const;
+
+	/** Live widgets advance through the event bridge. Preview hosts may supply a clock here. */
+	void AdvanceVisualStates(float DeltaTime);
 	/**
 	 * No native fields yet: everything notifiable on a user widget today is authored in the
 	 * Blueprint, where the kismet compiler records it -- but only for classes that implement
@@ -1149,6 +1170,13 @@ private:
 	 * idempotence check honours instead of stacking a second one.
 	 */
 	void EnsureEventBridge();
+	friend class UDreamVisualStatePlayer;
+	friend class UDreamUserWidgetEventBridge;
+	void InitializeVisualStates();
+	void SyncVisualStateTick();
+	bool NeedsVisualStateTick() const;
+	UPROPERTY(Transient, DuplicateTransient)
+	TObjectPtr<UDreamVisualStatePlayer> VisualStatePlayer;
 
 	/** Bound to this widget's own OnFocusReceived broadcast; forwards to NativeOnFocusReceived. */
 	UFUNCTION()

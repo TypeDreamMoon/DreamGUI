@@ -4,6 +4,7 @@
 #include "Core/DreamUIEachBindingHandler.h"
 #include "Core/DreamUIForAdapter.h"
 #include "Core/DreamWidgetTree.h"
+#include "Core/DreamVisualState.h"
 #include "Core/DreamWidgetGeneratedClass.h"
 #include "Core/DreamUIInputServices.h"
 #include "Core/DreamUIManager.h"
@@ -559,6 +560,7 @@ void UDreamUserWidget::FinishTreeCallbacks(const TFunction<void(UDreamUserWidget
 	// property, an `each` list asks its source how many rows there are -- so a subclass filling a list
 	// source gets the floor here. Later is after the first frame has already been composed from
 	// whatever the source held, which for a list built at Begin Play is nothing.
+	InitializeVisualStates();
 	NativeOnInitialized();
 
 }
@@ -619,6 +621,10 @@ void UDreamUserWidget::InitializeAsDuplicate(UDreamWidget* InContentRoot)
 		GetMaskedFlags(RF_Transactional));
 	OwnTree->SetFlags(GetMaskedFlags(RF_Transient));
 	OwnTree->RootWidget = InContentRoot;
+	if (IsValid(WidgetTree))
+	{
+		OwnTree->VisualStates = WidgetTree->VisualStates;
+	}
 	WidgetTree = OwnTree;
 
 	// Transient and therefore copied verbatim from the source, where they drive the SOURCE's list
@@ -653,6 +659,7 @@ void UDreamUserWidget::InitializeAsDuplicate(UDreamWidget* InContentRoot)
 	// this, so that is usually at construct). See ResolveViewModels.
 	ResolveViewModels(/*bInDuplicate*/ true);
 
+	InitializeVisualStates();
 	NativeOnInitialized();
 
 	// After the tree exists: the bindings name widgets in it. This is the whole point of the
@@ -1016,7 +1023,7 @@ void UDreamUserWidget::SetWantsTick(bool Value)
 	bWantsTick = Value;
 	if (UDreamUserWidgetEventBridge* Bridge = GetComponent<UDreamUserWidgetEventBridge>())
 	{
-		Bridge->SyncTickEnabled(Value);
+		Bridge->SyncTickEnabled(Value || NeedsVisualStateTick());
 	}
 	// No bridge -- a template, an edit world, or before Initialize -- means nothing is registered
 	// anywhere; the bridge reads bWantsTick when it awakes.
@@ -1234,7 +1241,7 @@ void UDreamUserWidgetEventBridge::Awake()
 	{
 		// Before UDreamUIBehaviour::BeginPlay copies bStartWithTickEnabled into bCanExecuteTick,
 		// which happens right after Awake returns.
-		bStartWithTickEnabled = UserWidget->GetWantsTick();
+		bStartWithTickEnabled = UserWidget->GetWantsTick() || UserWidget->NeedsVisualStateTick();
 		UserWidget->NativeOnConstruct();
 		++ConstructForwardCount;
 	}
@@ -1255,8 +1262,15 @@ void UDreamUserWidgetEventBridge::Tick(float DeltaTime)
 	Super::Tick(DeltaTime);
 	if (UDreamUserWidget* UserWidget = GetUserWidget())
 	{
-		UserWidget->NativeOnTick(DeltaTime);
-		++TickForwardCount;
+		if (UserWidget->NeedsVisualStateTick())
+		{
+			UserWidget->AdvanceVisualStates(DeltaTime);
+		}
+		if (UserWidget->GetWantsTick())
+		{
+			UserWidget->NativeOnTick(DeltaTime);
+			++TickForwardCount;
+		}
 	}
 	// The derived mouse-move event. Costs one flag read on a widget that did not ask for it.
 	TickPointerMoveWatch();
