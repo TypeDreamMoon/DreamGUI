@@ -332,11 +332,13 @@ namespace DreamSpatialDesigner
 		auto* Component = Spatial();
 		if (!Component || Selection.Index == INDEX_NONE)
 		{
-			// A placed world widget uses the level editor's own component transform handling.
-			return false;
+			// Let an editable component use the native gizmo. A lock acquired since selection
+			// must not turn the same drag into a transform of the component or its parent.
+			auto* Edited = Cast<USceneComponent>(GetEditedComponent());
+			return Edited && !CanEditComponent(Edited);
 		}
 		FPanelFrame Frame;
-		if (!CanEdit(Component->GetOwner()) || !SelectedFrame(Frame))
+		if (!CanEditZones(Component) || !SelectedFrame(Frame))
 		{
 			// Never redirect an unresolved zone drag onto its parent actor.
 			return true;
@@ -361,7 +363,7 @@ namespace DreamSpatialDesigner
 		if (bDragging)
 		{
 			bDragging = false;
-			if (auto* Component = Spatial())
+			if (auto* Component = Spatial(); CanEditZones(Component))
 			{
 				NotifyEdit(Component, EPropertyChangeType::ValueSet);
 			}
@@ -377,7 +379,7 @@ namespace DreamSpatialDesigner
 	bool FSpatialVisualizer::SnapToSurface(const FVector& Origin, const FVector& Direction, bool bBindTriangle)
 	{
 		auto* Component = Spatial();
-		if (!Component || !CanEdit(Component->GetOwner()) || SelectedIndex() == INDEX_NONE)
+		if (!CanEditZones(Component) || SelectedIndex() == INDEX_NONE)
 		{
 			return false;
 		}
@@ -428,7 +430,7 @@ namespace DreamSpatialDesigner
 
 	void FSpatialVisualizer::AddZone(UDreamSpatialInteractionComponent* Component, bool bDuplicate)
 	{
-		if (!Component || !CanEdit(Component->GetOwner()))
+		if (!CanEditZones(Component))
 		{
 			return;
 		}
@@ -450,7 +452,7 @@ namespace DreamSpatialDesigner
 	{
 		auto* Component = Spatial();
 		const int32 Index = SelectedIndex();
-		if (!Component || !CanEdit(Component->GetOwner()) || Index == INDEX_NONE)
+		if (!CanEditZones(Component) || Index == INDEX_NONE)
 		{
 			return;
 		}

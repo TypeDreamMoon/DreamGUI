@@ -34,6 +34,8 @@ namespace DreamSpatialDesigner
 	};
 
 	bool CanEdit(AActor* Actor);
+	bool CanEditComponent(USceneComponent* Component);
+	bool CanEditZones(UDreamSpatialInteractionComponent* Component);
 	FZoneKey AppendZone(TArray<FDreamSpatialZone>& Zones, int32 CopyIndex);
 	FTransform SnapTransform(const FTransform& World, const FVector& Location, const FVector& Normal);
 	FTransform TransformByDelta(const FTransform& World, const FVector& Drag, const FRotator& Rotation, const FVector& Scale);

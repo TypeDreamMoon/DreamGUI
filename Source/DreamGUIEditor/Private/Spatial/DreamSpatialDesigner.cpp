@@ -9,6 +9,8 @@
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
+#include "Kismet2/ComponentEditorUtils.h"
+#include "LevelEditor.h"
 #include "LevelUtils.h"
 #include "Misc/CoreDelegates.h"
 #include "UnrealEdGlobals.h"
@@ -85,11 +87,52 @@ namespace DreamSpatialDesigner
 		RegisteredVisualizer.Reset();
 	}
 
+	static bool LevelEditorAllows(UObject* Object)
+	{
+		const auto* LevelEditor = FModuleManager::GetModulePtr<FLevelEditorModule>("LevelEditor");
+		return LevelEditor && LevelEditor->AreObjectsEditable({ TWeakObjectPtr<UObject>(Object) });
+	}
+
 	bool CanEdit(AActor* Actor)
 	{
 		return GEditor && !GEditor->PlayWorld && IsValid(Actor) && !Actor->IsActorBeingDestroyed()
 			&& Actor->GetWorld() && Actor->GetWorld()->WorldType == EWorldType::Editor
-			&& Actor->IsEditable() && !Actor->IsLockLocation() && !FLevelUtils::IsLevelLocked(Actor);
+			&& Actor->IsEditable() && !Actor->IsLockLocation() && !FLevelUtils::IsLevelLocked(Actor)
+			&& LevelEditorAllows(Actor);
+	}
+
+	bool CanEditComponent(USceneComponent* Component)
+	{
+		// Mirror the Level Editor's component-instance and inherited-subobject checks. Native members
+		// only need to be exposed to Details, even if the pointer itself is read-only.
+		if (!IsValid(Component) || Component->IsTemplate() || Component->IsBeingDestroyed()
+			|| !CanEdit(Component->GetOwner()) || !LevelEditorAllows(Component)
+			|| !FComponentEditorUtils::CanEditComponentInstance(Component, Component->GetAttachParent(), false))
+		{
+			return false;
+		}
+		if (Component->CreationMethod == EComponentCreationMethod::Instance)
+		{
+			return true;
+		}
+		const auto* Template = Cast<UActorComponent>(Component->GetArchetype());
+		return Component->IsEditableWhenInherited() && (!Template || Template->IsEditableWhenInherited());
+	}
+
+	bool CanEditZones(UDreamSpatialInteractionComponent* Component)
+	{
+		if (!CanEditComponent(Component) || !Component->CanEditChange(ZoneProperty()))
+		{
+			return false;
+		}
+		if (Component->CreationMethod == EComponentCreationMethod::SimpleConstructionScript)
+		{
+			// An otherwise editable Blueprint component can have just its zone array set by the actor's script.
+			TSet<const FProperty*> ScriptProperties;
+			Component->GetUCSModifiedProperties(ScriptProperties);
+			return !ScriptProperties.Contains(ZoneProperty());
+		}
+		return true;
 	}
 
 	FZoneKey FZoneKey::At(const TArray<FDreamSpatialZone>& Zones, int32 Index)

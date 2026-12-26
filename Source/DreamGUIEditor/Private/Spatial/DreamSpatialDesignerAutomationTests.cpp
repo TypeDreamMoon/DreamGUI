@@ -7,6 +7,12 @@
 #include "Core/DreamUIRuntimeObject.h"
 #include "Core/DreamUserWidget.h"
 #include "Core/DreamWorldWidgetComponent.h"
+#include "Core/DreamWorldWidgetActor.h"
+#include "Engine/Blueprint.h"
+#include "Engine/SCS_Node.h"
+#include "Engine/SimpleConstructionScript.h"
+#include "Kismet2/KismetEditorUtilities.h"
+#include "LevelEditor.h"
 #include "AssetCompilingManager.h"
 #include "Components/StaticMeshComponent.h"
 #include "DreamUICaptureLibrary.h"
@@ -281,6 +287,11 @@ namespace DreamSpatialDesignerTests
 				Zone.Id = FName(Label);
 				Zone.Label = FText::FromName(Zone.Id);
 			}
+			return Bind();
+		}
+
+		bool Bind()
+		{
 			Visualizer->Select(Component, DreamSpatialDesigner::FZoneKey::At(Component->Zones, 1));
 			const TWeakObjectPtr<AActor> PreviewActor = Actor;
 			Body = DreamSpatialDesigner::CreatePanel(Visualizer, [PreviewActor] { return PreviewActor.Get(); });
@@ -336,6 +347,108 @@ bool FDreamSpatialDesignerPanelTest::RunTest(const FString&)
 	TestEqual(TEXT("no package change"), Fixture.Component->GetOutermost()->IsDirty(), bWasDirty);
 	TestEqual(TEXT("no undo step"), GEditor->Trans->GetQueueLength(), History);
 	TestEqual(TEXT("level selection unchanged"), GEditor->GetSelectedActorCount(), SelectedCount);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSpatialDesignerInheritedTest,
+	"DreamGUI.SpatialDesigner.ChildBlueprintCannotOverrideALockedInheritedZone",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamSpatialDesignerInheritedTest::RunTest(const FString&)
+{
+	using namespace DreamSpatialDesigner;
+	auto CreateActorBlueprint = [](UClass* ParentClass)
+	{
+		const FString Name = TEXT("BP_Spatial_") + FGuid::NewGuid().ToString(EGuidFormats::Digits);
+		auto* Package = CreatePackage(*(TEXT("/Temp/DreamGUITests/") + Name));
+		return FKismetEditorUtilities::CreateBlueprint(ParentClass, Package, FName(*Name), BPTYPE_Normal);
+	};
+	TStrongObjectPtr<UBlueprint> Parent(CreateActorBlueprint(AActor::StaticClass()));
+	if (!TestTrue(TEXT("temporary parent Blueprint"), Parent && Parent->SimpleConstructionScript)) return false;
+	ON_SCOPE_EXIT { Parent->GetOutermost()->SetDirtyFlag(false); };
+	auto* Node = Parent->SimpleConstructionScript->CreateNode(UDreamSpatialInteractionComponent::StaticClass(), TEXT("LockedPanel"));
+	if (!TestNotNull(TEXT("spatial SCS node"), Node)) return false;
+	auto* Template = Cast<UDreamSpatialInteractionComponent>(Node->ComponentTemplate);
+	if (!TestNotNull(TEXT("component template"), Template)) return false;
+	Template->bEditableWhenInherited = false;
+	AppendZone(Template->Zones, INDEX_NONE);
+	AppendZone(Template->Zones, INDEX_NONE);
+	Parent->SimpleConstructionScript->AddNode(Node);
+	FKismetEditorUtilities::CompileBlueprint(Parent.Get(), EBlueprintCompileOptions::SkipGarbageCollection);
+	if (!TestNotNull(TEXT("compiled parent"), Parent->GeneratedClass.Get())) return false;
+	TStrongObjectPtr<UBlueprint> Child(CreateActorBlueprint(Parent->GeneratedClass));
+	if (!TestTrue(TEXT("temporary child Blueprint"), Child && Child->GeneratedClass)) return false;
+	ON_SCOPE_EXIT { Child->GetOutermost()->SetDirtyFlag(false); };
+
+	DreamSpatialDesignerTests::FPanelFixture Fixture;
+	if (!TestNotNull(TEXT("temporary editor world"), Fixture.World)) return false;
+	Fixture.Actor = Fixture.World->SpawnActor<AActor>(Child->GeneratedClass);
+	if (!TestNotNull(TEXT("child instance"), Fixture.Actor)) return false;
+	auto* Component = Fixture.Actor->FindComponentByClass<UDreamSpatialInteractionComponent>();
+	if (!TestTrue(TEXT("inherited spatial component"), Component && Component->Zones.Num() == 2)) return false;
+	Fixture.Component = Component;
+	if (!TestTrue(TEXT("bind the actual designer"), Fixture.Bind())) return false;
+	TestTrue(TEXT("actor itself remains editable"), CanEdit(Fixture.Actor));
+	TestFalse(TEXT("Details editing denied"), CanEditComponent(Component));
+	TestFalse(TEXT("zone operations denied"), CanEditZones(Component));
+	const auto Before = Component->Zones;
+	const int32 History = GEditor->Trans->GetQueueLength();
+	TestTrue(TEXT("deliver a stale Apply callback"), Fixture.Click(TEXT("Spatial.Apply")));
+	FVector Drag(70, 0, 0);
+	FRotator Rotation(0, 30, 0);
+	FVector Scale(0, 0.1, 0);
+	TestTrue(TEXT("consume locked drag without moving the actor"), Fixture.Visualizer->HandleInputDelta(nullptr, nullptr, Drag, Rotation, Scale));
+	Fixture.Visualizer->TrackingStopped(nullptr, true);
+	TestFalse(TEXT("no snap"), Fixture.Visualizer->SnapToSurface(FVector::ZeroVector, FVector::ForwardVector, true));
+	Fixture.Visualizer->AddZone(Component, true);
+	Fixture.Visualizer->RemoveZone();
+	if (!TestEqual(TEXT("array length unchanged"), Component->Zones.Num(), Before.Num())) return false;
+	for (int32 Index = 0; Index < Before.Num(); ++Index)
+	{
+		TestTrue(TEXT("no inherited changes"), FDreamSpatialZone::StaticStruct()->CompareScriptStruct(
+			&Before[Index], &Component->Zones[Index], 0));
+	}
+	TestEqual(TEXT("no empty undo records"), GEditor->Trans->GetQueueLength(), History);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSpatialDesignerPermissionTest,
+	"DreamGUI.SpatialDesigner.NativeInstanceScriptAndEditorPermissionsMatchDetails",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamSpatialDesignerPermissionTest::RunTest(const FString&)
+{
+	using namespace DreamSpatialDesigner;
+	DreamSpatialDesignerTests::FPanelFixture Fixture;
+	if (!TestTrue(TEXT("isolated editor panel"), Fixture.Setup())) return false;
+	auto* NativeActor = Fixture.World->SpawnActor<ADreamWorldWidgetActor>();
+	if (!TestNotNull(TEXT("native world widget"), NativeActor)) return false;
+	TestTrue(TEXT("VisibleAnywhere BlueprintReadOnly exposes editable native component"), CanEditComponent(NativeActor->GetWidgetComponent()));
+	auto* Component = Fixture.Component;
+	if (!TestTrue(TEXT("instance-added component editable"), CanEditZones(Component))) return false;
+	{
+		auto& LevelEditor = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
+		const auto DenyComponent = FAreObjectsEditable::CreateLambda([Component](const TArray<TWeakObjectPtr<UObject>>& Objects)
+		{
+			return !Objects.ContainsByPredicate([Component](const TWeakObjectPtr<UObject>& Object) { return Object.Get() == Component; });
+		});
+		LevelEditor.AddEditableObjectPredicate(DenyComponent);
+		ON_SCOPE_EXIT { LevelEditor.RemoveEditableObjectPredicate(DenyComponent.GetHandle()); };
+		TestTrue(TEXT("filter permits the actor"), CanEdit(Fixture.Actor));
+		TestFalse(TEXT("Level Editor predicate vetoes the component"), CanEditZones(Component));
+	}
+	TestTrue(TEXT("permission restored after editor veto removed"), CanEditZones(Component));
+
+	// Only the isolated fixture is modified. Emulate the two creation paths independently of a user map.
+	const EComponentCreationMethod Method = Component->CreationMethod;
+	ON_SCOPE_EXIT { Component->ClearUCSModifiedProperties(); Component->CreationMethod = Method; };
+	Component->CreationMethod = EComponentCreationMethod::UserConstructionScript;
+	TestFalse(TEXT("construction-script-created component cannot retain instance edits"), CanEditComponent(Component));
+	Component->CreationMethod = EComponentCreationMethod::SimpleConstructionScript;
+	TestTrue(TEXT("SCS allows edits by default"), CanEditZones(Component));
+	Component->DetermineUCSModifiedProperties();
+	TestTrue(TEXT("UCS overrides do not lock unrelated component fields"), CanEditComponent(Component));
+	TestFalse(TEXT("script-assigned Zones cannot be changed by custom tools"), CanEditZones(Component));
 	return true;
 }
 

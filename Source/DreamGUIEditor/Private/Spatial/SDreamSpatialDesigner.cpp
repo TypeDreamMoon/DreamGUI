@@ -189,7 +189,30 @@ namespace DreamSpatialDesigner
 
 		bool CanEditTarget() const
 		{
-			return Target.IsValid() && Target->GetOwner() && Target->GetOwner() == SelectedActor();
+			return Target.IsValid() && Target->GetOwner() == Selection() && CanEditComponent(Target.Get());
+		}
+
+		bool CanEditZoneTarget() const
+		{
+			auto* Component = Spatial();
+			return Component && Component->GetOwner() == Selection() && CanEditZones(Component);
+		}
+
+		bool IsPropertyReadOnly(const FPropertyAndParent& Row) const
+		{
+			auto* Component = Target.Get();
+			if (const auto* Zones = Spatial(); Zones && (&Row.Property == ZoneProperty() || Row.ParentProperties.Contains(ZoneProperty())))
+			{
+				return !CanEditZoneTarget();
+			}
+			if (!Component || Component->CreationMethod != EComponentCreationMethod::SimpleConstructionScript)
+			{
+				return false;
+			}
+			TSet<const FProperty*> ScriptProperties;
+			Component->GetUCSModifiedProperties(ScriptProperties);
+			return ScriptProperties.Contains(&Row.Property) || Row.ParentProperties.ContainsByPredicate(
+				[&ScriptProperties](const FProperty* Parent) { return ScriptProperties.Contains(Parent); });
 		}
 
 		UDreamSpatialInteractionComponent* Spatial() const { return Cast<UDreamSpatialInteractionComponent>(Target.Get()); }
@@ -217,7 +240,7 @@ namespace DreamSpatialDesigner
 		FReply AddComponent()
 		{
 			AActor* Actor = SelectedActor();
-			if (Actor && Actor->GetRootComponent())
+			if (Actor && CanEditComponent(Actor->GetRootComponent()))
 			{
 				const FScopedTransaction Transaction(LOCTEXT("Attach", "Add DreamGUI spatial interaction"));
 				Actor->Modify();
@@ -277,7 +300,7 @@ namespace DreamSpatialDesigner
 		FReply Layout(bool bApply)
 		{
 			auto* Component = Spatial();
-			if (!Component || Component->GetOwner() != SelectedActor())
+			if (!CanEditZoneTarget())
 			{
 				return FReply::Handled();
 			}
@@ -401,6 +424,7 @@ namespace DreamSpatialDesigner
 		Args.bHideSelectionTip = true;
 		Details = PropertyEditor.CreateDetailView(Args);
 		Details->SetIsPropertyEditingEnabledDelegate(FIsPropertyEditingEnabled::CreateSP(this, &SDreamSpatialDesigner::CanEditTarget));
+		Details->SetIsPropertyReadOnlyDelegate(FIsPropertyReadOnly::CreateSP(this, &SDreamSpatialDesigner::IsPropertyReadOnly));
 		Args.bAllowSearch = false;
 		Args.bShowOptions = false;
 		LayoutData = MakeShared<FStructOnScope>(FDreamSpatialLayoutSettings::StaticStruct());
@@ -441,8 +465,8 @@ namespace DreamSpatialDesigner
 				})
 				[ SNew(STextBlock).Text(Name) ];
 		};
-		const auto HasZone = [this] { return CanEditTarget() && CurrentIndex() != INDEX_NONE; };
-		const auto HasSpatial = [this] { return CanEditTarget() && Spatial() != nullptr; };
+		const auto HasZone = [this] { return CanEditZoneTarget() && CurrentIndex() != INDEX_NONE; };
+		const auto HasSpatial = [this] { return CanEditZoneTarget(); };
 		ChildSlot.Padding(8)
 		[
 			SNew(SVerticalBox)
@@ -485,7 +509,7 @@ namespace DreamSpatialDesigner
 				[
 					SNew(SButton).Text(LOCTEXT("NewComponent", "+ Interaction"))
 					.ToolTipText(LOCTEXT("NewHelp", "Attach a spatial interaction component with one zone to this actor."))
-					.IsEnabled_Lambda([this] { AActor* Actor = SelectedActor(); return Actor && Actor->GetRootComponent(); })
+					.IsEnabled_Lambda([this] { AActor* Actor = SelectedActor(); return Actor && CanEditComponent(Actor->GetRootComponent()); })
 					.OnClicked(this, &SDreamSpatialDesigner::AddComponent)
 				]
 			]
@@ -526,6 +550,14 @@ namespace DreamSpatialDesigner
 				SNew(STextBlock).AutoWrapText(true)
 				.Text_Lambda([this]
 				{
+					if (Target.IsValid() && !CanEditTarget())
+					{
+						return LOCTEXT("Locked", "Read-only component. Check Level Editor permissions, inheritance and construction scripts.");
+					}
+					if (Spatial() && !CanEditZoneTarget())
+					{
+						return LOCTEXT("ZonesLocked", "Zones are read-only. Check the owning Blueprint and its construction script.");
+					}
 					if (!Visualizer->Status.IsEmpty())
 					{
 						return Visualizer->Status;
