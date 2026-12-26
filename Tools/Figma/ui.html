@@ -1,0 +1,23 @@
+<!doctype html>
+<meta charset="utf-8">
+<style>
+  body { margin: 20px; font: 13px/1.5 system-ui; color: var(--figma-color-text); background: var(--figma-color-bg); }
+  a { display: inline-block; background: #065dcc; padding: 8px 16px; color: white; border-radius: 6px; text-decoration: none; }
+  a[hidden] { display: none; }
+</style>
+<b>DreamGUI · Local export</b>
+<p id="status">Reading selection…</p>
+<a hidden id="save">Save .figma.json</a>
+<script>
+  window.onmessage = event => {
+    const message = event.data.pluginMessage;
+    if (!message) return;
+    document.getElementById("status").textContent = message.status;
+    if (!message.document) return;
+    const file = new Blob([JSON.stringify(message.document, null, 2)], { type: "application/json" });
+    const link = document.getElementById("save");
+    link.download = message.document.frames[0].name.replace(/[\\/:*?"<>|]/g, "_") + ".figma.json";
+    link.href = URL.createObjectURL(file);
+    link.hidden = false;
+  };
+</script>
