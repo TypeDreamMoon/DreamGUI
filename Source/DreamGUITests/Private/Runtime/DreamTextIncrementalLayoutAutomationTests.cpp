@@ -777,6 +777,94 @@ bool FDreamTextIncrementalLayoutInvalidationTest::RunTest(const FString& Paramet
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamTextChangingDigitsTest,
+	"DreamGUI.Text.IncrementalLayout.ChangingDigitsKeepOnlyMatchingPositions",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamTextChangingDigitsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamTextIncrementalLayoutTestLocal;
+	FScopedGameWorld TestWorld;
+	FScopedConsoleInt Incremental(TEXT("DreamGUI.Text.IncrementalLayout"), 1);
+	FScopedConsoleInt Verify(TEXT("DreamGUI.Text.VerifyIncremental"), 1);
+	auto* Font = MakeFileFont(TestWorld.World, TEXT("Roboto-Regular.ttf"));
+	FDreamUITextGeometryCache Cache;
+	FDreamTextLayoutInput In = MakeInput(Font, TEXT(""), 460.0f);
+	In.bAllowLigatures = true;
+	auto Check = [&](const FString& Content) -> int64
+	{
+		In.Content = Content;
+		Cache.SetLayoutInput(In);
+		const uint64 OldGeneration = Cache.GetDisplayList().Generation;
+		FDreamTextLayoutEngine::ResetStats();
+		if (!TestTrue(TEXT("The edit dirtied the cache"), Cache.EnsureLayout()))return 0;
+		const auto Stats = FDreamTextLayoutEngine::GetStats();
+		const auto& Actual = Cache.GetDisplayList();
+		TestTrue(TEXT("Each edit advances the display list generation"), Actual.Generation != OldGeneration);
+		TestEqual(TEXT("No verification fallback"), Stats.VerifyMismatches, int64(0));
+		FDreamTextDisplayList Expected;
+		FDreamTextLayoutEngine::Layout(In, Expected);
+		FString Diff;
+		if (!FDreamTextLayoutEngine::DebugCompareDisplayLists(Actual, Expected, Diff))
+		{
+			AddError(FString::Printf(TEXT("Counter '%s' differs from a fresh layout in %s"), *Content, *Diff));
+		}
+		return Stats.DigitEditsReused;
+	};
+	// Include carries, alignment, whitespace and the same punctuation used in formatted rows.
+	for (const bool bRow : {false, true})
+	{
+		In.ParagraphHAlign = bRow ? EDreamUITextParagraphHorizontalAlign::Left : EDreamUITextParagraphHorizontalAlign::Center;
+		int64 Reused = 0;
+		for (int32 Value = 983; Value < 1024; ++Value)
+		{
+			const uint64 PreviousStamp = Cache.GetDisplayList().LineStamps.IsEmpty() ? 0 : Cache.GetDisplayList().LineStamps[0];
+			if (Value == 990)
+			{
+				In.Color = FColor::Cyan;
+				TestFalse(TEXT("A paint change by itself needs no layout"), Cache.SetLayoutInput(In));
+			}
+			if (Value == 1000)In.Color = FColor::Yellow;
+			Reused += Check(bRow ? FString::Printf(TEXT("  %06d  /  Count  +%02d"), Value, Value % 97)
+				: FString::Printf(TEXT("%05d"), Value));
+			if (TestEqual(TEXT("The label fits on one line"), Cache.GetDisplayList().LineStamps.Num(), 1))
+			{
+				TestTrue(TEXT("The changed line has a fresh stamp"), Cache.GetDisplayList().LineStamps[0] != PreviousStamp);
+			}
+		}
+		TestTrue(bRow ? TEXT("Reused formatted rows") : TEXT("Reused counters"), Reused > 10);
+	}
+
+	Check(TEXT("01234"));
+	Check(TEXT("01235"));
+	In.Width = 23.0f;
+	TestEqual(TEXT("A resize cannot reuse a counter"), Check(TEXT("01236")), int64(0));
+	TestEqual(TEXT("Do not reuse multiple lines"), Check(TEXT("01237")), int64(0));
+	TestEqual(TEXT("Still wrapped"), Check(TEXT("01238")), int64(0));
+	In.Width = 460.0f;
+	Check(TEXT("01239"));
+	Check(TEXT("01240"));
+	Cache.MarkDirty();
+	TestEqual(TEXT("An atlas notification drops the previous line"), Check(TEXT("01241")), int64(0));
+	In.FontSize += 4.0f;
+	TestEqual(TEXT("The font size changed"), Check(TEXT("01242")), int64(0));
+	TestEqual(TEXT("Letters are not digit replacements"), Check(TEXT("A1242")), int64(0));
+	In.FlowDirection = EDreamTextFlowDirection::RightToLeft;
+	TestEqual(TEXT("No right to left shortcut"), Check(TEXT("A1243")), int64(0));
+	In.FlowDirection = EDreamTextFlowDirection::Auto;
+	In.bRichText = true;
+	Check(TEXT("<b>37</b>"));
+	Check(TEXT("<b>38</b>"));
+	TestEqual(TEXT("Markup uses full layout"), Check(TEXT("<b>39</b>")), int64(0));
+	In.bRichText = false;
+	Check(TEXT("01201"));
+	Check(TEXT("01202"));
+	Incremental.Set(0);
+	TestEqual(TEXT("The opt out is honored"), Check(TEXT("01203")), int64(0));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamTextIncrementalLayoutCacheTest,
 	"DreamGUI.Text.IncrementalLayout.TheGeometryCacheKeepsALayoutWhenAskedOrWhenALongTextChangesTwiceInARow",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
