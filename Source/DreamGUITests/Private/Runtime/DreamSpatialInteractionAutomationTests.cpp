@@ -6,6 +6,7 @@
 #include "Components/BoxComponent.h"
 #include "Core/Components/DreamCanvas.h"
 #include "Core/Components/DreamRectBlock.h"
+#include "Core/Components/DreamText.h"
 #include "Core/DreamUserWidget.h"
 #include "DreamScopedWorld.h"
 #include "DreamUserWidgetTestTypes.h"
@@ -113,6 +114,8 @@ bool FDreamSpatialInteractionContextTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("component"), Interaction)) return false;
 	FDreamSpatialZone Zone;
 	Zone.Id = TEXT("Paint");
+	Zone.bContextOnLeft = true;
+	Interaction->ContextCloseLabel = FText::FromString(TEXT("Dismiss"));
 	auto& Swatch = Zone.ContextActions.AddDefaulted_GetRef();
 	Swatch.Id = TEXT("Blue");
 	Swatch.Color = FLinearColor::Blue;
@@ -162,6 +165,13 @@ bool FDreamSpatialInteractionContextTest::RunTest(const FString& Parameters)
 		UDreamEventSystem::ExecuteEvent_OnPointerClick(Menu->GetChildren()[0], Pointer);
 		return true;
 	};
+	if (auto* Menu = Interaction->GetContextWidget(); Menu && Menu->GetChildrenCount() == 2)
+	{
+		TestTrue(TEXT("opens to the left"), Menu->GetWorldLocation().Y < Root->GetWorldLocation().Y);
+		auto* Close = Menu->GetChildren()[1];
+		const auto* Caption = Close->GetChildrenCount() ? Close->GetChildren()[0]->GetVisual<UDreamText>() : nullptr;
+		TestTrue(TEXT("custom close caption"), Caption && Caption->GetText().EqualTo(Interaction->ContextCloseLabel));
+	}
 	if (!Choose()) return false;
 	TestEqual(TEXT("context reports zone"), SelectedZone, Zone.Id);
 	TestEqual(TEXT("context reports action"), SelectedAction, Swatch.Id);

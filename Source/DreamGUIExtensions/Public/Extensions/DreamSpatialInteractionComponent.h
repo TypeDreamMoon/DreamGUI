@@ -66,6 +66,10 @@ struct DREAMGUIEXTENSIONS_API FDreamSpatialZone
 	/** Right click or hold opens this menu. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spatial", meta = (TitleProperty = "Id"))
 	TArray<FDreamSpatialAction> ContextActions;
+
+	/** Open toward negative local Y when space on the right is reserved. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spatial")
+	bool bContextOnLeft = false;
 };
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FDreamSpatialZoneEvent, FName, ZoneId, FName, Action, UDreamPointerEventData*, Pointer);
@@ -94,6 +98,10 @@ public:
 	/** Optional font for built-in captions and menu rows, including localized labels. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spatial")
 	TObjectPtr<UDreamUIFontData_BaseObject> LabelFont;
+
+	/** Optional text override for projects with their own language switcher. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spatial")
+	FText ContextCloseLabel;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Spatial", meta = (TitleProperty = "Id"))
 	TArray<FDreamSpatialZone> Zones;

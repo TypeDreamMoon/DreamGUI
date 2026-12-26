@@ -567,7 +567,8 @@ bool UDreamSpatialInteractionComponent::ShowZoneContext(FName ZoneId)
 		return false;
 	}
 	FTransform World = Panel->GetComponentTransform();
-	World.SetLocation(World.TransformPosition(FVector(-2, Panel->GetDrawSize().X * 0.5 + 122, 0)));
+	const double Side = Zones[Index].bContextOnLeft ? -1.0 : 1.0;
+	World.SetLocation(World.TransformPosition(FVector(-2, Side * (Panel->GetDrawSize().X * 0.5 + 122), 0)));
 	return OpenMenu(ZoneId, Panel, NAME_None, World, Zones[Index].ContextActions);
 }
 
@@ -609,7 +610,7 @@ bool UDreamSpatialInteractionComponent::OpenMenu(FName ZoneId, USceneComponent* 
 		return false;
 	}
 	auto& Close = Rows.AddDefaulted_GetRef();
-	Close.Label = NSLOCTEXT("DreamSpatialInteraction", "CloseMenu", "Close");
+	Close.Label = ContextCloseLabel.IsEmpty() ? NSLOCTEXT("DreamSpatialInteraction", "CloseMenu", "Close") : ContextCloseLabel;
 	Close.Color = FLinearColor(0.017f, 0.024f, 0.04f);
 	constexpr double Pitch = 54;
 	auto* NewMenu = CreatePanel(World, FVector2D(220, Rows.Num() * Pitch), UDreamUserWidget::StaticClass());
