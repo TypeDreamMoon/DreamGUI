@@ -30,7 +30,12 @@
 #include "WorkspaceMenuStructureModule.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
+#include "Core/Components/DreamCanvas.h"
+#include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIManager.h"
 #include "Input/HittestGrid.h"
+#include "InputCoreTypes.h"
+#include "Misc/ScopeExit.h"
 #include "Misc/AutomationTest.h"
 #include "Rendering/DrawElements.h"
 #include "Types/PaintArgs.h"
@@ -95,11 +100,11 @@ namespace DreamProfilerPanel
 
 		void Construct(const FArguments&)
 		{
+			ObservedSession = FRecorder::GetSessionId();
 			ChildSlot.Padding(8)
 			[
 				SNew(SVerticalBox)
-				+ SVerticalBox::Slot().AutoHeight()[ CaptureControls() ]
-				+ SVerticalBox::Slot().AutoHeight().Padding(0, 7)[ FrameStrip() ]
+				+ SVerticalBox::Slot().AutoHeight()[ SAssignNew(ControlBar, SBox)[ SessionControls() ] ]
 				+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 8)
 				[
 					SNew(STextBlock).Text_Lambda([this] { return ProcessText; }).AutoWrapText(true)
@@ -141,6 +146,7 @@ namespace DreamProfilerPanel
 	private:
 #if WITH_DEV_AUTOMATION_TESTS
 		friend class FDreamProfilerPanelTest;
+		friend class FDreamProfilerSessionTest;
 		friend FCaptureWidgets CaptureWidgets(bool bBatches);
 		bool bIsolated = false;
 #endif
@@ -167,6 +173,7 @@ namespace DreamProfilerPanel
 		FText Summary;
 		FText ProcessText;
 		FText HeatTitle;
+		TSharedPtr<SBox> ControlBar;
 		TSharedPtr<STimeline> Timeline;
 		TSharedPtr<SHeatmap> Heatmap;
 		TSharedPtr<SHeaderRow> Header;
@@ -193,11 +200,29 @@ namespace DreamProfilerPanel
 			return Editor;
 		}
 
-		TSharedRef<SWidget> WorldMenu()
+		// An input gesture or menu can outlive both its recording and the panel's next refresh.
+		// Compare the token captured by the control and the session represented by the visible data.
+		bool AcceptSession(uint64 Expected)
 		{
+			if (Expected == ObservedSession && Expected == FRecorder::GetSessionId()) return true;
+			Refresh();
+			Message = LOCTEXT("Replaced", "Recording changed. The previous action was cancelled.");
+			return false;
+		}
+
+		TSharedRef<SWidget> SessionControls()
+		{
+			return SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[ CaptureControls(ObservedSession) ]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0, 7)[ FrameStrip(ObservedSession) ];
+		}
+
+		TSharedRef<SWidget> WorldMenu(uint64 Expected)
+		{
+			if (!AcceptSession(Expected)) return SNew(STextBlock).Text(Message);
 			FMenuBuilder Menu(true, nullptr);
 			Menu.AddMenuEntry(LOCTEXT("Automatic", "Automatic (prefer PIE)"), FText::GetEmpty(), FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::ChooseWorld, TWeakObjectPtr<UWorld>())));
+				FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::ChooseWorld, Expected, TWeakObjectPtr<UWorld>())));
 			if (GEngine)
 			{
 				for (const FWorldContext& Context : GEngine->GetWorldContexts())
@@ -206,20 +231,22 @@ namespace DreamProfilerPanel
 					if (IsCandidate(World))
 					{
 						Menu.AddMenuEntry(WorldLabel(World), FText::FromString(World->GetPathName()), FSlateIcon(),
-							FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::ChooseWorld, TWeakObjectPtr<UWorld>(World))));
+							FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::ChooseWorld, Expected, TWeakObjectPtr<UWorld>(World))));
 					}
 				}
 			}
 			return Menu.MakeWidget();
 		}
 
-		void ChooseWorld(TWeakObjectPtr<UWorld> World)
+		void ChooseWorld(uint64 Expected, TWeakObjectPtr<UWorld> World)
 		{
+			if (!AcceptSession(Expected) || FRecorder::GetWorld()) return;
 			PreferredWorld = World;
 		}
 
-		FReply Record()
+		FReply Record(uint64 Expected)
 		{
+			if (!AcceptSession(Expected) || FRecorder::GetWorld()) return FReply::Handled();
 			UWorld* World = TargetWorld();
 			if (!IsCandidate(World) || !FRecorder::Start(World, 120, FreezeMs))
 			{
@@ -234,8 +261,9 @@ namespace DreamProfilerPanel
 			return FReply::Handled();
 		}
 
-		FReply TogglePause()
+		FReply TogglePause(uint64 Expected)
 		{
+			if (!AcceptSession(Expected) || !FRecorder::GetWorld()) return FReply::Handled();
 			if (FRecorder::IsPaused())
 			{
 				FRecorder::Resume();
@@ -249,16 +277,18 @@ namespace DreamProfilerPanel
 			return FReply::Handled();
 		}
 
-		FReply EndCapture()
+		FReply EndCapture(uint64 Expected)
 		{
+			if (!AcceptSession(Expected) || !FRecorder::GetWorld()) return FReply::Handled();
 			FRecorder::Stop();
 			OwnedSession = 0;
 			Refresh();
 			return FReply::Handled();
 		}
 
-		void SetThreshold(double Ms)
+		void SetThreshold(double Ms, uint64 Expected)
 		{
+			if (!AcceptSession(Expected)) return;
 			FreezeMs = Ms;
 			if (FRecorder::GetWorld())
 			{
@@ -267,20 +297,22 @@ namespace DreamProfilerPanel
 			Timeline->SetSamples(Samples, Selected, FreezeMs);
 		}
 
-		TSharedRef<SWidget> ExportMenu()
+		TSharedRef<SWidget> ExportMenu(uint64 Expected)
 		{
+			if (!AcceptSession(Expected) || !Sample) return SNew(STextBlock).Text(Message);
 			FMenuBuilder Menu(true, nullptr);
 			Menu.AddMenuEntry(LOCTEXT("Single", "Selected frame · JSON"), LOCTEXT("SingleHint", "All records in the displayed frame, regardless of filters."), FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::Export, true)));
+				FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::Export, Expected, Sample)));
 			Menu.AddMenuEntry(LOCTEXT("All", "Recorder history · JSON"), LOCTEXT("AllHint", "All frames in the recorder at export time."), FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::Export, false)));
+				FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::Export, Expected, FFrame())));
 			return Menu.MakeWidget();
 		}
 
-		void Export(bool bSingle)
+		void Export(uint64 Expected, FFrame Pinned)
 		{
+			if (!AcceptSession(Expected)) return;
 			FString Path;
-			const bool bSaved = bSingle ? (Sample && FRecorder::ExportFrameJson(*Sample, Path)) : FRecorder::ExportJson(Path);
+			const bool bSaved = Pinned ? FRecorder::ExportFrameJson(*Pinned, Path) : FRecorder::ExportJson(Path);
 			ExportPath = bSaved ? Path : FString();
 			Message = bSaved ? FText::FromString(Path) : LOCTEXT("ExportFailed", "Export failed. Check history and write access to Saved/DreamGUI/Profiler.");
 		}
@@ -293,7 +325,7 @@ namespace DreamProfilerPanel
 			return Sample ? LOCTEXT("Stopped", "Stopped") : LOCTEXT("Idle", "Idle");
 		}
 
-		TSharedRef<SWidget> CaptureControls()
+		TSharedRef<SWidget> CaptureControls(uint64 Expected)
 		{
 			return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().FillWidth(1).Padding(0, 0, 5, 0)
@@ -301,7 +333,7 @@ namespace DreamProfilerPanel
 				SNew(SComboButton)
 				.IsEnabled_Lambda([] { return !FRecorder::GetWorld(); })
 				.ToolTipText(LOCTEXT("ChooseWorld", "Choose a world before recording. Stop to switch worlds."))
-				.OnGetMenuContent(this, &SDreamProfiler::WorldMenu)
+				.OnGetMenuContent(this, &SDreamProfiler::WorldMenu, Expected)
 				.ButtonContent()
 				[
 					SNew(STextBlock).Text_Lambda([this] { return WorldLabel(TargetWorld()); })
@@ -313,19 +345,19 @@ namespace DreamProfilerPanel
 				SNew(SButton).ButtonStyle(FAppStyle::Get(), "PrimaryButton").Text(LOCTEXT("Record", "Record"))
 				.ToolTipText(LOCTEXT("RecordHint", "Start a new 120-frame history, replacing any previous recording."))
 				.IsEnabled_Lambda([this] { return !FRecorder::GetWorld() && IsCandidate(TargetWorld()); })
-				.OnClicked(this, &SDreamProfiler::Record)
+				.OnClicked(this, &SDreamProfiler::Record, Expected)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0)
 			[
 				SNew(SButton).Text_Lambda([] { return FRecorder::IsPaused() ? LOCTEXT("Resume", "Resume") : LOCTEXT("Pause", "Pause"); })
 				.IsEnabled_Lambda([] { return FRecorder::IsRecording() || FRecorder::IsPaused(); })
-				.OnClicked(this, &SDreamProfiler::TogglePause)
+				.OnClicked(this, &SDreamProfiler::TogglePause, Expected)
 			]
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SButton).Text(LOCTEXT("Stop", "Stop")).IsEnabled_Lambda([] { return FRecorder::GetWorld() != nullptr; })
 				.ToolTipText(LOCTEXT("StopHint", "Detach from the world and retain the history for inspection."))
-				.OnClicked(this, &SDreamProfiler::EndCapture)
+				.OnClicked(this, &SDreamProfiler::EndCapture, Expected)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(12, 0, 4, 0)
 			[
@@ -336,7 +368,7 @@ namespace DreamProfilerPanel
 				SNew(SSpinBox<double>).MinDesiredWidth(62).MinValue(0.).MaxValue(60000.).MaxSliderValue(200.)
 				.Delta(.1).MaxFractionalDigits(2).Value_Lambda([this] { return FreezeMs; })
 				.ToolTipText(LOCTEXT("FreezeHint", "Pause when the manager delta reaches this many milliseconds. Zero disables the trigger."))
-				.OnValueChanged(this, &SDreamProfiler::SetThreshold)
+				.OnValueChanged(this, &SDreamProfiler::SetThreshold, Expected)
 			]
 			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 12, 0)
 			[
@@ -345,12 +377,12 @@ namespace DreamProfilerPanel
 			+ SHorizontalBox::Slot().AutoWidth()
 			[
 				SNew(SComboButton).IsEnabled_Lambda([this] { return Sample.IsValid(); })
-				.OnGetMenuContent(this, &SDreamProfiler::ExportMenu)
+				.OnGetMenuContent(this, &SDreamProfiler::ExportMenu, Expected)
 				.ButtonContent()[ SNew(STextBlock).Text(LOCTEXT("Export", "Export")) ]
 			];
 		}
 
-		TSharedRef<SWidget> FrameStrip()
+		TSharedRef<SWidget> FrameStrip(uint64 Expected)
 		{
 			return SNew(SVerticalBox)
 			+ SVerticalBox::Slot().AutoHeight().Padding(0, 2, 0, 5)
@@ -371,26 +403,26 @@ namespace DreamProfilerPanel
 				[
 					SNew(SButton).Text(LOCTEXT("Previous", "‹")).ToolTipText(LOCTEXT("PrevHint", "Previous frame"))
 					.IsEnabled_Lambda([this] { return Selected > 0; })
-					.OnClicked_Lambda([this] { PickFrame(Selected - 1); return FReply::Handled(); })
+					.OnClicked_Lambda([this, Expected] { PickFrame(Selected - 1, Expected); return FReply::Handled(); })
 				]
 				+ SHorizontalBox::Slot().AutoWidth().Padding(3, 0)
 				[
 					SNew(SButton).Text(LOCTEXT("Next", "›")).ToolTipText(LOCTEXT("NextHint", "Next frame"))
 					.IsEnabled_Lambda([this] { return Samples.IsValidIndex(Selected + 1); })
-					.OnClicked_Lambda([this] { PickFrame(Selected + 1); return FReply::Handled(); })
+					.OnClicked_Lambda([this, Expected] { PickFrame(Selected + 1, Expected); return FReply::Handled(); })
 				]
 				+ SHorizontalBox::Slot().AutoWidth()
 				[
 					SNew(SButton).Text(LOCTEXT("Latest", "Latest"))
 					.ToolTipText(LOCTEXT("LatestHint", "Show the newest frame in recorder history without resuming."))
 					.IsEnabled_Lambda([this] { return Sample.IsValid(); })
-					.OnClicked_Lambda([this] { bReviewing = false; Refresh(); return FReply::Handled(); })
+					.OnClicked_Lambda([this, Expected] { if (AcceptSession(Expected)) { bReviewing = false; Refresh(); } return FReply::Handled(); })
 				]
 			]
 			+ SVerticalBox::Slot().AutoHeight()
 			[
 				SNew(SOverlay)
-				+ SOverlay::Slot()[ SAssignNew(Timeline, STimeline).OnPick(this, &SDreamProfiler::PickFrame) ]
+				+ SOverlay::Slot()[ SAssignNew(Timeline, STimeline).OnPick(this, &SDreamProfiler::PickFrame, Expected) ]
 				+ SOverlay::Slot().HAlign(HAlign_Center).VAlign(VAlign_Center)
 				[
 					SNew(STextBlock).AutoWrapText(true)
@@ -420,11 +452,12 @@ namespace DreamProfilerPanel
 				+ SHorizontalBox::Slot().FillWidth(1)
 				[
 					SNew(STextBlock).ColorAndOpacity(FSlateColor::UseSubduedForeground())
-					.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+					.ToolTipText(LOCTEXT("RecorderCost", "Recorder measures snapshot collection and retention after submission. KiB includes owned buffers and spare capacity. Instrumentation hooks and editor work are outside this time."))
+					.AutoWrapText(true)
 					.Text_Lambda([this]
 					{
-						return Sample ? FText::FromString(FString::Printf(TEXT("Layout  %.3f ms (%d)     Canvas  %.3f ms     Submit  %.3f ms"),
-							Sample->LayoutMs, Sample->LayoutPasses, Sample->CanvasMs, Sample->SubmitMs))
+						return Sample ? FText::FromString(FString::Printf(TEXT("Layout  %.3f ms (%d)     Canvas  %.3f ms     Submit  %.3f ms     Recorder  %.3f ms · %.1f KiB"),
+							Sample->LayoutMs, Sample->LayoutPasses, Sample->CanvasMs, Sample->SubmitMs, Sample->CaptureMs, Sample->StorageBytes / 1024.))
 							: LOCTEXT("TimelineHelp", "Drag to pause and inspect · Set freeze to 0 to disable");
 					})
 				]
@@ -440,6 +473,10 @@ namespace DreamProfilerPanel
 			if (ObservedSession != FRecorder::GetSessionId())
 			{
 				ObservedSession = FRecorder::GetSessionId();
+				// Rebind to the new session. Outstanding events on the old controls still carry their original token.
+				ControlBar->SetContent(SessionControls());
+				ExportPath.Reset();
+				Message = FText::GetEmpty();
 				CanvasPath.Reset();
 				bReviewing = false;
 			}
@@ -468,9 +505,9 @@ namespace DreamProfilerPanel
 			bReviewing = true;
 		}
 
-		void PickFrame(int32 Index)
+		void PickFrame(int32 Index, uint64 Expected)
 		{
-			if (!Samples.IsValidIndex(Index)) return;
+			if (!AcceptSession(Expected) || !Samples.IsValidIndex(Index)) return;
 			PauseForInspection();
 			ShowFrame(Index);
 		}
@@ -515,20 +552,21 @@ namespace DreamProfilerPanel
 		{
 			FMenuBuilder Menu(true, nullptr);
 			Menu.AddMenuEntry(LOCTEXT("AllCanvases", "All canvases"), FText::GetEmpty(), FSlateIcon(),
-				FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::ChooseCanvas, FString())));
+				FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::ChooseCanvas, ObservedSession, FString())));
 			if (Sample)
 			{
 				for (const auto& C : Sample->Canvases)
 				{
 					Menu.AddMenuEntry(FText::FromString(C.Name + TEXT("   ·   ") + C.Mode), FText::FromString(C.Path + TEXT("\n") + C.ObjectPath), FSlateIcon(),
-						FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::ChooseCanvas, C.ObjectPath)));
+						FUIAction(FExecuteAction::CreateSP(this, &SDreamProfiler::ChooseCanvas, ObservedSession, C.ObjectPath)));
 				}
 			}
 			return Menu.MakeWidget();
 		}
 
-		void ChooseCanvas(FString Path)
+		void ChooseCanvas(uint64 Expected, FString Path)
 		{
+			if (!AcceptSession(Expected)) return;
 			CanvasPath = MoveTemp(Path);
 			Populate();
 		}
@@ -688,7 +726,7 @@ namespace DreamProfilerPanel
 
 		void Inspect(FItem Item, ESelectInfo::Type)
 		{
-			if (Item && (Item->Frame != Sample || Item->Page != Page)) return;
+			if (Item && (!AcceptSession(ObservedSession) || Item->Frame != Sample || Item->Page != Page || !Rows.Contains(Item))) return;
 			Focus = Item;
 			if (Focus)
 			{
@@ -701,7 +739,7 @@ namespace DreamProfilerPanel
 
 		void DrillDown(FItem Item)
 		{
-			if (Item && Item->Frame == Sample && Item->Page == EPage::Views)
+			if (Item && AcceptSession(ObservedSession) && Item->Frame == Sample && Item->Page == EPage::Views && Page == EPage::Views && Rows.Contains(Item))
 			{
 				CanvasPath = Sample->Canvases[Item->Index].ObjectPath;
 				SearchBox->SetText(FText::GetEmpty());
@@ -772,7 +810,7 @@ namespace DreamProfilerPanel
 
 		void PickWidget(int32 Id)
 		{
-			if (!Sample || !Sample->Widgets.IsValidIndex(Id)) return;
+			if (!AcceptSession(ObservedSession) || !Sample || !Sample->Widgets.IsValidIndex(Id)) return;
 			PauseForInspection();
 			SearchBox->SetText(FText::GetEmpty());
 			if (Page != EPage::Widgets) SetPage(EPage::Widgets);
@@ -965,6 +1003,84 @@ namespace DreamProfilerPanel
 		return { Panel, Panel->Timeline.ToSharedRef(), Panel->List.ToSharedRef(), Panel->Heatmap.ToSharedRef() };
 	}
 
+	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamProfilerSessionTest,
+		"DreamGUI.Profiler.Panel.RejectsReplacedRecording",
+		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+	bool FDreamProfilerSessionTest::RunTest(const FString&)
+	{
+		if (!TestTrue(TEXT("Slate is available"), FSlateApplication::IsInitialized())) return false;
+		if (!TestTrue(TEXT("No user's capture"), !FRecorder::GetWorld() && FRecorder::GetHistory().IsEmpty())) return false;
+		UWorld* World = UWorld::CreateWorld(EWorldType::Game, false);
+		if (!TestNotNull(TEXT("Isolated game world"), World)) return false;
+		ON_SCOPE_EXIT { World->DestroyWorld(false); };
+		auto* Manager = UDreamUIManagerWorldSubsystem::GetInstance(World);
+		if (!TestNotNull(TEXT("Manager"), Manager)) return false;
+		auto* Root = NewObject<UDreamWidget>(World, NAME_None, RF_Transient);
+		Root->SetWidth(300.f);
+		Root->SetHeight(200.f);
+		Root->OnRegister();
+		ON_SCOPE_EXIT { if (IsValid(Root)) Root->DestroyWidget(); };
+		auto* Canvas = Root->AddComponent<UDreamCanvas>();
+		if (!TestNotNull(TEXT("Canvas"), Canvas)) return false;
+		Canvas->SetRenderMode(EDreamRenderMode::WorldSpace);
+		ON_SCOPE_EXIT { FRecorder::Stop(); FRecorder::Clear(); };
+
+		auto Restart = [World, Manager]
+		{
+			if (!FRecorder::Start(World, 4, 60.)) return false;
+			Manager->Tick(.016f);
+			Manager->SubmitCanvasDrawCall();
+			return FRecorder::IsRecording() && !FRecorder::GetHistory().IsEmpty();
+		};
+		if (!TestTrue(TEXT("First session"), Restart())) return false;
+		const auto Panel = SNew(SDreamProfiler);
+		Panel->SetPage(EPage::Views);
+		if (!TestTrue(TEXT("A real canvas row"), !Panel->Rows.IsEmpty())) return false;
+		const uint64 Original = Panel->ObservedSession;
+		const auto OldChart = Panel->Timeline.ToSharedRef();
+		const auto OldFrame = Panel->Sample;
+		const auto OldRow = Panel->Rows[0];
+		// Use the original widget's delegate, not a call with the new session ID.
+		const FGeometry Geometry = FGeometry::MakeRoot(FVector2D(100, 50), FSlateLayoutTransform());
+		const TSet<FKey> Buttons{ EKeys::LeftMouseButton };
+		const FPointerEvent Click(0, FVector2D(10, 10), FVector2D(10, 10), Buttons, EKeys::LeftMouseButton, 0.f, FModifierKeysState());
+
+		if (!TestTrue(TEXT("External restart before the next panel tick"), Restart())) return false;
+		OldChart->OnMouseButtonDown(Geometry, Click);
+		TestTrue(TEXT("Click refreshed instead of pausing"), Panel->Sample == FRecorder::GetHistory().Last() && FRecorder::IsRecording());
+		OldChart->OnMouseButtonDown(Geometry, Click);
+		Panel->Inspect(OldRow, ESelectInfo::OnMouseClick);
+		Panel->DrillDown(OldRow);
+		Panel->ChooseCanvas(Original, TEXT("Old menu item"));
+		TestTrue(TEXT("Stale chart, row and menu ignored after refresh"), FRecorder::IsRecording() && !Panel->Focus &&
+			Panel->Page == EPage::Views && Panel->CanvasPath.IsEmpty());
+
+		Panel->Export(Original, OldFrame);
+		TestTrue(TEXT("No selected-frame export from a stale menu"), Panel->ExportPath.IsEmpty());
+		Panel->Export(Original, FFrame());
+		TestTrue(TEXT("No history export from a stale menu"), Panel->ExportPath.IsEmpty());
+		Panel->SetThreshold(1., Original);
+		Panel->TogglePause(Original);
+		Panel->EndCapture(Original);
+		TestTrue(TEXT("Old controls leave the new recording unchanged"), FRecorder::IsRecording() && FRecorder::GetFreezeMs() == 60.);
+
+		if (!TestTrue(TEXT("New canvas row"), !Panel->Rows.IsEmpty())) return false;
+		const auto BeforeRestart = Panel->Rows[0];
+		if (!TestTrue(TEXT("Restart while clicking a row"), Restart())) return false;
+		Panel->Inspect(BeforeRestart, ESelectInfo::OnMouseClick);
+		TestTrue(TEXT("Row refreshed without pausing"), FRecorder::IsRecording() && !Panel->Focus && Panel->Sample == FRecorder::GetHistory().Last());
+		if (!TestTrue(TEXT("Restart while clicking the map"), Restart())) return false;
+		Panel->PickWidget(0);
+		TestTrue(TEXT("Heatmap refreshed without pausing"), FRecorder::IsRecording() && Panel->Sample == FRecorder::GetHistory().Last());
+
+		Panel->Timeline->OnMouseButtonDown(Geometry, Click);
+		TestTrue(TEXT("Fresh chart still pauses"), FRecorder::IsPaused());
+		Panel->TogglePause(Panel->ObservedSession);
+		TestTrue(TEXT("Fresh controls still resume"), FRecorder::IsRecording());
+		return true;
+	}
+
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamProfilerPanelTest,
 		"DreamGUI.Profiler.Panel.ScrubFilterInspectAndPaint",
 		EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -1023,11 +1139,11 @@ namespace DreamProfilerPanel
 		TestEqual(TEXT("Left edge"), Chart->IndexAt(-1, 40), 0);
 		TestEqual(TEXT("Right edge"), Chart->IndexAt(40, 40), 1);
 		TestEqual(TEXT("Zero width"), Chart->IndexAt(0, 0), INDEX_NONE);
-		Panel->PickFrame(0);
+		Panel->PickFrame(0, Panel->ObservedSession);
 		TestTrue(TEXT("First sample has no widgets"), Panel->Rows.IsEmpty());
 		TestTrue(TEXT("Unavailable counter interval"), Panel->ProcessText.ToString().Contains(TEXT("Counters unavailable")));
 		TestTrue(TEXT("Missing GPU sample"), Panel->ProcessText.ToString().Contains(TEXT("GPU  unavailable")));
-		Panel->PickFrame(1);
+		Panel->PickFrame(1, Panel->ObservedSession);
 		TestTrue(TEXT("Stream bytes"), Panel->ProcessText.ToString().Contains(TEXT("2048 B")));
 		TestTrue(TEXT("Whole app GPU frame"), Panel->ProcessText.ToString().Contains(TEXT("8.25 ms")));
 		if (!TestEqual(TEXT("All widgets"), Panel->Rows.Num(), 3)) return false;
@@ -1042,16 +1158,16 @@ namespace DreamProfilerPanel
 		Panel->UpdateHeatmap();
 		TestEqual(TEXT("Hits summed over overlapping bounds"), Panel->Heatmap->CoverageAt(FVector2D(120, 50)), 3);
 		Panel->Metric = EMetric::CPU;
-		Panel->ChooseCanvas(TEXT("/Missing/HUD"));
+		Panel->ChooseCanvas(Panel->ObservedSession, TEXT("/Missing/HUD"));
 		TestTrue(TEXT("A missing canvas never falls back to another canvas"), Panel->Rows.IsEmpty());
-		Panel->ChooseCanvas(TEXT("/Right/HUD"));
+		Panel->ChooseCanvas(Panel->ObservedSession, TEXT("/Right/HUD"));
 		TestEqual(TEXT("Unique canvas by path"), Panel->Rows.Num(), 1);
-		Panel->ChooseCanvas(FString());
+		Panel->ChooseCanvas(Panel->ObservedSession, FString());
 		Panel->SetPage(EPage::Views);
 		if (!TestEqual(TEXT("Both canvas views"), Panel->Rows.Num(), 2)) return false;
 		Panel->DrillDown(Panel->Rows[0]);
 		TestEqual(TEXT("Drill down into one canvas"), Panel->Rows.Num(), 2);
-		Panel->ChooseCanvas(FString());
+		Panel->ChooseCanvas(Panel->ObservedSession, FString());
 		Panel->SetPage(EPage::Invalidations);
 		TestEqual(TEXT("Only dirty rows"), Panel->Rows.Num(), 1);
 		Panel->SetPage(EPage::Hits);

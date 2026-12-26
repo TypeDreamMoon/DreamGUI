@@ -53,8 +53,8 @@ namespace DreamProfilerPanel
 			return LOCTEXT("PickFrame", "Click or drag to pause and inspect a frame.");
 		}
 		const FDreamUIProfileFrame& Sample = *Samples[Hover];
-		return FText::FromString(FString::Printf(TEXT("#%llu   %s\nDelta %.2f ms   UI tick %.3f ms\nLayout %.3f ms   Canvas %.3f ms   Submit %.3f ms"),
-			Sample.FrameNumber, *Sample.WorldName, Sample.DeltaMs, Sample.TickMs, Sample.LayoutMs, Sample.CanvasMs, Sample.SubmitMs));
+		return FText::FromString(FString::Printf(TEXT("#%llu   %s\nDelta %.2f ms   UI tick %.3f ms\nLayout %.3f ms   Canvas %.3f ms   Submit %.3f ms\nRecorder %.3f ms   %.1f KiB"),
+			Sample.FrameNumber, *Sample.WorldName, Sample.DeltaMs, Sample.TickMs, Sample.LayoutMs, Sample.CanvasMs, Sample.SubmitMs, Sample.CaptureMs, Sample.StorageBytes / 1024.));
 	}
 
 	FReply STimeline::OnMouseButtonDown(const FGeometry& Geometry, const FPointerEvent& Event)
