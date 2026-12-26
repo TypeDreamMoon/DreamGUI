@@ -8,6 +8,7 @@
 #include "Text/DreamUIDiagnostics.h"
 #include "Text/DreamUITextWriteBack.h"
 #include "Text/DreamUITimelineWriteBack.h"
+#include "Text/DreamUIVisualStateWriteBack.h"
 
 #include "Animation/DreamUIAnimEventTrack.h"
 #include "Animation/DreamWidgetAnimation.h"
@@ -528,6 +529,70 @@ bool FDreamUITimelineDragWrittenOnceTest::RunTest(const FString&)
 	const TArray<TPair<int32, double>> Keys = KeysOf(Footer, 0);
 	TestTrue(TEXT("and the key with it"), Keys.Num() == 3 && Keys.Last().Key == 13920);
 	Panel->ClearAnimationSelection();
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamVisualStateTimelineWriteBackTest,
+	"DreamGUI.VisualStates.TimelineAndStateEditsSurviveUndoRedoAndBlueprintRecompile",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamVisualStateTimelineWriteBackTest::RunTest(const FString&)
+{
+	using namespace DreamUITimelineWriteBackTestLocal;
+	using namespace DreamUITextStructureFixtures;
+	FScopedDuiFile File(TEXT("TimelineAndStates.dui"));
+	TArray<FString> Body = RevealLines();
+	Body.Add(TEXT("viewmodels { DreamTestPlayerVM Player }"));
+	Body.Add(TEXT("states Life <- Player.bIsDead { state Alive {} state Dead { Header.RenderOpacity = 0.5 } }"));
+	if (!TestTrue(TEXT("write fixture"), File.Write(Body))) return false;
+	FScopedTextBlueprint Scoped(TEXT("TimelineAndStates"), File.FilePath, false);
+	auto* Animation = AuthoredTimeline(Scoped, TEXT("Reveal"));
+	if (!TestEqual(TEXT("initial compile"), Scoped.CompileErrors, 0) || !TestNotNull(TEXT("timeline"), Animation)) return false;
+
+	FString Error;
+	const auto WriteBack = FDreamUITextWriteBack::Create(File.FilePath, nullptr, Error);
+	if (!TestTrue(TEXT("document opened"), WriteBack.IsValid())) return false;
+	auto* Header = FindBoundTrack(Animation, TEXT("Header"), TEXT("RenderTranslation"));
+	if (!TestTrue(TEXT("move last key"), MoveLastKey(Header, FFrameNumber(12000)))) return false;
+	FText Reason;
+	if (!TestTrue(TEXT("write animation"), FDreamUITimelineWriteBack::WriteAnimation(Scoped.Blueprint, Animation, Reason)))
+	{
+		AddError(Reason.ToString());
+		return false;
+	}
+	const FString AfterDrag = File.Read();
+	TestTrue(TEXT("the binding is still written verbatim"), AfterDrag.Contains(Body.Last()));
+	TestTrue(TEXT("the animation changed"), AfterDrag.Contains(TEXT("0.50 = (0, 0, 0)")));
+
+	UDreamWidgetTree* Tree = Scoped.Blueprint->WidgetTree;
+	FDreamVisualStateSet Set = Tree->VisualStates;
+	if (!TestTrue(TEXT("compiled state declarations"), Set.Groups.Num() == 1 && Set.Groups[0].States.Num() == 2
+		&& Set.Groups[0].States[1].Overrides.Num() == 1)) return false;
+	Set.Groups[0].States[1].Overrides[0].Opacity = .25f;
+	FString Updated;
+	if (!FDreamUIVisualStateWriteBack::Plan(AfterDrag, File.FilePath, *Tree, Scoped.Blueprint->PropertyBindings, Set, Updated, Error)
+		|| !WriteBack->ApplyTextChange(Updated, Error))
+	{
+		AddError(Error);
+		return false;
+	}
+	TestEqualSensitive(TEXT("the state edit preserves the new key and binding"), File.Read(),
+		AfterDrag.Replace(TEXT("Header.RenderOpacity = 0.5"), TEXT("Header.RenderOpacity = 0.25")));
+	if (!TestTrue(TEXT("undo visual change"), GEditor->UndoTransaction())) return false;
+	TestEqualSensitive(TEXT("undo preserves the prior animation edit"), File.Read(), AfterDrag);
+	GEditor->RedoTransaction();
+	TestEqualSensitive(TEXT("redo re-applies the new value"), File.Read(), Updated);
+	FCompilerResultsLog Results;
+	FKismetEditorUtilities::CompileBlueprint(Scoped.Blueprint, EBlueprintCompileOptions::SkipGarbageCollection, &Results);
+	TestEqual(TEXT("recompiles cleanly"), Results.NumErrors, 0);
+	auto* CookedTree = UDreamWidgetGeneratedClass::FindWidgetTreeArchetype(Scoped.Blueprint->GeneratedClass);
+	if (!TestNotNull(TEXT("generated tree"), CookedTree)) return false;
+	TestEqualSensitive(TEXT("the generated class retains the state and VM path"),
+		FDreamUIVisualStateWriteBack::Describe(CookedTree->VisualStates), FDreamUIVisualStateWriteBack::Describe(Set));
+	auto* Rebuilt = AuthoredTimeline(Scoped, TEXT("Reveal"));
+	if (!TestNotNull(TEXT("the authored animation survives recompilation"), Rebuilt)) return false;
+	const auto Keys = KeysOf(FindBoundTrack(Rebuilt, TEXT("Header"), TEXT("RenderTranslation")), 0);
+	TestTrue(TEXT("recompiled animation ends on the moved key"), !Keys.IsEmpty() && Keys.Last().Key == 12000);
 	return true;
 }
 

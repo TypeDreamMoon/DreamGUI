@@ -39,7 +39,7 @@ $Site = 'https://gui.toolchain.64hz.cn/en/docs'
 $Repository = 'https://github.com/TypeDreamMoon/DreamGUI/blob/main'
 
 $LanguageOrder = @('overview', 'nodes-and-values', 'slots-and-components', 'styles-and-resources', 'use', 'components',
-    'viewmodels', 'bindings', 'control-flow', 'rows', 'timelines', 'write-back')
+    'viewmodels', 'bindings', 'control-flow', 'rows', 'timelines', 'visual-states', 'write-back')
 
 # Docs/<folder>/<page>.md -> its address on the published manual (the site files some folders under other names).
 function Get-ManualUrl([string]$DocsRelative, [string]$Anchor) {

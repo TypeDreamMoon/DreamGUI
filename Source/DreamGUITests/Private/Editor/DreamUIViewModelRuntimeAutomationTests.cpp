@@ -962,4 +962,40 @@ bool FDreamUIViewModelRuntimeAssignRouteTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamVisualStateViewModelTest,
+	"DreamGUI.VisualStates.CompiledViewModelChangesAndReplacementDriveTheLiveWidget",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamVisualStateViewModelTest::RunTest(const FString&)
+{
+	using namespace DreamUIViewModelRuntimeTestLocal;
+	FCompiledDui Dui(TEXT("BP_VisualStateViewModel"));
+	UClass* Class = Dui.Compile(*this, {
+		TEXT("viewmodels { DreamTestPlayerVM Player }"),
+		TEXT("states Life <- Player.bIsDead { state Alive {} state Dead { Badge.Shown = false } }"),
+		TEXT("Widget Root { Widget Badge {} }")
+	});
+	if (!Class) return false;
+	FScopedGameWorld Game;
+	UDreamUserWidget* Instance = CreateDreamWidget(Game.World, Class);
+	if (!TestNotNull(TEXT("class instance"), Instance)) return false;
+	auto* Badge = Instance->GetWidgetFromName(TEXT("Badge"));
+	if (!TestNotNull(TEXT("badge in generated tree"), Badge)) return false;
+	const auto First = MakePlayer(TEXT("First"));
+	const auto Second = MakePlayer(TEXT("Second"));
+	TestTrue(TEXT("first view model"), Instance->SetViewModel(TEXT("Player"), First.Get()));
+	First->SetIsDead(true);
+	TestFalse(TEXT("FieldNotify reaches the override without a tick"), Badge->GetShown());
+	TestEqual(TEXT("destination is exposed"), Instance->GetVisualState(TEXT("Life")), FName(TEXT("Dead")));
+	TestTrue(TEXT("replace view model"), Instance->SetViewModel(TEXT("Player"), Second.Get()));
+	TestTrue(TEXT("new value restores the base"), Badge->GetShown());
+	TestEqual(TEXT("old object unsubscribed"), First->LiveDelegateCount, 0);
+	First->SetIsDead(false);
+	First->SetIsDead(true);
+	TestTrue(TEXT("old object no longer drives the group"), Badge->GetShown());
+	Second->SetIsDead(true);
+	TestFalse(TEXT("new object drives the same instance"), Badge->GetShown());
+	return true;
+}
+
 #endif
