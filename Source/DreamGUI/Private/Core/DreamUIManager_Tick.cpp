@@ -274,6 +274,7 @@ void UDreamUIManagerWorldSubsystem::TickDreamUI(float DeltaTime)
 				}
 			}
 			DreamUIBehavioursForStart.Reset();
+			PendingStartKeys.Reset();
 			bIsExecutingStart = false;
 		}
 	}
@@ -1090,8 +1091,9 @@ void UDreamUIManagerWorldSubsystem::AddDreamUIBehavioursForStart(UDreamUIBehavio
 	{
 		if (auto Instance = GetInstance(InComp->GetWorld()))
 		{
-			int32 index = INDEX_NONE;
-			if (!Instance->DreamUIBehavioursForStart.Find(InComp, index))
+			bool bAlreadyQueued = false;
+			Instance->PendingStartKeys.Add(FObjectKey(InComp), &bAlreadyQueued);
+			if (!bAlreadyQueued)
 			{
 				Instance->DreamUIBehavioursForStart.Add(InComp);
 				return;
@@ -1110,16 +1112,12 @@ void UDreamUIManagerWorldSubsystem::RemoveDreamUIBehavioursFromStart(UDreamUIBeh
 			int32 index = INDEX_NONE;
 			if (startArray.Find(InComp, index))
 			{
-				if (Instance->bIsExecutingStart)
+				// A Start callback may disable a later sibling. Release its key as well as
+				// its queue slot so that re-enabling it this frame can append it again.
+				if (!Instance->bIsExecutingStart || !InComp->bIsStartCalled)
 				{
-					if (!InComp->bIsStartCalled)//if already called start then nothing to do, because start array will be cleared after execute start
-					{
-						startArray.RemoveAt(index);//not execute start yet, safe to remove
-					}
-				}
-				else
-				{
-					startArray.RemoveAt(index);//not executing start, safe to remove
+					Instance->PendingStartKeys.Remove(FObjectKey(InComp));
+					startArray.RemoveAt(index);
 				}
 			}
 			else
@@ -1139,6 +1137,11 @@ void UDreamUIManagerWorldSubsystem::RemoveDreamUIBehavioursFromStart(UDreamUIBeh
 			}
 			if (inValidCount > 0)
 			{
+				Instance->PendingStartKeys.Reset();
+				for (const auto& Entry : startArray)
+				{
+					Instance->PendingStartKeys.Add(FObjectKey(Entry.Get()));
+				}
 				UE_LOG(DreamGUI, Warning, TEXT("[%s].%d Cleanup %d invalid DreamUIBehaviour"), ANSI_TO_TCHAR(__FUNCTION__), __LINE__, inValidCount);
 			}
 		}

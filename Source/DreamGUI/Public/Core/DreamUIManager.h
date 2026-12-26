@@ -448,6 +448,8 @@ private:
 	 */
 	UPROPERTY(VisibleAnywhere, Category = "DreamGUI")
 		TArray<TWeakObjectPtr<UDreamUIBehaviour>> AllSelectableArray;
+	/** Membership only. Directional navigation still walks the array in registration order. */
+	TSet<FObjectKey> SelectableKeys;
 	UPROPERTY(VisibleAnywhere, Category = "DreamGUI")
 		TArray<TWeakObjectPtr<UObject>> AllCultureChangedArray;
 
@@ -476,6 +478,8 @@ private:
 		TArray<TWeakObjectPtr<UDreamUIBehaviour>> DreamUIBehavioursForTick;
 	UPROPERTY(VisibleAnywhere, Category = "DreamGUI")
 		TArray<TWeakObjectPtr<UDreamUIBehaviour>> DreamUIBehavioursForStart;
+	/** Includes behaviours being started until the end of this pass, like the ordered queue. */
+	TSet<FObjectKey> PendingStartKeys;
 
 	UPROPERTY(VisibleAnywhere, Category = "DreamGUI")
 	TArray<TWeakObjectPtr<UDreamWidget>> LayoutDirtyWidgetArray;

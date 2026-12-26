@@ -68,25 +68,28 @@ void UDreamUIManagerWorldSubsystem::AddSelectable(UDreamUIBehaviour* InSelectabl
 {
 	if (auto Instance = GetInstance(InSelectable->GetWorld()))
 	{
-		auto& AllSelectableArray = Instance->AllSelectableArray;
+		bool bAlreadyAdded = false;
+		Instance->SelectableKeys.Add(FObjectKey(InSelectable), &bAlreadyAdded);
 #if !UE_BUILD_SHIPPING && ENABLED_DreamGUI_DEBUG_DUMP
-		if (AllSelectableArray.Contains(InSelectable))
+		if (bAlreadyAdded)
 		{
 			UE_LOG(DreamGUI, Error, TEXT("[%s].%d break here for debug"), ANSI_TO_TCHAR(__FUNCTION__), __LINE__);
 			FDebug::DumpStackTraceToLog(ELogVerbosity::Warning);
 		}
 #endif
-		AllSelectableArray.AddUnique(InSelectable);
+		if (!bAlreadyAdded)
+		{
+			Instance->AllSelectableArray.Add(InSelectable);
+		}
 	}
 }
 void UDreamUIManagerWorldSubsystem::RemoveSelectable(UDreamUIBehaviour* InSelectable)
 {
 	if (auto Instance = GetInstance(InSelectable->GetWorld()))
 	{
-		int32 index;
-		if (Instance->AllSelectableArray.Find(InSelectable, index))
+		if (Instance->SelectableKeys.Remove(FObjectKey(InSelectable)))
 		{
-			Instance->AllSelectableArray.RemoveAt(index);
+			Instance->AllSelectableArray.RemoveSingle(InSelectable);
 		}
 	}
 }
