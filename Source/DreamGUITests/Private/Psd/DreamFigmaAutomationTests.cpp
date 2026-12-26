@@ -70,6 +70,30 @@ bool FDreamFigmaSelectionTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("reimport parses"), DreamPsdDuiMerge::Merge(Text, &Last, Report.Map.Root, Merged, Preview, EDreamDesignMergePolicy::KeepLocal));
 	TestEqual(TEXT("unchanged export preserves source bytes"), Merged, Text);
 	TestEqual(TEXT("no false conflict"), Preview.Conflicts.Num(), 0);
+
+	// Styles are resolved on every intermediate parse. The old style must outlive its last reference.
+	FString Source;
+	if (!TestTrue(TEXT("fixture readable"), FFileHelper::LoadFileToString(Source, *Request.SourceFile))) { return false; }
+	Source.ReplaceInline(TEXT("Heading"), TEXT("Subtitle"));
+	FDreamPsdMapOptions Options;
+	Options.TextureFolder = TEXT("/Temp/DreamGUITests/Figma/Board");
+	FDreamPsdMapResult Revision;
+	if (!TestTrue(TEXT("new text style maps"), DreamFigmaMapper::Map(Source, Options, Revision))) { return false; }
+	FDreamPsdMergeReport Rename;
+	TestTrue(TEXT("style rename updates the clause and retires the old definition"),
+		DreamPsdDuiMerge::Merge(Text, &Last, Revision.Root, Merged, Rename, EDreamDesignMergePolicy::KeepLocal)
+		&& Merged.Contains(TEXT(" : Fig_Subtitle_")) && !Merged.Contains(TEXT("Fig_Heading_")));
+	Last = FDreamPsdImportManifest::FromTree(Revision.Root);
+	if (!Revision.Root.Children.IsValidIndex(0) || !Revision.Root.Children[0].Children.IsValidIndex(0)) { return false; }
+	auto& Stack = Revision.Root.Children[0].Children[0];
+	if (!TestTrue(TEXT("first flow child is the styled title"), !Stack.Children.IsEmpty() && !Stack.Children[0].StyleName.IsEmpty())) { return false; }
+	Revision.Root.Declarations.Remove(Stack.Children[0].StyleName);
+	Stack.Children.RemoveAt(0);
+	FDreamPsdMergeReport Remove;
+	const FString Renamed = Merged;
+	TestTrue(TEXT("removed text and its unreferenced style disappear together"),
+		DreamPsdDuiMerge::Merge(Renamed, &Last, Revision.Root, Merged, Remove, EDreamDesignMergePolicy::KeepLocal)
+		&& !Merged.Contains(TEXT("Text Title_psd")) && !Merged.Contains(TEXT("Fig_Subtitle_")));
 	return true;
 }
 

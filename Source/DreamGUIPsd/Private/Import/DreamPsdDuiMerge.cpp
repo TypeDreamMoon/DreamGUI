@@ -321,7 +321,85 @@ namespace DreamPsdDuiMergeLocal
 				const auto* Old = Prev ? Prev->Components.Find(C.ClassName) : nullptr;
 				if ((bKeepLocal && !Old) || LocalLines(C.Properties, Old)) { return true; }
 			}
-			return bKeepLocal && (!Prev || Node.TypeName != Prev->Type || !Node.StyleRefs.IsEmpty());
+			return bKeepLocal && (!Prev || Node.TypeName != Prev->Type || Node.StyleRefs.ContainsByPredicate([this, Layer](const auto& Ref)
+			{
+				return !Last || !Last->Declarations.Contains(Ref.Name) || !Ref.Name.EndsWith(TEXT("_") + FString::FromInt(Layer));
+			}));
+		}
+
+		TMap<FString, FString> Retired;
+
+		// The parser resolves a style every time the patcher reparses. Retire its declaration only after the
+		// nodes that used to wear it have moved or gone. Hand-authored references keep the declaration alive.
+		bool RetireDeclarations()
+		{
+			for (const auto& Entry : Retired)
+			{
+				const FString& Block = Entry.Value;
+				if (Text.Contains(TEXT("@") + Entry.Key) || Text.Contains(TEXT(": ") + Entry.Key) || Text.Contains(TEXT(":") + Entry.Key))
+				{
+					Report.Conflicts.Add(Entry.Key + TEXT(" | still referenced | retained declaration"));
+					continue;
+				}
+				Text.ReplaceInline(*Block, TEXT(""), ESearchCase::CaseSensitive);
+			}
+			return Retired.IsEmpty() || Parse();
+		}
+
+		bool UpdateStyleNames()
+		{
+			if (!Last || (Last->Declarations.IsEmpty() && NewRoot.Declarations.IsEmpty())) { return true; }
+			// Locations in the AST are one-based. Work back from the last edit so that earlier offsets remain valid.
+			TArray<int32> Starts = { 0 };
+			for (int32 I = 0; I < Text.Len(); ++I) { if (Text[I] == TEXT('\n')) { Starts.Add(I + 1); } }
+			auto Offset = [&Starts](FDreamUISourceLocation At) { return Starts[At.Line - 1] + At.Column - 1; };
+			struct FEdit { int32 At; int32 Length; FString Replacement; };
+			TArray<FEdit> Edits;
+			for (const auto& Entry : NewByLayer)
+			{
+				const auto& New = *Entry.Value.Key;
+				const auto* Existing = Index.Find(New.Id);
+				if (!Existing) { continue; }
+				const auto& Old = *Existing->Node;
+				const auto* Ref = Old.StyleRefs.FindByPredicate([&](const auto& R)
+				{
+					return Last->Declarations.Contains(R.Name) && R.Name.EndsWith(TEXT("_") + FString::FromInt(New.LayerId));
+				});
+				if (Ref && Ref->Name != New.StyleName)
+				{
+					const int32 Begin = Offset(Ref->Location);
+					int32 At = Begin;
+					if (New.StyleName.IsEmpty())
+					{
+						while (At > 0 && FChar::IsWhitespace(Text[At - 1])) { --At; }
+						if (At < 1 || Text[At - 1] != TEXT(':'))
+						{
+							Report.Errors.Add(TEXT("cannot safely remove the style clause on ") + New.Id);
+							return false;
+						}
+						--At;
+					}
+					Edits.Add({ At, Begin + Ref->Name.Len() - At, New.StyleName });
+				}
+				else if (!Ref && !New.StyleName.IsEmpty() && !Old.StyleRefs.ContainsByPredicate([&](const auto& R) { return R.Name == New.StyleName; }))
+				{
+					if (bKeepLocal && Last->Declarations.Contains(New.StyleName))
+					{
+						Report.Conflicts.Add(New.Id + TEXT(" | local style removed | keep local"));
+						continue;
+					}
+					const int32 At = Text.Find(TEXT("{"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Offset(Old.Location));
+					if (At == INDEX_NONE) { Report.Errors.Add(TEXT("cannot locate header of ") + New.Id); return false; }
+					Edits.Add({ At, 0, TEXT(" : ") + New.StyleName + TEXT(" ") });
+				}
+			}
+			Edits.Sort([](const FEdit& A, const FEdit& B) { return A.At > B.At; });
+			for (const auto& E : Edits)
+			{
+				Text.RemoveAt(E.At, E.Length);
+				Text.InsertAt(E.At, E.Replacement);
+			}
+			return Edits.IsEmpty() || Parse();
 		}
 
 		bool MergeDeclarations()
@@ -353,14 +431,26 @@ namespace DreamPsdDuiMergeLocal
 				const FString Current = Text.Mid(At + Start.Len(), Finish - At - Start.Len());
 				if (Diff(Item.Key, &Item.Value, &Current, Incoming))
 				{
-					Text.RemoveAt(At, Finish + End.Len() - At);
-					if (Incoming) { Text.InsertAt(At, DreamPsdDui::Declaration(Item.Key, *Incoming)); }
+					if (Incoming)
+					{
+						Text.RemoveAt(At, Finish + End.Len() - At);
+						Text.InsertAt(At, DreamPsdDui::Declaration(Item.Key, *Incoming));
+					}
+					else
+					{
+						Retired.Add(Item.Key, Start + Current + End);
+					}
 				}
 			}
 			for (const auto& Item : NewRoot.Declarations)
 			{
 				if (!Last->Declarations.Contains(Item.Key))
 				{
+					if (Text.Contains(TEXT("// import ") + Item.Key + TEXT("\n")))
+					{
+						Report.Conflicts.Add(Item.Key + TEXT(" | previously retained declaration reused"));
+						continue;
+					}
 					Added += DreamPsdDui::Declaration(Item.Key, Item.Value);
 					Report.Changes.Add(TEXT("added ") + Item.Key);
 				}
@@ -443,7 +533,7 @@ namespace DreamPsdDuiMergeLocal
 					NewByLayer.Add(Node.LayerId, TPair<const FDreamPsdDuiNode*, FString>(&Node, Parent));
 				}
 			});
-			return RemoveGone() && RenameAndRetype() && Restructure() && UpdateComponents() && UpdateProperties();
+			return RemoveGone() && RenameAndRetype() && Restructure() && UpdateStyleNames() && UpdateComponents() && UpdateProperties() && RetireDeclarations();
 		}
 
 		/** Nodes whose layers are gone: what an author put inside them moves up, then they go. */
