@@ -279,6 +279,8 @@ namespace DreamUIMemoryReportLocal
 				*FormatMemoryReportBytes(Info.AtlasGPUBytes), *FormatMemoryReportBytes(Info.AtlasCPUBytes),
 				Info.FieldCells, Info.CoverageCells, Info.RetiredCoverageCells, Info.FreeCells, Info.CellsTotal,
 				Info.FieldGlyphs, Info.ColorGlyphs, Info.ColorGlyphTexels, Info.CoverageGlyphs, *FormatMemoryReportBytes(Info.FaceBytes));
+			Ar.Logf(TEXT("    Field hits %lld, misses %lld, baked inserts %lld, pending jobs %d"),
+				Info.FieldHits, Info.FieldMisses, Info.BakedGlyphs, Info.PendingGlyphs);
 		}
 		Ar.Log(TEXT("Sprite atlases:"));
 		for (const FSpriteAtlasRow& Row : InReport.SpriteAtlases)
@@ -428,6 +430,10 @@ namespace DreamUIMemoryReportLocal
 			Json.Number(TEXT("coverageCells"), Info.CoverageCells);
 			Json.Number(TEXT("retiredCoverageCells"), Info.RetiredCoverageCells);
 			Json.Number(TEXT("freeCells"), Info.FreeCells);
+			Json.Number(TEXT("fieldHits"), Info.FieldHits);
+			Json.Number(TEXT("fieldMisses"), Info.FieldMisses);
+			Json.Number(TEXT("bakedGlyphs"), Info.BakedGlyphs);
+			Json.Number(TEXT("pendingGlyphs"), Info.PendingGlyphs);
 			Json.Number(TEXT("fieldGlyphs"), Info.FieldGlyphs);
 			Json.Number(TEXT("colorGlyphs"), Info.ColorGlyphs);
 			Json.Number(TEXT("colorGlyphTexels"), Info.ColorGlyphTexels);

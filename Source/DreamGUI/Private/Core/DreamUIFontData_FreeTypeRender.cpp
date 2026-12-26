@@ -1861,6 +1861,10 @@ FDreamUICharData UDreamUIFontData_FreeTypeRender::GetGlyphData(int32 FaceIndex, 
 	auto Result = FDreamUICharData();
 	if (CharSize <= 0.0f)return Stamped(Result);
 	const FDreamUIGlyphKey Key(FaceIndex, GlyphIndex);
+	if (bMeasuringGlyphPack)
+	{
+		return MakePendingCharData(Key, CharSize, IsBold);
+	}
 #if WITH_FREETYPE
 	// A colour face's colour glyphs never take the field path: msdfgen finds no outline in a strike's glyph and draws nothing,
 	// and a COLR glyph's outline is only a silhouette. They are rasterized in colour, at a size, into a cache of their own.
@@ -1876,8 +1880,13 @@ FDreamUICharData UDreamUIFontData_FreeTypeRender::GetGlyphData(int32 FaceIndex, 
 	// Shader-side bold keeps one atlas glyph per face; only the advance knows about the weight.
 	const bool bShaderBold = IsBold && IsBoldSynthesizedInShader();
 	const bool bAtlasBold = IsBold && !bShaderBold;
-	if (!GetCharDataFromCache(Key, CharSize, bAtlasBold, Result))//if charData not cached, then create it and add to cache
+	if (GetCharDataFromCache(Key, CharSize, bAtlasBold, Result))
 	{
+		++FieldHits;
+	}
+	else
+	{
+		++FieldMisses;
 #if WITH_FREETYPE
 		// A face with no outlines at all -- a bitmap strike's glyph that has no bitmap (a space), or any glyph of one on an
 		// atlas that holds no colour -- has nothing to rasterize here: its advance, and no quad. Neither the worker nor the
@@ -2913,6 +2922,10 @@ void UDreamUIFontData_FreeTypeRender::GetMemoryInfo(FDreamUIFontMemoryInfo& OutI
 	OutInfo.RetiredCoverageCells = CountRetiredCoverageCells();
 	OutInfo.FreeCells = FreeAtlasCells.Num();
 	OutInfo.FieldCells = FMath::Max(OutInfo.CellsTotal - OutInfo.CoverageCells - OutInfo.RetiredCoverageCells - OutInfo.FreeCells, 0);
+	OutInfo.FieldHits = FieldHits;
+	OutInfo.FieldMisses = FieldMisses;
+	OutInfo.BakedGlyphs = BakedGlyphs;
+	OutInfo.PendingGlyphs = PendingAsyncGlyphs.Num() + PendingColorGlyphs.Num() + PendingCoverageGlyphs.Num();
 	OutInfo.FieldGlyphs = GetCharDataCacheCount();
 	OutInfo.ColorGlyphs = ColorGlyphs.Num();
 	for (const TPair<FColorGlyphKey, FColorGlyphEntry>& Pair : ColorGlyphs)

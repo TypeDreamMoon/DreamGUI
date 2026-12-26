@@ -125,6 +125,12 @@ class DREAMGUI_API UDreamUIFontData_FreeTypeRender : public UDreamUIFontData_Bas
 	GENERATED_BODY()
 protected:
 	friend class FDreamUIFontDataCustomization;
+	friend class FDreamGlyphPack;
+	/** Offline survey uses real shaping and advances without rasterizing an entire corpus into the live atlas. */
+	bool bMeasuringGlyphPack = false;
+	int64 FieldHits = 0;
+	int64 FieldMisses = 0;
+	int64 BakedGlyphs = 0;
 
 	UPROPERTY(EditAnywhere, Category = "DreamGUI")
 		EDreamUIDynamicFontDataType FontType = EDreamUIDynamicFontDataType::CustomFontFile;
