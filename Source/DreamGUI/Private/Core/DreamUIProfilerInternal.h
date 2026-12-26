@@ -24,7 +24,37 @@ namespace DreamUIProfile
 #endif
 	}
 
+	// Workers only read this flag. They never inspect the world or resolve weak objects.
+	FORCEINLINE bool RecordingOnAnyThread()
+	{
+#if UE_BUILD_SHIPPING
+		return false;
+#else
+		extern std::atomic_bool Recording;
+		return Recording.load(std::memory_order_relaxed);
+#endif
+	}
+
 	bool Captures(const UObject* Object);
+
+	// Stack on the game thread only. A nested setter restores its caller, including across callbacks.
+	struct FPropertyScope
+	{
+		const TCHAR* Property;
+		FPropertyScope* Previous = nullptr;
+		FORCEINLINE explicit FPropertyScope(const TCHAR* InName) : Property(Active() ? InName : nullptr)
+		{
+			if (Property)
+			{
+				Previous = Current;
+				Current = this;
+			}
+		}
+		FORCEINLINE ~FPropertyScope() { if (Property) Current = Previous; }
+		static FPropertyScope* Current;
+	};
+
+	void Poll(UObject* Target, const FString& Source, double Ms);
 
 	// Resolve the recording world at the manager or canvas boundary, outside per-widget loops.
 	struct FClock

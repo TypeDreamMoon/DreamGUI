@@ -7,6 +7,9 @@
 #include "Core/Components/DreamVisualDirectMesh.h"
 #include "Core/Components/DreamVisualPostProcess.h"
 #include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIBehaviour.h"
+#include "Core/DreamUIFontData_BaseObject.h"
+#include "Core/Components/DreamWidgetSubObjectBehaviour.h"
 #include "Core/DreamUIDrawCall.h"
 #include "Core/DreamUIManager.h"
 #include "Core/DreamUIMesh/DreamUIMeshComponent.h"
@@ -24,6 +27,8 @@ namespace DreamUIProfile
 	constexpr int32 MaxCanvases = 512;
 	constexpr int32 MaxBatches = 4096;
 	constexpr int32 MaxHits = 512;
+	constexpr int32 MaxEvents = 1024;
+	FPropertyScope* FPropertyScope::Current = nullptr;
 	constexpr int32 MaxLinks = 16384;
 	constexpr int32 HistoryRowBudget = 131072;
 	constexpr uint64 HistoryByteBudget = 48ull * 1024 * 1024;
@@ -36,6 +41,10 @@ namespace DreamUIProfile
 		double VisualMs = 0;
 		int32 DirtyCount = 0;
 		uint32 Reasons = 0;
+		TArray<FString> DirtySources;
+		TArray<FString> PollSources;
+		int32 PollCount = 0;
+		double PollMs = 0;
 	};
 
 	struct FPending
@@ -46,6 +55,7 @@ namespace DreamUIProfile
 		TMap<TWeakObjectPtr<UDreamCanvas>, double> UpdateTimes;
 		TSet<TWeakObjectPtr<UDreamCanvas>> RequestedTargets;
 		TArray<TWeakObjectPtr<UDreamWidget>> HitWidgets;
+		TArray<TWeakObjectPtr<UDreamWidget>> EventWidgets;
 	};
 
 	struct FSession
@@ -65,6 +75,7 @@ namespace DreamUIProfile
 	};
 
 	static FSession Session;
+	static uint64 LastInputTicket = 0;
 	std::atomic_bool Recording{false};
 
 	// A null destination establishes a baseline on start, clear or resume. Never reset shared counters or
@@ -134,12 +145,37 @@ namespace DreamUIProfile
 		return &Pending.Samples.Add(Widget);
 	}
 
+	static void AddSource(TArray<FString>& Sources, const FString& Source)
+	{
+		if (Sources.Contains(Source)) return;
+		if (Sources.Num() < 8 && Source.Len() <= MaxPathChars) Sources.Add(Source);
+		else Session.Pending.Frame.bTruncated = true;
+	}
+
+	void Poll(UObject* Target, const FString& Source, double Ms)
+	{
+		if (!IsValid(Target)) return;
+		auto* Behaviour = Cast<UDreamUIBehaviour>(Target);
+		auto* SubObject = Cast<UDreamWidgetSubObjectBehaviour>(Target);
+		auto* Widget = Behaviour ? Behaviour->GetWidget() : SubObject ? SubObject->GetWidget() : Cast<UDreamWidget>(Target);
+		if (FSample* Entry = Sample(Widget))
+		{
+			++Entry->PollCount;
+			Entry->PollMs += Ms;
+			AddSource(Entry->PollSources, Source);
+		}
+	}
+
 	void Dirty(UDreamWidget* Widget, EReason Reason)
 	{
 		if (FSample* Entry = Sample(Widget))
 		{
 			++Entry->DirtyCount;
 			Entry->Reasons |= 1u << static_cast<uint8>(Reason);
+			if (FPropertyScope* Scope = FPropertyScope::Current)
+			{
+				AddSource(Entry->DirtySources, Scope->Property);
+			}
 		}
 	}
 
@@ -355,6 +391,7 @@ namespace DreamUIProfile
 		FDreamUIProfileFrame& Frame;
 		TMap<UDreamWidget*, int32> Indices;
 		FDisplayPaths Paths;
+		TMap<const UDreamUIFontData_BaseObject*, FDreamUIFontMemoryInfo> Fonts;
 		int32 Links = 0;
 
 		explicit FSnapshot(FPending& InPending) : Pending(InPending), Frame(InPending.Frame) {}
@@ -374,6 +411,10 @@ namespace DreamUIProfile
 				Row.VisualMs = Sampled->VisualMs;
 				Row.CpuMs = Row.LayoutMs + Row.VisualMs;
 				Row.DirtyCount = Sampled->DirtyCount;
+				Row.DirtySources = Limited(FString::Join(Sampled->DirtySources, TEXT(", ")), Frame.bTruncated);
+				Row.PollSources = Limited(FString::Join(Sampled->PollSources, TEXT(", ")), Frame.bTruncated);
+				Row.PollCount = Sampled->PollCount;
+				Row.PollMs = Sampled->PollMs;
 				const TCHAR* Names[] = { TEXT("Measure"), TEXT("Arrange"), TEXT("Refresh"), TEXT("Rebatch"), TEXT("Transform"), TEXT("Hierarchy") };
 				for (int32 Bit = 0; Bit < UE_ARRAY_COUNT(Names); ++Bit)
 				{
@@ -405,6 +446,35 @@ namespace DreamUIProfile
 			Batch.CanvasIndex = CanvasIndex;
 			Batch.DrawIndex = DrawIndex;
 			Batch.Type = DrawType(Draw.Type);
+#if !UE_BUILD_SHIPPING
+			using EStop = FDreamUIDrawCall::ESearchStop;
+			switch (Draw.SearchStop)
+			{
+			case EStop::First: Batch.SearchStop = TEXT("First draw"); break;
+			case EStop::Disabled: Batch.SearchStop = TEXT("Batching disabled"); break;
+			case EStop::LastOnly: Batch.SearchStop = TEXT("3D or layer: last draw rejected"); break;
+			case EStop::Depth: Batch.SearchStop = TEXT("3D order barrier"); break;
+			case EStop::Overlap: Batch.SearchStop = TEXT("Overlapping incompatible draw"); break;
+			case EStop::Backdrop: Batch.SearchStop = TEXT("Backdrop overlap"); break;
+			case EStop::Floor: Batch.SearchStop = TEXT("Reached structural barrier"); break;
+			case EStop::Exhausted: Batch.SearchStop = TEXT("No compatible draw"); break;
+			default: break;
+			}
+#endif
+			if (const auto* Font = Draw.Font.Get())
+			{
+				auto* Info = Fonts.Find(Font);
+				if (!Info)
+				{
+					Info = &Fonts.Add(Font);
+					Font->GetMemoryInfo(*Info);
+				}
+				Batch.FontAsset = Limited(Font->GetPathName(), Frame.bTruncated);
+				Batch.FieldHits = Info->FieldHits;
+				Batch.FieldMisses = Info->FieldMisses;
+				Batch.BakedGlyphs = Info->BakedGlyphs;
+				Batch.PendingGlyphs = Info->PendingGlyphs;
+			}
 			Batch.BreakReason = DrawIndex ? Explain(Draws[DrawIndex - 1], Draw) : FString(TEXT("First on canvas"));
 			Batch.bHasSection = Draw.RenderSection.IsValid();
 			Batch.Vertices = Draw.VerticesCount;
@@ -549,6 +619,14 @@ namespace DreamUIProfile
 					++Frame.Widgets[*Found].HitCount;
 				}
 			}
+			for (int32 Index = 0; Index < Frame.Events.Num(); ++Index)
+			{
+				if (const int32* Found = Indices.Find(Pending.EventWidgets[Index].Get()))
+				{
+					Frame.Events[Index].WidgetIndex = *Found;
+					Frame.Events[Index].CanvasIndex = Frame.Widgets[*Found].CanvasIndex;
+				}
+			}
 			// All indices are stable now, including connections from parent draws to child canvas roots.
 			for (int32 Index = 0; Index < Sources.Num(); ++Index)
 			{
@@ -574,6 +652,7 @@ namespace DreamUIProfile
 		for (const auto& Widget : Frame.Widgets)
 		{
 			Bytes += Widget.Name.GetAllocatedSize() + Widget.Path.GetAllocatedSize() + Widget.DirtyReasons.GetAllocatedSize();
+			Bytes += Widget.DirtySources.GetAllocatedSize() + Widget.PollSources.GetAllocatedSize();
 		}
 		for (const auto& Canvas : Frame.Canvases)
 		{
@@ -582,17 +661,24 @@ namespace DreamUIProfile
 		}
 		for (const auto& Batch : Frame.Batches)
 		{
+			Bytes += Batch.FontAsset.GetAllocatedSize();
 			Bytes += Batch.Type.GetAllocatedSize() + Batch.Material.GetAllocatedSize() + Batch.Texture.GetAllocatedSize()
 				+ Batch.FontTexture.GetAllocatedSize() + Batch.Blend.GetAllocatedSize() + Batch.Masks.GetAllocatedSize()
-				+ Batch.BreakReason.GetAllocatedSize() + Batch.WidgetIndices.GetAllocatedSize();
+				+ Batch.BreakReason.GetAllocatedSize() + Batch.SearchStop.GetAllocatedSize() + Batch.WidgetIndices.GetAllocatedSize();
 		}
 		for (const auto& HitRow : Frame.Hits) Bytes += HitRow.WidgetPath.GetAllocatedSize();
+		Bytes += Frame.Events.GetAllocatedSize();
+		for (const auto& Event : Frame.Events)
+		{
+			Bytes += Event.Stage.GetAllocatedSize() + Event.Event.GetAllocatedSize() + Event.Target.GetAllocatedSize()
+				+ Event.Handler.GetAllocatedSize() + Event.Raycaster.GetAllocatedSize();
+		}
 		return Bytes;
 	}
 
 	static int32 Rows(const FDreamUIProfileFrame& Frame)
 	{
-		return Frame.Widgets.Num() + Frame.Canvases.Num() + Frame.Batches.Num() + Frame.Hits.Num();
+		return Frame.Widgets.Num() + Frame.Canvases.Num() + Frame.Batches.Num() + Frame.Hits.Num() + Frame.Events.Num();
 	}
 
 	void Submit(UDreamUIManagerWorldSubsystem* Manager, double SubmitMs)
@@ -615,6 +701,7 @@ namespace DreamUIProfile
 			Pending.Frame.Canvases.Empty();
 			Pending.Frame.Batches.Empty();
 			Pending.Frame.Hits.Empty();
+			Pending.Frame.Events.Empty();
 			Pending.Frame.StorageBytes = StorageBytes(Pending.Frame);
 		}
 		Session.HistoryBytes += Pending.Frame.StorageBytes;
@@ -637,6 +724,41 @@ namespace DreamUIProfile
 			Recording = false;
 		}
 	}
+}
+
+uint64 FDreamUIProfiler::TraceInput(UWorld* World, int32 User, int32 Pointer, const TCHAR* Stage, const TCHAR* Event,
+	UObject* Target, const UObject* Handler, const UObject* Raycaster)
+{
+	using namespace DreamUIProfile;
+	if (!Active() || !World || World != Session.World.Get()) return 0;
+	auto& Pending = Session.Pending;
+	auto& Frame = Pending.Frame;
+	if (Frame.Events.Num() >= MaxEvents)
+	{
+		Frame.bTruncated = true;
+		return 0;
+	}
+	auto* Widget = IsValid(Target) ? Cast<UDreamWidget>(Target) : nullptr;
+	Pending.EventWidgets.Add(Widget);
+	auto& Row = Frame.Events.AddDefaulted_GetRef();
+	Row.UserIndex = User;
+	Row.PointerId = Pointer;
+	Row.Stage = Limited(Stage, Frame.bTruncated, MaxNameChars);
+	Row.Event = Limited(Event, Frame.bTruncated, MaxNameChars);
+	if (Widget) Row.Target = FDisplayPaths::Resolve(*Widget, Frame.bTruncated);
+	else if (IsValid(Target)) Row.Target = Limited(Target->GetPathName(), Frame.bTruncated);
+	if (IsValid(Handler)) Row.Handler = Limited(Handler->GetPathName(), Frame.bTruncated);
+	if (IsValid(Raycaster)) Row.Raycaster = Limited(Raycaster->GetPathName(), Frame.bTruncated);
+	return ++LastInputTicket;
+}
+
+void FDreamUIProfiler::MarkConsumed(uint64 Ticket)
+{
+	using namespace DreamUIProfile;
+	if (!Ticket || !Active()) return;
+	auto& Events = Session.Pending.Frame.Events;
+	const uint64 Age = LastInputTicket - Ticket;
+	if (Age < static_cast<uint64>(Events.Num())) Events.Last(static_cast<int32>(Age)).Stage = TEXT("Consumed");
 }
 
 bool FDreamUIProfiler::Start(UWorld* World, int32 MaxFrames, double FreezeMs)

@@ -8,6 +8,7 @@
 #include "Core/DreamWidgetGeneratedClass.h"
 #include "Core/DreamUIInputServices.h"
 #include "Core/DreamUIManager.h"
+#include "Core/DreamUIProfilerInternal.h"
 #include "Core/DreamUIRuntimeObject.h"
 #include "Core/DreamScreenUISubsystem.h"
 #include "Core/Components/DreamCanvas.h"
@@ -2004,6 +2005,20 @@ void UDreamUserWidget::EvaluatePolledPropertyBindings()
 	{
 		if (Binding.IsPolled())
 		{
+			if (DreamUIProfile::Active() && DreamUIProfile::Captures(this))
+			{
+				const TWeakObjectPtr<UObject> Target = Binding.Target;
+				const TCHAR* Why = Binding.bForcedToPoll ? TEXT("forced") : Binding.bDependenciesIncomplete ? TEXT("expression")
+					: Binding.Drive == EBindingDrive::Legacy ? TEXT("legacy") : TEXT("no notification");
+				const FString Destination = Binding.Setter ? Binding.Setter->GetName()
+					: Binding.DirectProperty ? Binding.DirectProperty->GetName() : FString(TEXT("?"));
+				const FString Source = FString::Printf(TEXT("%s -> %s (%s)"), *GetNameSafe(Binding.SourceFunction), *Destination, Why);
+				const DreamUIProfile::FPropertyScope ProfileProperty(*Source);
+				const DreamUIProfile::FClock Clock(true);
+				EvaluateBinding(Binding);
+				DreamUIProfile::Poll(Target.Get(), Source, Clock.ElapsedMs());
+				continue;
+			}
 			EvaluateBinding(Binding);
 		}
 	}

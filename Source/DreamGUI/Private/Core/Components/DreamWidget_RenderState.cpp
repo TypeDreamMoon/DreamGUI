@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIProfilerInternal.h"
 #include "Core/DreamUIDetailTrace.h"
 #include "DreamWidgetPrivate.h"
 #include "Core/DreamPerspective.h"
@@ -1152,6 +1153,7 @@ float UDreamWidget::GetFinalRenderOpacity()const
 }
 void UDreamWidget::SetRenderOpacity(float Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("RenderOpacity"));
 	Value = FMath::Clamp(Value, 0.0f, 1.0f);
 	if (RenderOpacity != Value)
 	{
@@ -1274,6 +1276,7 @@ void UDreamWidget::SetShown(bool Value)
 
 void UDreamWidget::SetVisibility(EDreamWidgetVisibility Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("Visibility"));
 	if (Visibility != Value)
 	{
 		Visibility = Value;

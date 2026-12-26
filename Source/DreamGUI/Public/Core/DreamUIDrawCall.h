@@ -96,6 +96,8 @@ public:
 class DREAMGUI_API FDreamUIDrawCall
 {
 public:
+	/** Batching thread records only the terminal decision. Adjacency keys can change after this point. */
+	enum class ESearchStop : uint8 { Unrecorded, First, Disabled, LastOnly, Depth, Overlap, Backdrop, Floor, Exhausted };
 	FDreamUIDrawCall(EDreamUIDrawCallType InType)
 	{
 		Type = InType;
@@ -111,6 +113,9 @@ public:
 	}
 	EDreamUIDrawCallType Type = EDreamUIDrawCallType::BatchMesh;
 
+#if !UE_BUILD_SHIPPING
+	ESearchStop SearchStop = ESearchStop::Unrecorded;
+#endif
 	TWeakObjectPtr<UTexture> Texture = nullptr;//draw-call use this texture to render
 	TWeakObjectPtr<UTexture> FontTexture = nullptr;//draw-call use this texture to render font
 	TWeakObjectPtr<UDreamUIFontData_BaseObject> Font = nullptr;//the font FontTexture belongs to

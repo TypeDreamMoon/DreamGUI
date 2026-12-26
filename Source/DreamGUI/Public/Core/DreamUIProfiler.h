@@ -22,6 +22,10 @@ struct FDreamUIProfileWidget
 	double LayoutMs = 0;
 	double VisualMs = 0;
 	FString DirtyReasons;
+	FString DirtySources;
+	int32 PollCount = 0;
+	FString PollSources;
+	double PollMs = 0;
 	int32 DirtyCount = 0;
 	int32 HitCount = 0;
 	int32 Vertices = 0;
@@ -63,8 +67,30 @@ struct FDreamUIProfileBatch
 	FString Masks;
 	/** Observable incompatibilities with the preceding entry, not a replay of the batcher's search. */
 	FString BreakReason;
+	/** Why the worker opened this retained batch, when recorded at construction. */
+	FString SearchStop;
+	/** Font lifetime totals. Several batches can reference the same asset. */
+	FString FontAsset;
+	int64 FieldHits = 0;
+	int64 FieldMisses = 0;
+	int64 BakedGlyphs = 0;
+	int32 PendingGlyphs = 0;
 	TArray<int32> WidgetIndices;
 	bool bHasSection = false;
+};
+
+/** Chronological routing steps. Identity only, no input payloads. */
+struct FDreamUIProfileEvent
+{
+	int32 UserIndex = INDEX_NONE;
+	int32 PointerId = INDEX_NONE;
+	int32 WidgetIndex = INDEX_NONE;
+	int32 CanvasIndex = INDEX_NONE;
+	FString Stage;
+	FString Event;
+	FString Target;
+	FString Handler;
+	FString Raycaster;
 };
 
 /** Accepted UI ray intersections, before input routing. Location is in world units. */
@@ -119,6 +145,7 @@ struct FDreamUIProfileFrame
 	TArray<FDreamUIProfileCanvas> Canvases;
 	TArray<FDreamUIProfileBatch> Batches;
 	TArray<FDreamUIProfileHit> Hits;
+	TArray<FDreamUIProfileEvent> Events;
 };
 
 /**
@@ -136,6 +163,11 @@ public:
 	static void Clear();
 	/** True only while actively collecting. IsPaused includes automatic freezes. */
 	static bool IsRecording();
+	/** Handler and raycaster supply identity only. The target may be an actor or null. */
+	static uint64 TraceInput(UWorld* World, int32 User, int32 Pointer, const TCHAR* Stage, const TCHAR* Event,
+		UObject* Target, const UObject* Handler = nullptr, const UObject* Raycaster = nullptr);
+	/** Resolve a handler's result even if its callback dispatched nested events or replaced the session. */
+	static void MarkConsumed(uint64 Ticket);
 	static bool IsPaused();
 	static bool IsFrozen();
 	static UWorld* GetWorld();

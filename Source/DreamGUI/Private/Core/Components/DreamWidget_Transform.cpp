@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIProfilerInternal.h"
 #include "Core/DreamUIDetailTrace.h"
 #include <atomic>
 #include "DreamWidgetPrivate.h"
@@ -69,6 +70,7 @@ FVector UDreamWidget::GetUpVector() const
 
 void UDreamWidget::SetRelativeLocation(const FVector& Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("RelativeLocation"));
 	if (this->RelativeLocation != Value)
 	{
 		this->RelativeLocation = Value;
@@ -86,6 +88,7 @@ void UDreamWidget::SetRelativeLocation(const FVector& Value)
 }
 void UDreamWidget::SetRelativeRotation(const FQuat& Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("RelativeRotation"));
 	if (this->RelativeRotation != Value)
 	{
 		this->RelativeRotation = Value;
@@ -107,6 +110,7 @@ void UDreamWidget::SetRelativeRotationEuler(const FRotator& Value)
 }
 void UDreamWidget::SetRelativeScale(const FVector& Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("RelativeScale"));
 	if (this->RelativeScale != Value)
 	{
 		this->RelativeScale = Value;
@@ -211,6 +215,7 @@ FTransform UDreamWidget::GetLayoutWorldTransform()const
 
 void UDreamWidget::SetRenderTranslation(const FVector& Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("RenderTranslation"));
 	if (this->RenderTranslation != Value)
 	{
 		this->RenderTranslation = Value;
@@ -220,6 +225,7 @@ void UDreamWidget::SetRenderTranslation(const FVector& Value)
 
 void UDreamWidget::SetRenderRotation(const FRotator& Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("RenderRotation"));
 	if (this->RenderRotation != Value)
 	{
 		this->RenderRotation = Value;
@@ -229,6 +235,7 @@ void UDreamWidget::SetRenderRotation(const FRotator& Value)
 
 void UDreamWidget::SetRenderScale(const FVector& Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("RenderScale"));
 	if (this->RenderScale != Value)
 	{
 		this->RenderScale = Value;
@@ -238,6 +245,7 @@ void UDreamWidget::SetRenderScale(const FVector& Value)
 
 void UDreamWidget::SetRenderTransformPivot(const FVector2D& Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("RenderTransformPivot"));
 	if (this->RenderTransformPivot != Value)
 	{
 		this->RenderTransformPivot = Value;
@@ -515,6 +523,7 @@ void UDreamWidget::ApplyRenderShearChange()
 
 void UDreamWidget::SetRenderShear(const FVector2D& Value)
 {
+	const DreamUIProfile::FPropertyScope ProfileProperty(TEXT("RenderShear"));
 	if (!RenderShear.Equals(Value))
 	{
 		RenderShear = Value;

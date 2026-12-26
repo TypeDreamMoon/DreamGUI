@@ -6,6 +6,7 @@
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "Serialization/JsonWriter.h"
 
+#if !UE_BUILD_SHIPPING
 namespace DreamUIProfile
 {
 	using FWriter = TJsonWriter<UTF8CHAR, TCondensedJsonPrintPolicy<UTF8CHAR>>;
@@ -88,6 +89,10 @@ namespace DreamUIProfile
 			Number(Json, TEXT("layoutMs"), Row.LayoutMs);
 			Number(Json, TEXT("visualMs"), Row.VisualMs);
 			Json.WriteValue(TEXT("dirtyReasons"), Row.DirtyReasons);
+			Json.WriteValue(TEXT("dirtySources"), Row.DirtySources);
+			Json.WriteValue(TEXT("pollCount"), Row.PollCount);
+			Json.WriteValue(TEXT("pollSources"), Row.PollSources);
+			Number(Json, TEXT("pollMs"), Row.PollMs);
 			Json.WriteValue(TEXT("dirtyCount"), Row.DirtyCount);
 			Json.WriteValue(TEXT("hitCount"), Row.HitCount);
 			Json.WriteValue(TEXT("vertices"), Row.Vertices);
@@ -111,7 +116,29 @@ namespace DreamUIProfile
 			Json.WriteValue(TEXT("blend"), Row.Blend);
 			Json.WriteValue(TEXT("masks"), Row.Masks);
 			Json.WriteValue(TEXT("breakReason"), Row.BreakReason);
+			Json.WriteValue(TEXT("searchStop"), Row.SearchStop);
+			Json.WriteValue(TEXT("fontAsset"), Row.FontAsset);
+			Json.WriteValue(TEXT("fieldHits"), Row.FieldHits);
+			Json.WriteValue(TEXT("fieldMisses"), Row.FieldMisses);
+			Json.WriteValue(TEXT("bakedGlyphs"), Row.BakedGlyphs);
+			Json.WriteValue(TEXT("pendingGlyphs"), Row.PendingGlyphs);
 			Json.WriteValue(TEXT("widgetIndices"), Row.WidgetIndices);
+			Json.WriteObjectEnd();
+		}
+		Json.WriteArrayEnd();
+		Json.WriteArrayStart(TEXT("events"));
+		for (const auto& Row : Frame.Events)
+		{
+			Json.WriteObjectStart();
+			Json.WriteValue(TEXT("userIndex"), Row.UserIndex);
+			Json.WriteValue(TEXT("pointerId"), Row.PointerId);
+			Json.WriteValue(TEXT("widgetIndex"), Row.WidgetIndex);
+			Json.WriteValue(TEXT("canvasIndex"), Row.CanvasIndex);
+			Json.WriteValue(TEXT("stage"), Row.Stage);
+			Json.WriteValue(TEXT("event"), Row.Event);
+			Json.WriteValue(TEXT("target"), Row.Target);
+			Json.WriteValue(TEXT("handler"), Row.Handler);
+			Json.WriteValue(TEXT("raycaster"), Row.Raycaster);
 			Json.WriteObjectEnd();
 		}
 		Json.WriteArrayEnd();
@@ -161,12 +188,24 @@ namespace DreamUIProfile
 	}
 }
 
+#endif
+
 bool FDreamUIProfiler::ExportJson(FString& OutPath)
 {
+#if UE_BUILD_SHIPPING
+	OutPath.Reset();
+	return false;
+#else
 	return DreamUIProfile::Export(nullptr, OutPath);
+#endif
 }
 
 bool FDreamUIProfiler::ExportFrameJson(const FDreamUIProfileFrame& Frame, FString& OutPath)
 {
+#if UE_BUILD_SHIPPING
+	OutPath.Reset();
+	return false;
+#else
 	return DreamUIProfile::Export(&Frame, OutPath);
+#endif
 }

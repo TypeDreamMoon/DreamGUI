@@ -2762,6 +2762,16 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 	// The last draw call holding a 3D element (or a render layer's), which a flat element's walk back never passes: only
 	// the last draw call ever takes one, so this only grows.
 	int32 Last3DDrawCall = INDEX_NONE;
+	using ESearchStop = FDreamUIDrawCall::ESearchStop;
+#if !UE_BUILD_SHIPPING
+	const bool bRecordSearch = DreamUIProfile::RecordingOnAnyThread();
+#endif
+	ESearchStop SearchStop = ESearchStop::Unrecorded;
+	auto Reject = [&SearchStop](ESearchStop Reason)
+	{
+		SearchStop = Reason;
+		return false;
+	};
 	auto CanFitInDrawCall = [&](const FDreamUIGeometry& InGeo, bool InIs2DUI, int32& OutDrawCallIndexToFitin){
 		const auto LastDrawCallIndex = InOutUIDrawCallList.Num() - 1;
 		/**
@@ -2772,7 +2782,7 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 		const bool bReadsBackdrop = DreamUIBlend::ReadsBackdrop(InGeo.BlendMode);
 		if (LastDrawCallIndex < 0)
 		{
-			return false;
+			return Reject(ESearchStop::First);
 		}
 
 		if (!InIs2DUI)
@@ -2792,7 +2802,7 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 				OutDrawCallIndexToFitin = LastDrawCallIndex;
 				return true;
 			}
-			return false;
+			return Reject(ESearchStop::LastOnly);
 		}
 		//the deepest draw-call walked so far that can take this item: the walk goes from tail to head, so the last one
 		//found is the one to use. One index, where a list of every candidate used to be allocated per item.
@@ -2816,7 +2826,7 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 					OutDrawCallIndexToFitin = DeepestFit;
 					return true;
 				}
-				return false;
+				return Reject(ESearchStop::Depth);
 			}
 
 			if (!OtherDrawCall.CanConsumeUIGeometryForBatchMesh(InGeo))//can't fit in this draw-call, should check overlap
@@ -2828,7 +2838,7 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 						OutDrawCallIndexToFitin = DeepestFit;
 						return true;
 					}
-					return false;
+					return Reject(ESearchStop::Overlap);
 				}
 				continue;//not overlap with other draw-call, keep searching
 			}
@@ -2843,7 +2853,7 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 						OutDrawCallIndexToFitin = DeepestFit;
 						return true;
 					}
-					return false;
+					return Reject(ESearchStop::Backdrop);
 				}
 				OutDrawCallIndexToFitin = i;
 				return true;
@@ -2855,7 +2865,7 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 			OutDrawCallIndexToFitin = DeepestFit;
 			return true;
 		}
-		return false;
+		return Reject(FitInDrawCallMinIndex > 0 ? ESearchStop::Floor : ESearchStop::Exhausted);
 	};
 	/**
 	 * CanFitInDrawCall's walk for a flat element, with the overlap tests left out: whether a draw call before the last one
@@ -3040,7 +3050,13 @@ void UDreamCanvas::BatchDrawCallAsync(const FVector2D& InCanvasLeftBottom, const
 				else//cannot fit in any other draw-call
 				{
 					//make a new draw-call
+#if !UE_BUILD_SHIPPING
+					const ESearchStop Reason = ItemGeo.bSupportDrawcallBatching ? SearchStop : ESearchStop::Disabled;
+#endif
 					PushSingleDrawCall(RenderData, EDreamUIDrawCallType::BatchMesh, is2DUIItem);
+#if !UE_BUILD_SHIPPING
+					if (bRecordSearch) InOutUIDrawCallList.Last().SearchStop = Reason;
+#endif
 				}
 			}
 			break;
