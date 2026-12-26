@@ -9,6 +9,7 @@
 #include "Core/Components/DreamText.h"
 #include "Core/DreamUserWidget.h"
 #include "DreamScopedWorld.h"
+#include "DreamSpatialInteractionTestTypes.h"
 #include "DreamUserWidgetTestTypes.h"
 #include "Engine/World.h"
 #include "Event/DreamEventSystem.h"
@@ -202,6 +203,144 @@ bool FDreamSpatialInteractionContextTest::RunTest(const FString& Parameters)
 	Interaction->UnregisterComponent();
 	TestNull(TEXT("unregister dismisses menu"), Interaction->GetContextWidget());
 	TestNull(TEXT("unregister releases panels"), Interaction->GetZoneWidget(Zone.Id));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSpatialInteractionDuplicateTest,
+	"DreamGUI.Spatial.InteractionUsesFirstValidZoneForCommandsAndEdits",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamSpatialInteractionDuplicateTest::RunTest(const FString& Parameters)
+{
+	DreamTests::FScopedGameWorld World;
+	auto* Interaction = DreamSpatialInteractionTestLocal::MakeInteraction(World.World);
+	if (!TestNotNull(TEXT("component"), Interaction)) return false;
+	FDreamSpatialZone Invalid;
+	Invalid.Id = TEXT("A");
+	Invalid.Size.X = 0;
+	Invalid.Action = TEXT("Delete");
+	FDreamSpatialZone Visible;
+	Visible.Id = Invalid.Id;
+	Visible.Action = TEXT("View");
+	Visible.ContextActions.AddDefaulted_GetRef().Id = TEXT("Details");
+	Interaction->Zones = { Invalid, Visible };
+	Interaction->RefreshZones();
+	auto* Root = Interaction->GetZoneWidget(Visible.Id);
+	if (!TestNotNull(TEXT("second entry is displayed"), Root)) return false;
+	auto* Probe = NewObject<UDreamSpatialInteractionProbe>(World.World);
+	Interaction->OnZoneActivated.AddDynamic(Probe, &UDreamSpatialInteractionProbe::Activated);
+	UDreamEventSystem::ExecuteEvent_OnPointerClick(Root, NewObject<UDreamPointerEventData>(World.World));
+	TestEqual(TEXT("one activation"), Probe->Calls, 1);
+	TestEqual(TEXT("Blueprint command belongs to the visible entry"), Probe->LastAction, Visible.Action);
+	TestTrue(TEXT("opens the visible entry's menu"), Interaction->ShowZoneContext(Visible.Id));
+	Interaction->SetZoneEnabled(Visible.Id, false);
+	TestTrue(TEXT("invalid duplicate untouched"), Interaction->Zones[0].bEnabled);
+	TestFalse(TEXT("visible entry disabled"), Interaction->Zones[1].bEnabled);
+	Interaction->RemoveZone(Visible.Id);
+	TestNull(TEXT("only invalid duplicate remains"), Interaction->GetZoneWidget(Visible.Id));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSpatialInteractionVisibilityReentryTest,
+	"DreamGUI.Spatial.InteractionReactivationInsideVisibilityChangeRebuildsOnce",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamSpatialInteractionVisibilityReentryTest::RunTest(const FString& Parameters)
+{
+	bool bReentered = false;
+	DreamTests::FScopedGameWorld World;
+	auto* Interaction = DreamSpatialInteractionTestLocal::MakeInteraction(World.World);
+	if (!TestNotNull(TEXT("component"), Interaction)) return false;
+	FDreamSpatialZone A;
+	A.Id = TEXT("A");
+	FDreamSpatialZone B;
+	B.Id = TEXT("B");
+	Interaction->Zones = { A, B };
+	Interaction->RefreshZones();
+	auto* Root = Interaction->GetZoneWidget(A.Id);
+	if (!TestNotNull(TEXT("first root"), Root) || !TestNotNull(TEXT("second root"), Interaction->GetZoneWidget(B.Id))) return false;
+	Root->GetWidgetActiveChangedEvent().AddLambda([Interaction, &bReentered](bool bActive)
+	{
+		if (!bActive && !bReentered)
+		{
+			bReentered = true;
+			Interaction->Deactivate();
+			Interaction->Activate();
+		}
+	});
+	Interaction->SetZonesVisible(false);
+	TestTrue(TEXT("activation callback ran"), bReentered);
+	TestTrue(TEXT("reactivated"), Interaction->IsActive());
+	Interaction->TickComponent(0, LEVELTICK_All, nullptr);
+	auto* NewA = Interaction->GetZoneWidget(A.Id);
+	auto* NewB = Interaction->GetZoneWidget(B.Id);
+	if (!TestNotNull(TEXT("A rebuilt"), NewA) || !TestNotNull(TEXT("B rebuilt"), NewB)) return false;
+	TestFalse(TEXT("both replacements respect hidden state"), NewA->GetWidgetActiveInHierarchy() || NewB->GetWidgetActiveInHierarchy());
+	Interaction->SetZonesVisible(true);
+	Interaction->TickComponent(0, LEVELTICK_All, nullptr);
+	TestTrue(TEXT("both replacements visible"), NewA->GetWidgetActiveInHierarchy() && NewB->GetWidgetActiveInHierarchy());
+	TestEqual(TEXT("no repeated rebuild"), Interaction->GetZoneWidget(A.Id), NewA);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSpatialInteractionStaleTargetTest,
+	"DreamGUI.Spatial.InteractionRejectsStaleInputBeforeTheNextTick",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamSpatialInteractionStaleTargetTest::RunTest(const FString& Parameters)
+{
+	DreamTests::FScopedGameWorld World;
+	auto* Interaction = DreamSpatialInteractionTestLocal::MakeInteraction(World.World);
+	auto* External = World.World->SpawnActor<AActor>();
+	if (!TestNotNull(TEXT("component"), Interaction) || !TestNotNull(TEXT("target actor"), External)) return false;
+	auto* Target = NewObject<USceneComponent>(External);
+	External->SetRootComponent(Target);
+	Target->RegisterComponent();
+	Interaction->TargetComponent = Target;
+	FDreamSpatialZone Zone;
+	Zone.Id = TEXT("Valve");
+	Zone.Anchor.LocalPosition.X = 20;
+	Zone.ContextActions.AddDefaulted_GetRef().Id = TEXT("Open");
+	Interaction->UpsertZone(Zone);
+	auto* Root = Interaction->GetZoneWidget(Zone.Id);
+	if (!TestNotNull(TEXT("button"), Root)) return false;
+	int32 Commands = 0;
+	Interaction->OnZoneActivatedNative.AddLambda([&](FName) { ++Commands; });
+	Interaction->OnContextActionNative.AddLambda([&](FName, const FDreamSpatialAction&) { ++Commands; });
+	auto* Pointer = NewObject<UDreamPointerEventData>(World.World);
+	auto Pick = [&]()
+	{
+		FName Picked;
+		FVector Point;
+		return Interaction->HitTestZones(FVector::ZeroVector, FVector::ForwardVector, 40, Picked, Point);
+	};
+	auto RejectInput = [&](const TCHAR* Reason)
+	{
+		auto* Menu = Interaction->GetContextWidget();
+		if (!TestNotNull(TEXT("menu still cached before tick"), Menu) || Menu->GetChildrenCount() != 2) return false;
+		TestFalse(Reason, Pick());
+		UDreamEventSystem::ExecuteEvent_OnPointerClick(Menu->GetChildren()[0], Pointer);
+		UDreamEventSystem::ExecuteEvent_OnPointerClick(Root, Pointer);
+		TestEqual(TEXT("no primary or menu command"), Commands, 0);
+		TestFalse(TEXT("context cannot reopen"), Interaction->ShowZoneContext(Zone.Id));
+		return true;
+	};
+	TestTrue(TEXT("visible panel in range"), Pick());
+	TestTrue(TEXT("initial menu"), Interaction->ShowZoneContext(Zone.Id));
+	Interaction->GetOwner()->SetActorHiddenInGame(true);
+	if (!RejectInput(TEXT("owner hidden"))) return false;
+	Interaction->GetOwner()->SetActorHiddenInGame(false);
+	TestTrue(TEXT("menu reopened"), Interaction->ShowZoneContext(Zone.Id));
+	Target->UnregisterComponent();
+	if (!RejectInput(TEXT("external target unregistered"))) return false;
+	Target->RegisterComponent();
+	TestTrue(TEXT("target recovered"), Pick());
+	TestTrue(TEXT("menu on recovered target"), Interaction->ShowZoneContext(Zone.Id));
+	Target->DestroyComponent();
+	if (!RejectInput(TEXT("external target destroyed"))) return false;
+	Interaction->TickComponent(0, LEVELTICK_All, nullptr);
+	TestNull(TEXT("next tick cleans up stale menu"), Interaction->GetContextWidget());
+	TestFalse(TEXT("orphan hidden"), Root->GetWidgetActiveInHierarchy());
 	return true;
 }
 

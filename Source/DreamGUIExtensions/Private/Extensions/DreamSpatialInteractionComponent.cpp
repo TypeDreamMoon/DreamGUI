@@ -20,6 +20,36 @@ namespace DreamSpatialInteractionLocal
 		return !Size.ContainsNaN() && Size.X > 0 && Size.Y > 0;
 	}
 
+	bool ValidZone(const FDreamSpatialZone& Zone)
+	{
+		return !Zone.Id.IsNone() && ValidSize(Zone.Size)
+			&& (!Zone.WidgetClass || !Zone.WidgetClass->HasAnyClassFlags(CLASS_Abstract));
+	}
+
+	// Input may arrive after visibility or registration changed, before the next transform tick.
+	bool LiveTarget(const USceneComponent* Target, const UWorld* World)
+	{
+		// Collision-only shapes are hidden by default and still make valid anchors.
+		if (!IsValid(Target) || !Target->IsRegistered() || Target->IsBeingDestroyed() || Target->GetWorld() != World)
+		{
+			return false;
+		}
+		const AActor* Owner = Target->GetOwner();
+		return !Owner || (IsValid(Owner) && !Owner->IsActorBeingDestroyed() && !Owner->IsHidden());
+	}
+
+	bool VisibleSource(const UDreamSpatialInteractionComponent* Source)
+	{
+		return Source->GetVisibleFlag() && !Source->bHiddenInGame && !Source->GetOwner()->IsHidden();
+	}
+
+	bool LivePanel(const UDreamWorldWidgetComponent* Panel)
+	{
+		const auto* Root = IsValid(Panel) && Panel->IsRegistered() && Panel->GetWidgetVisible()
+			? Panel->GetLoadedWidget() : nullptr;
+		return IsValid(Root) && Root->GetWidgetActiveInHierarchy() && Root->GetIsEnabled();
+	}
+
 	void Release(UDreamWorldWidgetComponent* Panel)
 	{
 		if (IsValid(Panel) && !Panel->IsBeingDestroyed() && !Panel->HasAnyFlags(RF_BeginDestroyed))
@@ -131,7 +161,7 @@ void UDreamSpatialInteractionComponent::BeginPlay()
 void UDreamSpatialInteractionComponent::Activate(bool bReset)
 {
 	Super::Activate(bReset);
-	if (HasBegunPlay())
+	if (HasBegunPlay() || bRefreshing)
 	{
 		RefreshZones();
 	}
@@ -219,8 +249,7 @@ void UDreamSpatialInteractionComponent::RefreshZones()
 	for (int32 Index = 0; Index < Zones.Num(); ++Index)
 	{
 		const FDreamSpatialZone& Zone = Zones[Index];
-		if (!Zone.Id.IsNone() && !ZoneSlots.Contains(Zone.Id) && ValidSize(Zone.Size)
-			&& (!Zone.WidgetClass || !Zone.WidgetClass->HasAnyClassFlags(CLASS_Abstract)))
+		if (ValidZone(Zone) && !ZoneSlots.Contains(Zone.Id))
 		{
 			ZoneSlots.Add(Zone.Id, Index);
 		}
@@ -282,33 +311,39 @@ void UDreamSpatialInteractionComponent::UpdateTransforms()
 {
 	TGuardValue<bool> Guard(bRefreshing, true);
 	const USceneComponent* Target = ResolveTarget();
-	const bool bShow = bZonesVisible && GetVisibleFlag() && !bHiddenInGame && !GetOwner()->IsHidden();
-	for (const auto& Pair : Panels)
+	using namespace DreamSpatialInteractionLocal;
+	const bool bShow = bZonesVisible && VisibleSource(this);
+	const bool bTargetLive = bShow && LiveTarget(Target, GetWorld());
+	// Transform and activation listeners can release every panel and request a fresh set.
+	// Snapshot only the names, keeping the common small set on the stack.
+	TArray<FName, TInlineAllocator<16>> PanelIds;
+	Panels.GenerateKeyArray(PanelIds);
+	for (const FName Id : PanelIds)
 	{
-		auto* Panel = Pair.Value.Get();
+		auto* Panel = Panels.FindRef(Id).Get();
 		if (!IsValid(Panel))
 		{
 			continue;
 		}
-		const int32* Slot = ZoneSlots.Find(Pair.Key);
+		const int32* Slot = ZoneSlots.Find(Id);
 		FTransform World;
-		const bool bResolved = bShow && IsValid(Target) && Target->IsRegistered() && Target->GetWorld() == GetWorld()
-			&& Slot && Zones.IsValidIndex(*Slot) && Zones[*Slot].Id == Pair.Key && Zones[*Slot].Anchor.Resolve(Target, World);
+		const bool bResolved = bTargetLive && Slot && Zones.IsValidIndex(*Slot) && Zones[*Slot].Id == Id
+			&& Zones[*Slot].Anchor.Resolve(Target, World);
 		if (bResolved && !Panel->GetComponentTransform().Equals(World))
 		{
 			Panel->SetWorldTransform(World);
-			if (!CanPresent()) return;
+			if (bRefreshPending || !CanPresent() || Panels.FindRef(Id).Get() != Panel) return;
 		}
 		if (IsValid(Panel) && Panel->GetWidgetVisible() != bResolved)
 		{
 			Panel->SetWidgetVisible(bResolved);
-			if (!CanPresent()) return;
+			if (bRefreshPending || !CanPresent() || Panels.FindRef(Id).Get() != Panel) return;
 		}
 	}
-	if (Menu && (!IsValid(Menu) || !bShow || !MenuTarget.IsValid() || !MenuTarget->IsRegistered()
+	if (Menu && (!IsValid(Menu) || !bShow || !LiveTarget(MenuTarget.Get(), GetWorld())
 		|| Menu->GetAttachParent() != MenuTarget.Get()
 		|| (!Menu->GetAttachSocketName().IsNone() && !MenuTarget->DoesSocketExist(Menu->GetAttachSocketName()))
-		|| (!MenuZone.IsNone() && (!GetZoneWidget(MenuZone) || !GetZoneWidget(MenuZone)->GetWidgetActiveInHierarchy()))))
+		|| (!MenuZone.IsNone() && (!bTargetLive || !LivePanel(Panels.FindRef(MenuZone).Get())))))
 	{
 		DismissContext();
 	}
@@ -329,13 +364,15 @@ void UDreamSpatialInteractionComponent::TickComponent(float DeltaTime, ELevelTic
 
 int32 UDreamSpatialInteractionComponent::FindZone(FName ZoneId) const
 {
-	return ZoneId.IsNone() ? INDEX_NONE : Zones.IndexOfByPredicate([ZoneId](const FDreamSpatialZone& Zone) { return Zone.Id == ZoneId; });
+	return Zones.IndexOfByPredicate([ZoneId](const FDreamSpatialZone& Zone)
+	{
+		return Zone.Id == ZoneId && DreamSpatialInteractionLocal::ValidZone(Zone);
+	});
 }
 
 bool UDreamSpatialInteractionComponent::UpsertZone(const FDreamSpatialZone& Zone)
 {
-	if (Zone.Id.IsNone() || !DreamSpatialInteractionLocal::ValidSize(Zone.Size)
-		|| (Zone.WidgetClass && Zone.WidgetClass->HasAnyClassFlags(CLASS_Abstract)))
+	if (!DreamSpatialInteractionLocal::ValidZone(Zone))
 	{
 		return false;
 	}
@@ -465,8 +502,9 @@ void UDreamSpatialInteractionComponent::ConfigureZone(const FDreamSpatialZone& Z
 	}
 	const auto IsLive = [this, Id, Source = TWeakObjectPtr<UDreamWidget>(Root)]()
 	{
-		return CanPresent() && Source.IsValid() && Source.Get() == GetZoneWidget(Id)
-			&& Source->GetWidgetActiveInHierarchy() && Source->GetIsEnabled();
+		using namespace DreamSpatialInteractionLocal;
+		return CanPresent() && bZonesVisible && Source.IsValid() && Source.Get() == GetZoneWidget(Id)
+			&& VisibleSource(this) && LiveTarget(ResolveTarget(), GetWorld()) && LivePanel(Panels.FindRef(Id).Get());
 	};
 	const auto Hover = [this, Id, IsLive](UDreamPointerEventData* Pointer, bool bEntered)
 	{
@@ -520,16 +558,18 @@ bool UDreamSpatialInteractionComponent::HitTestZones(FVector Origin, FVector Dir
 {
 	OutZoneId = NAME_None;
 	OutPoint = FVector::ZeroVector;
-	if (!CanPresent() || !bZonesVisible || !FMath::IsFinite(Range) || Range <= 0
+	using namespace DreamSpatialInteractionLocal;
+	if (!CanPresent() || !bZonesVisible || !VisibleSource(this) || !LiveTarget(ResolveTarget(), GetWorld())
+		|| !FMath::IsFinite(Range) || Range <= 0
 		|| Origin.ContainsNaN() || Direction.ContainsNaN() || !Direction.Normalize())
 	{
 		return false;
 	}
-	for (const FDreamSpatialZone& Zone : Zones)
+	for (const auto& Slot : ZoneSlots)
 	{
-		const auto* Panel = Panels.FindRef(Zone.Id).Get();
-		if (!Zone.bEnabled || !IsValid(Panel) || !Panel->GetWidgetVisible() || !Panel->GetLoadedWidget()
-			|| !Panel->GetLoadedWidget()->GetWidgetActiveInHierarchy() || !Panel->GetLoadedWidget()->GetIsEnabled())
+		const auto* Panel = Panels.FindRef(Slot.Key).Get();
+		if (!Zones.IsValidIndex(Slot.Value) || Zones[Slot.Value].Id != Slot.Key || !Zones[Slot.Value].bEnabled
+			|| !LivePanel(Panel))
 		{
 			continue;
 		}
@@ -551,7 +591,7 @@ bool UDreamSpatialInteractionComponent::HitTestZones(FVector Origin, FVector Dir
 		if (FMath::Abs(Local.Y) <= Size.X * 0.5 && FMath::Abs(Local.Z) <= Size.Y * 0.5)
 		{
 			Range = Distance;
-			OutZoneId = Zone.Id;
+			OutZoneId = Slot.Key;
 			OutPoint = Point;
 		}
 	}
@@ -562,7 +602,8 @@ bool UDreamSpatialInteractionComponent::ShowZoneContext(FName ZoneId)
 {
 	const int32 Index = FindZone(ZoneId);
 	auto* Panel = Panels.FindRef(ZoneId).Get();
-	if (Index == INDEX_NONE || !Zones[Index].bEnabled || !IsValid(Panel) || !Panel->GetWidgetVisible())
+	if (Index == INDEX_NONE || !Zones[Index].bEnabled || !DreamSpatialInteractionLocal::LivePanel(Panel)
+		|| !DreamSpatialInteractionLocal::LiveTarget(ResolveTarget(), GetWorld()))
 	{
 		return false;
 	}
@@ -590,8 +631,7 @@ bool UDreamSpatialInteractionComponent::OpenMenu(FName ZoneId, USceneComponent* 
 	const FTransform& World, const TArray<FDreamSpatialAction>& Actions)
 {
 	using namespace DreamSpatialInteractionLocal;
-	if (!CanPresent() || !bZonesVisible || !GetVisibleFlag() || bHiddenInGame || GetOwner()->IsHidden()
-		|| !IsValid(Follow) || !Follow->IsRegistered() || Follow->GetWorld() != GetWorld())
+	if (!CanPresent() || !bZonesVisible || !VisibleSource(this) || !LiveTarget(Follow, GetWorld()))
 	{
 		return false;
 	}
@@ -636,8 +676,11 @@ bool UDreamSpatialInteractionComponent::OpenMenu(FName ZoneId, USceneComponent* 
 		Trigger->GetOnPointerClickEvent().AddWeakLambda(this,
 			[this, Choice, ZoneId, Source = TWeakObjectPtr<UDreamWorldWidgetComponent>(NewMenu)](UDreamPointerEventData* Pointer)
 		{
-			if (!CanPresent() || !Source.IsValid() || Source.Get() != Menu.Get() || !MenuTarget.IsValid()
-				|| !MenuTarget->IsRegistered() || Source->GetAttachParent() != MenuTarget.Get())
+			if (!CanPresent() || !bZonesVisible || !VisibleSource(this) || !Source.IsValid()
+				|| Source.Get() != Menu.Get() || !LivePanel(Source.Get()) || !LiveTarget(MenuTarget.Get(), GetWorld())
+				|| Source->GetAttachParent() != MenuTarget.Get()
+				|| (!Source->GetAttachSocketName().IsNone() && !MenuTarget->DoesSocketExist(Source->GetAttachSocketName()))
+				|| (!ZoneId.IsNone() && (!LiveTarget(ResolveTarget(), GetWorld()) || !LivePanel(Panels.FindRef(ZoneId).Get()))))
 			{
 				return;
 			}
