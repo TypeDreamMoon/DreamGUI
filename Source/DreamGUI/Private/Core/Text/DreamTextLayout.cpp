@@ -632,6 +632,7 @@ struct FDreamTextDigitLayout
 {
 	DreamTextLayoutLocal::FMeasureKey Key;
 	FDreamUIFontFaceIdentity Face;
+	FDreamTextPrimaryCoverage Coverage;
 	uint64 Generation = 0;
 };
 
@@ -6941,7 +6942,9 @@ namespace DreamTextLayoutLocal
 		}
 		TArray<FDreamShapedRun> Runs;
 		bool bRtl = false;
-		if (!FDreamTextShaper::ShapeParagraph(Elements, MakeShapeParams({}), Runs, bRtl) || bRtl)return false;
+		FDreamShapeParams Params = MakeShapeParams({});
+		Params.PrimaryCoverage = &Kept.Coverage;
+		if (!FDreamTextShaper::ShapeParagraph(Elements, Params, Runs, bRtl) || bRtl)return false;
 
 		// Do not change the live list until every glyph has passed, including quads
 		// whose fetch can request an atlas expansion or defer rasterization.
@@ -6993,6 +6996,7 @@ namespace DreamTextLayoutLocal
 	void FLayoutRun::RememberDigitLayout(FDreamTextDigitLayout& Kept)
 	{
 		Kept.Generation = 0;
+		Kept.Coverage = FDreamTextPrimaryCoverage();
 		const int32 N = In.Content.Len();
 		if (!bCanShape || Out.bHasPendingGlyphs || Out.bTruncated || Out.Lines.Num() != 1 || Out.LineStamps.Num() != 1
 			|| Out.Items.Num() != N || Measured.Num() != N || Glyphs.Num() != N

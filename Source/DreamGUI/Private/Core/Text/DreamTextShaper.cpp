@@ -958,6 +958,18 @@ namespace DreamTextShaperLocal
 	FDreamFontFaceChoice ResolveFaceFor(FShapeContext& Context, int32 First, int32 End, int32 StyleOf)
 	{
 		const FDreamShapeElement& Styled = Context.Elements[StyleOf];
+		// Resolve each character at least once. The caller only carries the
+		// answer between edits of a regular run under an unchanged face table.
+		auto* Coverage = Context.Params.PrimaryCoverage;
+		const uint32 C = Context.Elements[First].Codepoint;
+		const bool bSingle = Coverage && First + 1 == End && !Context.bHasSequences && C >= ' ' && C <= '~'
+			&& !Styled.bBold && !Styled.bItalic && Styled.LanguageIndex == 0;
+		if (bSingle && (Coverage->Bits[C >> 6] & (uint64(1) << (C & 63))))
+		{
+			FDreamFontFaceChoice Primary;
+			Primary.bCoversBase = Primary.bCoversCluster = true;
+			return Primary;
+		}
 		const int32 Style = (Styled.bBold ? 1 : 0) | (Styled.bItalic ? 2 : 0);
 		if (Context.StyledFaces[Style] == INDEX_NONE)
 		{
@@ -970,9 +982,14 @@ namespace DreamTextShaperLocal
 		Query.Presentation = FDreamFontFaceResolver::GetPresentation(Query.Cluster);
 		Query.bAllowColorFaces = Context.Params.bAllowColorFaces;
 		UDreamUIFontData_BaseObject* Font = Context.Font;
-		return FDreamFontFaceResolver::Resolve(*Context.FaceTable, Context.FaceCount, Query,
+		const FDreamFontFaceChoice Choice = FDreamFontFaceResolver::Resolve(*Context.FaceTable, Context.FaceCount, Query,
 			[Font](int32 FaceIndex, uint32 Codepoint) { return Font->FaceHasCodepoint(FaceIndex, Codepoint); },
 			[Font](int32 FaceIndex) { return Font->IsColorFace(FaceIndex); });
+		if (bSingle && Choice.FaceIndex == 0 && Choice.bCoversBase && Choice.bCoversCluster && !Choice.bColor)
+		{
+			Coverage->Bits[C >> 6] |= uint64(1) << (C & 63);
+		}
+		return Choice;
 	}
 
 	/**

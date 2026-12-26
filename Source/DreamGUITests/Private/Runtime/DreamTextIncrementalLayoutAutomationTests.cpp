@@ -859,8 +859,24 @@ bool FDreamTextChangingDigitsTest::RunTest(const FString& Parameters)
 	In.bRichText = false;
 	Check(TEXT("01201"));
 	Check(TEXT("01202"));
+	Check(TEXT("01203"));
+	Check(TEXT("01204"));
+	// The same primary font object can start preferring a new face for a
+	// character the previous measurement had already resolved successfully.
+	FDreamUIFontFallback Alternate;
+	Alternate.Font = MakeFileFont(TestWorld.World, TEXT("Roboto-Bold.ttf"));
+	Alternate.Ranges.Add(FInt32Interval('2', '2'));
+	Alternate.bPreferOverPrimary = true;
+	Alternate.Scale = 1.4f;
+	Font->SetFallbacks({ Alternate });
+	TestEqual(TEXT("A new fallback invalidates the digit layout"), Check(TEXT("01205")), int64(0));
+	const auto& Fallback = Cache.GetDisplayList().Items;
+	TestTrue(TEXT("The changed face is actually used"), Fallback.IsValidIndex(2) && Fallback[2].Glyph.FaceIndex == 1);
+	Font->SetFallbacks({});
+	Check(TEXT("01206"));
+	Check(TEXT("01207"));
 	Incremental.Set(0);
-	TestEqual(TEXT("The opt out is honored"), Check(TEXT("01203")), int64(0));
+	TestEqual(TEXT("The opt out is honored"), Check(TEXT("01208")), int64(0));
 	return true;
 }
 

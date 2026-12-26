@@ -76,6 +76,13 @@ struct FDreamShapeElement
 	uint8 LanguageIndex = 0;
 };
 
+/** Only affirmative primary-face answers for individual regular ASCII characters.
+ * The owner checks the measure key, language and font epochs before each use. */
+struct FDreamTextPrimaryCoverage
+{
+	uint64 Bits[2] = {};
+};
+
 /** Everything ShapeParagraph reads besides the elements. */
 struct FDreamShapeParams
 {
@@ -93,6 +100,7 @@ struct FDreamShapeParams
 	const TArray<uint32>* SequenceCodepoints = nullptr;
 	/** Colour faces may draw clusters (FDreamFontFaceQuery::bAllowColorFaces); off, every cluster is itemized as if the font had none. */
 	bool bAllowColorFaces = true;
+	FDreamTextPrimaryCoverage* PrimaryCoverage = nullptr;
 };
 
 /**
