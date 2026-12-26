@@ -1,4 +1,8 @@
 path,module,reason
+Source/DreamGUI/Public/Core/DreamUIProfiler.h,DreamGUI,world profiler sessions and snapshots
+Source/DreamGUI/Private/Core/DreamUIProfilerInternal.h,DreamGUI,low overhead capture hooks
+Source/DreamGUI/Private/Core/DreamUIProfiler.cpp,DreamGUI,bounded frame capture and trigger control
+Source/DreamGUI/Private/Core/DreamUIProfilerExport.cpp,DreamGUI,historical capture export
 Source/DreamGUIExtensions/Public/Extensions/DreamSpatialLayout.h,DreamGUIExtensions,spatial layout settings and Blueprint operations
 Source/DreamGUIExtensions/Private/Extensions/DreamSpatialLayout.cpp,DreamGUIExtensions,surface and parametric spatial placement
 Source/DreamGUIExtensions/Public/Extensions/DreamSpatialInteractionComponent.h,DreamGUIExtensions,world interaction zones and action menus

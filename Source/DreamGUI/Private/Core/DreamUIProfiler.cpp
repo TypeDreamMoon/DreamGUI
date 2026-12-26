@@ -1,0 +1,629 @@
+// Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
+
+#include "Core/DreamUIProfiler.h"
+#include "Core/DreamUIProfilerInternal.h"
+#include "Core/Components/DreamCanvas.h"
+#include "Core/Components/DreamVisualBatchMesh.h"
+#include "Core/Components/DreamVisualDirectMesh.h"
+#include "Core/Components/DreamVisualPostProcess.h"
+#include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIDrawCall.h"
+#include "Core/DreamUIManager.h"
+#include "Core/DreamUIMesh/DreamUIMeshComponent.h"
+#include "Engine/TextureRenderTarget2D.h"
+#include "Engine/World.h"
+#include "HAL/IConsoleManager.h"
+#include "Materials/MaterialInterface.h"
+
+namespace DreamUIProfile
+{
+	constexpr int32 MaxWidgets = 8192;
+	constexpr int32 MaxCanvases = 512;
+	constexpr int32 MaxBatches = 4096;
+	constexpr int32 MaxHits = 512;
+	constexpr int32 MaxLinks = 16384;
+	constexpr int32 HistoryRowBudget = 131072;
+
+	struct FSample
+	{
+		double LayoutMs = 0;
+		double VisualMs = 0;
+		int32 DirtyCount = 0;
+		uint32 Reasons = 0;
+	};
+
+	struct FPending
+	{
+		FDreamUIProfileFrame Frame;
+		bool bTicked = false;
+		TMap<TWeakObjectPtr<UDreamWidget>, FSample> Samples;
+		TMap<TWeakObjectPtr<UDreamCanvas>, double> UpdateTimes;
+		TSet<TWeakObjectPtr<UDreamCanvas>> RequestedTargets;
+		TArray<TWeakObjectPtr<UDreamWidget>> HitWidgets;
+	};
+
+	struct FSession
+	{
+		TWeakObjectPtr<UWorld> World;
+		TWeakObjectPtr<UWorld> HistoryWorld;
+		uint64 SessionId = 0;
+		int32 MaxFrames = 120;
+		double FreezeMs = 0;
+		bool bFrozen = false;
+		FPending Pending;
+		TArray<TSharedPtr<const FDreamUIProfileFrame>> History;
+		int32 HistoryRows = 0;
+	};
+
+	static FSession Session;
+	std::atomic_bool Recording{false};
+
+	static bool Captures(const UObject* Object)
+	{
+		return Active() && IsValid(Object) && Session.World.IsValid() && Object->GetWorld() == Session.World.Get();
+	}
+
+	static FSample* Sample(UDreamWidget* Widget)
+	{
+		if (!Captures(Widget)) return nullptr;
+		FPending& Pending = Session.Pending;
+		if (FSample* Found = Pending.Samples.Find(Widget)) return Found;
+		if (Pending.Samples.Num() >= MaxWidgets)
+		{
+			Pending.Frame.bTruncated = true;
+			return nullptr;
+		}
+		return &Pending.Samples.Add(Widget);
+	}
+
+	void Dirty(UDreamWidget* Widget, EReason Reason)
+	{
+		if (FSample* Entry = Sample(Widget))
+		{
+			++Entry->DirtyCount;
+			Entry->Reasons |= 1u << static_cast<uint8>(Reason);
+		}
+	}
+
+	void Timed(UDreamWidget* Widget, double Ms, bool bLayout)
+	{
+		if (FSample* Entry = Sample(Widget))
+		{
+			if (bLayout) Entry->LayoutMs += Ms;
+			else Entry->VisualMs += Ms;
+		}
+	}
+
+	void Timed(UDreamCanvas* Canvas, double Ms)
+	{
+		if (!Captures(Canvas)) return;
+		auto& Times = Session.Pending.UpdateTimes;
+		if (Times.Num() < MaxCanvases || Times.Contains(Canvas)) Times.FindOrAdd(Canvas) += Ms;
+		else Session.Pending.Frame.bTruncated = true;
+	}
+
+	void TargetRequested(UDreamCanvas* Canvas)
+	{
+		if (!Captures(Canvas)) return;
+		auto& Requested = Session.Pending.RequestedTargets;
+		if (Requested.Num() < MaxCanvases) Requested.Add(Canvas);
+		else Session.Pending.Frame.bTruncated = true;
+	}
+
+	void Hit(UDreamWidget* Widget, double Distance, const FVector& Location)
+	{
+		if (!Captures(Widget)) return;
+		FPending& Pending = Session.Pending;
+		if (Pending.Frame.Hits.Num() >= MaxHits)
+		{
+			Pending.Frame.bTruncated = true;
+			return;
+		}
+		Pending.HitWidgets.Add(Widget);
+		FDreamUIProfileHit& Record = Pending.Frame.Hits.AddDefaulted_GetRef();
+		Record.WidgetPath = Widget->GetPathDisplayName();
+		Record.Location = Location;
+		Record.Distance = Distance;
+	}
+
+	void Tick(UDreamUIManagerWorldSubsystem* Manager, float DeltaTime, double TickMs, double LayoutMs, double CanvasMs, int32 LayoutPasses)
+	{
+		if (!Captures(Manager)) return;
+		// Several updates may precede a single submission. Account for them all, publishing only the final draw list.
+		FPending& Pending = Session.Pending;
+		Pending.bTicked = true;
+		Pending.Frame.FrameNumber = GFrameCounter;
+		Pending.Frame.DeltaMs = FMath::Max(0.f, DeltaTime * 1000.f);
+		Pending.Frame.TickMs += TickMs;
+		Pending.Frame.LayoutMs += LayoutMs;
+		Pending.Frame.CanvasMs += CanvasMs;
+		Pending.Frame.LayoutPasses += LayoutPasses;
+	}
+
+	static void Append(FString& Text, const TCHAR* Item)
+	{
+		if (!Text.IsEmpty()) Text += TEXT(", ");
+		Text += Item;
+	}
+
+	static const TCHAR* DrawType(EDreamUIDrawCallType Type)
+	{
+		switch (Type)
+		{
+		case EDreamUIDrawCallType::BatchMesh: return TEXT("Batch mesh");
+		case EDreamUIDrawCallType::DirectMesh: return TEXT("Direct mesh");
+		case EDreamUIDrawCallType::PostProcess: return TEXT("Post process");
+		case EDreamUIDrawCallType::ChildCanvas: return TEXT("Child canvas");
+		case EDreamUIDrawCallType::GroupBegin: return TEXT("Group begin");
+		case EDreamUIDrawCallType::GroupEnd: return TEXT("Group end");
+		default: return TEXT("Unknown");
+		}
+	}
+
+	// The preceding draw can contain elements added later by the backwards search. Compare the final
+	// binding keys, respecting unused slots, and never report an unobserved historical decision.
+	static FString Explain(const FDreamUIDrawCall& A, const FDreamUIDrawCall& B)
+	{
+		if (A.Type != EDreamUIDrawCallType::BatchMesh || B.Type != EDreamUIDrawCallType::BatchMesh)
+		{
+			return FString::Printf(TEXT("%s to %s boundary"), DrawType(A.Type), DrawType(B.Type));
+		}
+
+		FString Why;
+		if (!A.Material.HasSameIndexAndSerialNumber(B.Material)) Append(Why, TEXT("Material"));
+		if (A.BlendMode != B.BlendMode) Append(Why, TEXT("Blend mode"));
+		if (!A.MaskTextures.CanDraw(B.MaskTextures)) Append(Why, TEXT("Conflicting mask slot"));
+		auto Conflicts = [](const auto& X, const auto& Y)
+		{
+			return !X.IsExplicitlyNull() && !Y.IsExplicitlyNull() && !X.HasSameIndexAndSerialNumber(Y);
+		};
+		if (Conflicts(A.Texture, B.Texture)) Append(Why, TEXT("Texture"));
+		if (Conflicts(A.FontTexture, B.FontTexture)) Append(Why, TEXT("Font atlas"));
+		if (int64(A.VerticesCount) + B.VerticesCount >= LEXUI_MAX_VERTEX_COUNT) Append(Why, TEXT("Vertex limit"));
+		if (!A.bIs2DSpace && B.bIs2DSpace) Append(Why, TEXT("3D order barrier"));
+		if (!A.BatchMeshGeometryArray.IsEmpty() && !B.BatchMeshGeometryArray.IsEmpty())
+		{
+			const auto& First = A.BatchMeshGeometryArray[0];
+			const auto& Next = B.BatchMeshGeometryArray[0];
+			if (First && Next)
+			{
+				if (!Next->bSupportDrawcallBatching) Append(Why, TEXT("Batching disabled on element"));
+				if (First->bUseRectInstancing != Next->bUseRectInstancing) Append(Why, TEXT("Rect instancing"));
+				if (First->RectAnimationGroup() != Next->RectAnimationGroup()) Append(Why, TEXT("Rect animation group"));
+				if (A.BlendMode == B.BlendMode && DreamUIBlend::ReadsBackdrop(B.BlendMode) && A.BatchMeshTreeNode
+					&& A.BatchMeshTreeNode->Overlap(DreamUIQuadTree::Rectangle(Next->BoundsMin2DInCanvasSpace, Next->BoundsMax2DInCanvasSpace)))
+				{
+					Append(Why, TEXT("Backdrop overlap"));
+				}
+			}
+		}
+		return Why.IsEmpty() ? FString(TEXT("No adjacent key conflict (order or search undetermined)")) : Why;
+	}
+
+	static void Bounds(const UDreamWidget& Widget, const FMatrix& WorldToCanvas, const FVector2D& TopLeft, FDreamUIProfileWidget& Row)
+	{
+		const FMatrix LocalToCanvas = Widget.GetWorldMatrix() * WorldToCanvas;
+		FBox2D Box(ForceInit);
+		for (double Y : {double(Widget.GetLocalSpaceLeft()), double(Widget.GetLocalSpaceRight())})
+		{
+			for (double Z : {double(Widget.GetLocalSpaceBottom()), double(Widget.GetLocalSpaceTop())})
+			{
+				const FVector4 Point = LocalToCanvas.TransformPosition(FVector(0, Y, Z));
+				if (FMath::IsNearlyZero(Point.W)) return;
+				const FVector2D Corner(Point.Y / Point.W - TopLeft.X, TopLeft.Y - Point.Z / Point.W);
+				if (Corner.ContainsNaN()) return;
+				Box += Corner;
+			}
+		}
+		Row.Min = Box.Min;
+		Row.Max = Box.Max;
+	}
+
+	static FString WidgetName(const UDreamWidget& Widget)
+	{
+		return Widget.GetDisplayName().IsEmpty() ? Widget.GetName() : Widget.GetDisplayName();
+	}
+
+	struct FSnapshot
+	{
+		FPending& Pending;
+		FDreamUIProfileFrame& Frame;
+		TMap<UDreamWidget*, int32> Indices;
+		int32 Links = 0;
+
+		explicit FSnapshot(FPending& InPending) : Pending(InPending), Frame(InPending.Frame) {}
+
+		void AddWidget(UDreamWidget* Widget, int32 CanvasIndex)
+		{
+			Indices.Add(Widget, Frame.Widgets.Num());
+			auto& Row = Frame.Widgets.AddDefaulted_GetRef();
+			Row.Widget = Widget;
+			Row.Name = WidgetName(*Widget);
+			Row.Path = Widget->GetPathDisplayName();
+			Row.CanvasIndex = CanvasIndex;
+			Row.bVisible = Widget->GetRenderVisibleInHierarchy();
+			if (const FSample* Sampled = Pending.Samples.Find(Widget))
+			{
+				Row.LayoutMs = Sampled->LayoutMs;
+				Row.VisualMs = Sampled->VisualMs;
+				Row.CpuMs = Row.LayoutMs + Row.VisualMs;
+				Row.DirtyCount = Sampled->DirtyCount;
+				const TCHAR* Names[] = { TEXT("Measure"), TEXT("Arrange"), TEXT("Refresh"), TEXT("Rebatch"), TEXT("Transform"), TEXT("Hierarchy") };
+				for (int32 Bit = 0; Bit < UE_ARRAY_COUNT(Names); ++Bit)
+				{
+					if (Sampled->Reasons & (1u << Bit)) Append(Row.DirtyReasons, Names[Bit]);
+				}
+			}
+		}
+
+		void Link(FDreamUIProfileBatch& Batch, UDreamWidget* Widget, int32 Vertices, int32 Triangles)
+		{
+			if (Links >= MaxLinks)
+			{
+				Frame.bTruncated = true;
+				return;
+			}
+			if (const int32* Index = Indices.Find(Widget))
+			{
+				++Links;
+				Batch.WidgetIndices.Add(*Index);
+				Frame.Widgets[*Index].Vertices += Vertices;
+				Frame.Widgets[*Index].Triangles += Triangles;
+			}
+		}
+
+		void AddBatch(int32 CanvasIndex, int32 DrawIndex, const TArray<FDreamUIDrawCall>& Draws)
+		{
+			const auto& Draw = Draws[DrawIndex];
+			auto& Batch = Frame.Batches.AddDefaulted_GetRef();
+			Batch.CanvasIndex = CanvasIndex;
+			Batch.DrawIndex = DrawIndex;
+			Batch.Type = DrawType(Draw.Type);
+			Batch.BreakReason = DrawIndex ? Explain(Draws[DrawIndex - 1], Draw) : FString(TEXT("First on canvas"));
+			Batch.bHasSection = Draw.RenderSection.IsValid();
+			Batch.Vertices = Draw.VerticesCount;
+			Batch.Triangles = Draw.IndicesCount / 3;
+			if (Draw.Type == EDreamUIDrawCallType::BatchMesh || Draw.Type == EDreamUIDrawCallType::DirectMesh)
+			{
+				Batch.Blend = StaticEnum<EDreamUIBlendMode>()->GetNameStringByValue(static_cast<int64>(Draw.BlendMode));
+				Batch.Material = GetPathNameSafe(Draw.Material.Get());
+				Batch.Texture = GetPathNameSafe(Draw.Texture.Get());
+				Batch.FontTexture = GetPathNameSafe(Draw.FontTexture.Get());
+				for (int32 Slot = 0; Slot < DreamUIClipLayout::TextureSlots; ++Slot)
+				{
+					if (UTexture* Mask = Draw.MaskTextures.Slots[Slot].Get())
+					{
+						Append(Batch.Masks, *FString::Printf(TEXT("%d=%s"), Slot, *Mask->GetPathName()));
+					}
+				}
+			}
+			if (Draw.RenderSection && (Draw.RenderSection->Type == EDreamUIRenderSectionType::Mesh
+				|| Draw.RenderSection->Type == EDreamUIRenderSectionType::DirectMesh))
+			{
+				const auto* Section = static_cast<const FDreamUIRenderSection_Mesh*>(Draw.RenderSection.Get());
+				if (Section->Type == EDreamUIRenderSectionType::DirectMesh)
+				{
+					Batch.Vertices = Section->ValidVerticesNum;
+					Batch.Triangles = Section->ValidTriangleIndicesNum / 3;
+				}
+				// Keep an explicit material key, otherwise identify the resolved default or built-in path.
+				if (Section->BuiltIn.bEnabled) Batch.Material = TEXT("DreamGUI built-in shader");
+				else if (!Draw.Material.IsValid() && IsValid(Section->Material)) Batch.Material = Section->Material->GetPathName();
+			}
+
+			auto& Canvas = Frame.Canvases[CanvasIndex];
+			++Canvas.BatchCount;
+			Canvas.Vertices += Batch.Vertices;
+			Canvas.Triangles += Batch.Triangles;
+
+			for (int32 Index = 0; Index < Draw.BatchMeshVisualArray.Num(); ++Index)
+			{
+				if (Links >= MaxLinks)
+				{
+					Frame.bTruncated = true;
+					break;
+				}
+				const auto* Visual = Draw.BatchMeshVisualArray[Index].Get();
+				if (Visual && Draw.BatchMeshGeometryArray.IsValidIndex(Index))
+				{
+					const auto& Geo = Draw.BatchMeshGeometryArray[Index];
+					if (Geo) Link(Batch, Visual->GetWidget(), Geo->Vertices.Num(), Geo->Triangles.Num() / 3);
+				}
+			}
+			if (auto* Visual = Draw.DirectMeshVisualObject.Get()) Link(Batch, Visual->GetWidget(), Batch.Vertices, Batch.Triangles);
+			if (auto* Visual = Draw.PostProcessVisualObject.Get()) Link(Batch, Visual->GetWidget(), 0, 0);
+			if (auto* Child = Draw.ChildCanvas.Get()) Link(Batch, Child->GetWidget(), 0, 0);
+			if (auto* Visual = Draw.CompositeVisual.Get()) Link(Batch, Visual->GetWidget(), 0, 0);
+		}
+
+		void Collect(const UDreamUIManagerWorldSubsystem& Manager)
+		{
+			Frame.WorldName = Manager.GetWorld()->GetPathName();
+			TArray<UDreamCanvas*> Sources;
+			for (const auto& WeakCanvas : Manager.GetAllCanvasArray())
+			{
+				UDreamCanvas* Canvas = WeakCanvas.Get();
+				if (!Canvas || !IsValid(Canvas->GetWidget())) continue;
+				if (Sources.Num() >= MaxCanvases)
+				{
+					Frame.bTruncated = true;
+					break;
+				}
+				const int32 CanvasIndex = Sources.Add(Canvas);
+				auto& Row = Frame.Canvases.AddDefaulted_GetRef();
+				const UDreamWidget* Root = Canvas->GetWidget();
+				Row.Name = WidgetName(*Root);
+				Row.Path = Root->GetPathDisplayName();
+				Row.ObjectPath = Canvas->GetPathName();
+				Row.Size = Root->GetSize();
+				Row.UpdateMs = Pending.UpdateTimes.FindRef(Canvas);
+				const EDreamRenderMode Mode = Canvas->GetActualRenderMode();
+				Row.Mode = StaticEnum<EDreamRenderMode>()->GetNameStringByValue(static_cast<int64>(Mode));
+				if (Mode == EDreamRenderMode::RenderTarget)
+				{
+					UDreamCanvas* Owner = Canvas->GetRootCanvas();
+					if (Owner)
+					{
+						Row.bTargetRequested = Pending.RequestedTargets.Contains(Owner);
+						if (const auto* Target = Owner->GetRenderTarget(); IsValid(Target))
+						{
+							Row.Target = Target->GetPathName();
+							Row.TargetSize = FIntPoint(Target->SizeX, Target->SizeY);
+						}
+					}
+				}
+
+				const FVector2D TopLeft(Root->GetLocalSpaceLeft(), Root->GetLocalSpaceTop());
+				const FMatrix WorldToCanvas = Root->GetInverseWorldMatrix();
+				for (UDreamWidget* Widget : Canvas->GetWidgetArray())
+				{
+					if (Frame.Widgets.Num() >= MaxWidgets)
+					{
+						Frame.bTruncated = true;
+						break;
+					}
+					// A subcanvas root also sits in its parent's clip traversal.
+					if (!IsValid(Widget) || Widget->GetRenderCanvas() != Canvas || Indices.Contains(Widget)) continue;
+					AddWidget(Widget, CanvasIndex);
+					Bounds(*Widget, WorldToCanvas, TopLeft, Frame.Widgets.Last());
+					++Row.WidgetCount;
+				}
+			}
+
+			// Retain measured widgets even when an update has just detached them.
+			for (const auto& Pair : Pending.Samples)
+			{
+				if (auto* Widget = Pair.Key.Get(); Widget && !Indices.Contains(Widget))
+				{
+					if (Frame.Widgets.Num() >= MaxWidgets)
+					{
+						Frame.bTruncated = true;
+						break;
+					}
+					AddWidget(Widget, INDEX_NONE);
+				}
+			}
+			for (int32 Index = 0; Index < Frame.Hits.Num(); ++Index)
+			{
+				if (const int32* Found = Indices.Find(Pending.HitWidgets[Index].Get()))
+				{
+					auto& HitRow = Frame.Hits[Index];
+					HitRow.WidgetIndex = *Found;
+					HitRow.CanvasIndex = Frame.Widgets[*Found].CanvasIndex;
+					++Frame.Widgets[*Found].HitCount;
+				}
+			}
+			// All indices are stable now, including connections from parent draws to child canvas roots.
+			for (int32 Index = 0; Index < Sources.Num(); ++Index)
+			{
+				const auto& Draws = Sources[Index]->GetCurrentDrawCalls();
+				for (int32 DrawIndex = 0; DrawIndex < Draws.Num(); ++DrawIndex)
+				{
+					if (Frame.Batches.Num() >= MaxBatches)
+					{
+						Frame.bTruncated = true;
+						return;
+					}
+					AddBatch(Index, DrawIndex, Draws);
+				}
+			}
+		}
+	};
+
+	static int32 Rows(const FDreamUIProfileFrame& Frame)
+	{
+		return Frame.Widgets.Num() + Frame.Canvases.Num() + Frame.Batches.Num() + Frame.Hits.Num();
+	}
+
+	void Submit(UDreamUIManagerWorldSubsystem* Manager, double SubmitMs)
+	{
+		if (!Captures(Manager) || !Session.Pending.bTicked) return;
+		FPending& Pending = Session.Pending;
+		Pending.Frame.SubmitMs = SubmitMs;
+		Session.HistoryWorld = Manager->GetWorld();
+		FSnapshot(Pending).Collect(*Manager);
+		const bool bFreeze = Session.FreezeMs > 0.0 && Pending.Frame.DeltaMs >= Session.FreezeMs;
+		Session.HistoryRows += Rows(Pending.Frame);
+		auto& History = Session.History;
+		while (!History.IsEmpty() && (History.Num() >= Session.MaxFrames || Session.HistoryRows > HistoryRowBudget))
+		{
+			Session.HistoryRows -= Rows(*History[0]);
+			History.RemoveAt(0, 1, EAllowShrinking::No);
+		}
+		History.Add(MakeShared<FDreamUIProfileFrame>(MoveTemp(Pending.Frame)));
+		Pending = FPending();
+		if (bFreeze)
+		{
+			Session.bFrozen = true;
+			Recording = false;
+		}
+	}
+}
+
+bool FDreamUIProfiler::Start(UWorld* World, int32 MaxFrames, double FreezeMs)
+{
+#if UE_BUILD_SHIPPING
+	return false;
+#else
+	check(IsInGameThread());
+	if (!IsValid(World) || World->bIsTearingDown || !World->GetSubsystem<UDreamUIManagerWorldSubsystem>()) return false;
+	Stop();
+	Clear();
+	DreamUIProfile::Session.World = World;
+	++DreamUIProfile::Session.SessionId;
+	DreamUIProfile::Session.MaxFrames = FMath::Clamp(MaxFrames, 1, 600);
+	SetFreezeMs(FreezeMs);
+	Resume();
+	return true;
+#endif
+}
+
+void FDreamUIProfiler::Stop()
+{
+	Pause();
+	DreamUIProfile::Session.World.Reset();
+	DreamUIProfile::Session.bFrozen = false;
+}
+
+void FDreamUIProfiler::Pause()
+{
+	check(IsInGameThread());
+	DreamUIProfile::Recording = false;
+	DreamUIProfile::Session.Pending = DreamUIProfile::FPending();
+}
+
+void FDreamUIProfiler::Resume()
+{
+	check(IsInGameThread());
+	if (!GetWorld()) return;
+	DreamUIProfile::Session.bFrozen = false;
+	DreamUIProfile::Recording = true;
+}
+
+void FDreamUIProfiler::Clear()
+{
+	check(IsInGameThread());
+	auto& State = DreamUIProfile::Session;
+	State.History.Reset();
+	State.HistoryWorld.Reset();
+	State.HistoryRows = 0;
+	State.Pending = DreamUIProfile::FPending();
+	State.bFrozen = false;
+}
+
+bool FDreamUIProfiler::IsRecording()
+{
+	return DreamUIProfile::Active() && GetWorld() != nullptr;
+}
+
+bool FDreamUIProfiler::IsPaused()
+{
+	return GetWorld() != nullptr && !IsRecording();
+}
+
+bool FDreamUIProfiler::IsFrozen()
+{
+	return IsPaused() && DreamUIProfile::Session.bFrozen;
+}
+
+UWorld* FDreamUIProfiler::GetWorld()
+{
+	check(IsInGameThread());
+	return DreamUIProfile::Session.World.Get();
+}
+
+uint64 FDreamUIProfiler::GetSessionId()
+{
+	check(IsInGameThread());
+	return DreamUIProfile::Session.SessionId;
+}
+
+void FDreamUIProfiler::SetFreezeMs(double FreezeMs)
+{
+	check(IsInGameThread());
+	DreamUIProfile::Session.FreezeMs = FMath::IsFinite(FreezeMs) ? FMath::Max(FreezeMs, 0.0) : 0.0;
+}
+
+double FDreamUIProfiler::GetFreezeMs()
+{
+	check(IsInGameThread());
+	return DreamUIProfile::Session.FreezeMs;
+}
+
+const TArray<TSharedPtr<const FDreamUIProfileFrame>>& FDreamUIProfiler::GetHistory()
+{
+	check(IsInGameThread());
+	return DreamUIProfile::Session.History;
+}
+
+#if !UE_BUILD_SHIPPING
+namespace DreamUIProfile
+{
+	static void Console(const TArray<FString>& Args, UWorld* World, FOutputDevice& Out)
+	{
+		using Profiler = FDreamUIProfiler;
+		if (!IsInGameThread() || !IsValid(World))
+		{
+			Out.Log(TEXT("DreamGUI.Profile requires a live world on the game thread."));
+			return;
+		}
+		UWorld* Attached = Profiler::GetWorld();
+		if (Attached && Attached != World)
+		{
+			Out.Log(TEXT("DreamGUI.Profile is attached to another world."));
+			return;
+		}
+		const FString Action = Args.IsEmpty() ? FString(TEXT("Status")) : Args[0];
+		if (Action == TEXT("Start") && !Attached && Args.Num() <= 3)
+		{
+			int32 Frames = 120;
+			double Threshold = 0;
+			if ((Args.Num() >= 2 && (!Args[1].IsNumeric() || Args[1].Contains(TEXT(".")) || !LexTryParseString(Frames, *Args[1]) || Frames < 1 || Frames > 600))
+				|| (Args.Num() >= 3 && (!Args[2].IsNumeric() || !LexTryParseString(Threshold, *Args[2]) || !FMath::IsFinite(Threshold) || Threshold < 0)))
+			{
+				Out.Log(TEXT("DreamGUI.Profile Start [frames 1-600] [freeze threshold in ms, zero disables]"));
+				return;
+			}
+			if (!Profiler::Start(World, Frames, Threshold))
+			{
+				Out.Log(TEXT("DreamGUI.Profile could not start in this world."));
+				return;
+			}
+		}
+		else if (Action == TEXT("Export") && Args.Num() == 1)
+		{
+			FString Path;
+			if (Session.HistoryWorld.Get() == World && Profiler::ExportJson(Path)) Out.Logf(TEXT("DreamGUI.Profile wrote %s"), *Path);
+			else Out.Log(TEXT("DreamGUI.Profile could not export frames for this world."));
+			return;
+		}
+		else if (Attached && Action == TEXT("Freeze") && Args.Num() == 2)
+		{
+			double Threshold = 0;
+			if (!Args[1].IsNumeric() || !LexTryParseString(Threshold, *Args[1]) || !FMath::IsFinite(Threshold) || Threshold < 0)
+			{
+				Out.Log(TEXT("DreamGUI.Profile Freeze requires a nonnegative number of milliseconds."));
+				return;
+			}
+			Profiler::SetFreezeMs(Threshold);
+		}
+		else if (Attached && Action == TEXT("Pause") && Args.Num() == 1) Profiler::Pause();
+		else if (Attached && Action == TEXT("Resume") && Args.Num() == 1) Profiler::Resume();
+		else if (Attached && Action == TEXT("Stop") && Args.Num() == 1) Profiler::Stop();
+		else if (Action != TEXT("Status") || Args.Num() > 1)
+		{
+			Out.Log(TEXT("DreamGUI.Profile Start [frames] [freezeMs] while stopped, Freeze <ms> / Pause / Resume / Stop while attached, Export / Status."));
+			return;
+		}
+		const TCHAR* State = Profiler::IsRecording() ? TEXT("recording") : Profiler::IsFrozen() ? TEXT("frozen")
+			: Profiler::IsPaused() ? TEXT("paused") : TEXT("stopped");
+		Out.Logf(TEXT("DreamGUI.Profile %s in %s, %d frames, freeze %.3f ms"), State, *World->GetPathName(),
+			Session.HistoryWorld.Get() == World ? Session.History.Num() : 0, Profiler::GetWorld() == World ? Profiler::GetFreezeMs() : 0.0);
+	}
+
+	static FAutoConsoleCommandWithWorldArgsAndOutputDevice ProfileCommand(
+		TEXT("DreamGUI.Profile"),
+		TEXT("Capture this world's DreamGUI CPU frames. Start [frames] [freezeMs], Freeze <ms>, Pause, Resume, Stop, Export or Status."),
+		FConsoleCommandWithWorldArgsAndOutputDeviceDelegate::CreateStatic(&Console));
+}
+#endif

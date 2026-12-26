@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/Components/DreamCanvas.h"
+#include "Core/DreamUIProfilerInternal.h"
 #include "Core/DreamUIDetailTrace.h"
 #include "Core/DreamUIWorldContext.h"
 #include "Core/DreamGUISettings.h"
@@ -505,6 +506,7 @@ void UDreamCanvas::DrawRenderTargetIfRequested()
 	if (RenderTargetViewExtension.IsValid() && IsValid(Target))
 	{
 		RenderTargetViewExtension->DrawRenderTarget_GameThread(Target, RenderTargetClearColor);
+		if (DreamUIProfile::Active()) DreamUIProfile::TargetRequested(this);
 	}
 }
 
@@ -947,6 +949,7 @@ void UDreamCanvas::MarkCanvasUpdate(bool bRebuildDrawCall)
 
 void UDreamCanvas::MarkWidgetUpdate(UDreamWidget* InWidget, bool bRebuildDrawCall)
 {
+	if (DreamUIProfile::Active()) DreamUIProfile::Dirty(InWidget, bRebuildDrawCall ? DreamUIProfile::EReason::Rebatch : DreamUIProfile::EReason::Refresh);
 	this->bCanTickUpdate = true;
 	if (bRebuildDrawCall)
 	{
@@ -972,6 +975,7 @@ void UDreamCanvas::MarkWidgetUpdate(UDreamWidget* InWidget, bool bRebuildDrawCal
 
 void UDreamCanvas::MarkWidgetMoved(UDreamWidget* InWidget)
 {
+	if (DreamUIProfile::Active()) DreamUIProfile::Dirty(InWidget, DreamUIProfile::EReason::Transform);
 	// A move inside a render layer cannot change how the canvas batches -- a layer's elements batch the same wherever
 	// they are (BatchDrawCallAsync) -- so it asks for no decision about a rebuild: only a vertex refresh, as a colour does.
 	if (InWidget == nullptr || InWidget->GetRenderLayer() == nullptr)
@@ -983,6 +987,7 @@ void UDreamCanvas::MarkWidgetMoved(UDreamWidget* InWidget)
 
 void UDreamCanvas::MarkCanvasWidgetMoved(UDreamWidget* InWidget)
 {
+	if (DreamUIProfile::Active()) DreamUIProfile::Dirty(InWidget, DreamUIProfile::EReason::Transform);
 	// CheckUIMesh still applies the current world transform during UpdateCanvasDrawCall. A self-contained world
 	// mesh can retain its sections once the same movement, culling and overlap checks as a child move pass.
 	// Child canvases need their section boxes propagated through the hierarchy. Composites, direct meshes and
@@ -2338,6 +2343,7 @@ void UDreamCanvas::RemoveDreamWidget(UDreamWidget* InWidget)
 
 void UDreamCanvas::MarkWidgetCameOrWent(UDreamWidget* InWidget)
 {
+	if (DreamUIProfile::Active()) DreamUIProfile::Dirty(InWidget, DreamUIProfile::EReason::Hierarchy);
 	RayIndex.Reset();
 	// Its place in a tree is where GetRenderLayer looks for its layer, and every widget under it, which came or went with it.
 	UDreamWidget::InvalidateRenderLayerCaches();
@@ -3160,6 +3166,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 		if (item->bForceRenderToTarget)continue;
 		item->UpdateCanvasDrawCall();
 	}
+	const DreamUIProfile::FCanvasScope ProfileCanvas(this);
 
 	auto DreamWidget = GetCanvasWidget();
 	if (!DreamWidget)return;
@@ -3233,6 +3240,7 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 			UDreamCanvas* const Root = RootCanvas.Get();
 			auto UpdateWidget = [this, Root](UDreamWidget* Widget)
 			{
+				const DreamUIProfile::FWidgetScope ProfileWidget(Widget, /*bLayout*/false);
 				if (Root != nullptr)
 				{
 					DREAMUI_DETAIL_SCOPE(DreamUI_UpdateWidgetClip);

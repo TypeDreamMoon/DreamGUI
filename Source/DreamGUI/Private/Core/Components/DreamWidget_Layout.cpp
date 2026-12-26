@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIProfilerInternal.h"
 #include "DreamWidgetPrivate.h"
 #include "Core/DreamPerspective.h"
 #include "DreamGUI.h"
@@ -1246,6 +1247,8 @@ void UDreamWidget::MarkLayoutForRebuild(UDreamWidget* InWidget, EDreamLayoutInva
 	{
 		return;
 	}
+	if (DreamUIProfile::Active()) DreamUIProfile::Dirty(InWidget, Reason == EDreamLayoutInvalidation::Arrange
+		? DreamUIProfile::EReason::Arrange : DreamUIProfile::EReason::Measure);
 	// Every widget this walk visits is in InWidget's tree, so they all answer to this one context.
 	const FDreamLayoutPassContext& LayoutContext = InWidget->GetLayoutPassContext();
 	static IConsoleVariable* LayoutTraceCVar = IConsoleManager::Get().FindConsoleVariable(TEXT("dreamgui.LayoutTrace"));
