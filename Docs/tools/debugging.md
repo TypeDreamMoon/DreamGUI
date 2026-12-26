@@ -5,6 +5,13 @@ description: Seeing what DreamGUI drew and what it cost without a debugger — D
 
 Both questions — "what did it draw" and "what did it cost" — can be answered without a debugger.
 
+## Investigate a single slow frame
+
+Open [Window → DreamGUI Profiler](profiler-panel.md), choose the world and record the interaction.
+Set the freeze threshold to your frame budget, then inspect the affected canvas and follow a widget to
+its invalidations and draw batch. The [recorder guide](profiler.md) covers the console, C++ and JSON.
+The GPU value covers the whole application. The spatial heatmap uses widget bounds on the selected canvas.
+
 ## What it drew: DreamUI.Capture
 
 ```text

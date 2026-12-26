@@ -13,6 +13,9 @@ list to reconcile.
   **The designer is verified by tests, not by eye.** Its gestures are covered by automation tests (the `Designer`
   preset), but nobody has walked every corner of it by hand. Expect rough edges, and report them.
 
+For in-level placement, select a level actor and open [DreamGUI 3D Designer](spatial-designer.md).
+It edits the zone transform on the actor and can open this widget designer to change the content.
+
 ## Gestures on the canvas
 
 The designer was reviewed against UMG's widget designer. Added since upstream:
