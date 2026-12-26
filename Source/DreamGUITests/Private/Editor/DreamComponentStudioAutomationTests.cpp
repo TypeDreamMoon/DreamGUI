@@ -4,6 +4,7 @@
 
 #include "Misc/AutomationTest.h"
 #include "Studio/DreamComponentStudio.h"
+#include "Core/Components/DreamCanvas.h"
 #include "Core/Components/DreamText.h"
 #include "Core/DreamUserWidget.h"
 #include "DreamViewModelTestTypes.h"
@@ -61,6 +62,8 @@ namespace DreamStudioTests
 		TSharedPtr<FPreview> Right;
 		const auto Panel = MakePanel(Demo, Left, Right);
 		if (!TestNotNull(TEXT("A"), Left->Screen()) || !TestNotNull(TEXT("B"), Right->Screen())) return false;
+		TestTrue(TEXT("The draft title uses its source filename"),
+			DreamTests::DreamSlatePanel::FindTextBlockAsWritten(Panel, TEXT("ComponentStudio.dui")).IsValid());
 		TestTrue(TEXT("The two cameras never share a world"), Left->Screen()->GetWorld() != Right->Screen()->GetWorld());
 		TestEqual(TEXT("A device"), Left->Screen()->GetVisualState(TEXT("Input")), FName(TEXT("Keyboard")));
 		TestEqual(TEXT("B device"), Right->Screen()->GetVisualState(TEXT("Input")), FName(TEXT("Touch")));
@@ -179,7 +182,7 @@ namespace DreamStudioTests
 		const FString File = TempPath() + TEXT(".dui");
 		ON_SCOPE_EXIT { IFileManager::Get().Delete(*File); };
 		if (!TestTrue(TEXT("Write a red card"), FFileHelper::SaveStringToFile(TEXT(
-			"states Interaction {\n state Normal {}\n state Disabled { Card.RenderOpacity = 0 }\n}\n"
+			"states Interaction {\n state Normal {}\n state Disabled { Card.RenderOpacity = 0 }\n state Hidden { Card.Shown = false }\n}\n"
 			"Widget Root {\n Image Card {\n AnchorData.SizeDelta = (96, 64)\n Brush.TintColor = #FF0000\n }\n}\n"), *File))) return false;
 		FString Error;
 		auto* Asset = CompileFile(File, Error);
@@ -187,23 +190,51 @@ namespace DreamStudioTests
 		FProfile Profile;
 		Profile.Pixels = FIntPoint(320, 180);
 		if (!TestTrue(TEXT("Open picture"), Scene.Open(Asset, Profile, Error))) { AddError(Error); return false; }
+		UDreamWidget* Card = Scene.Screen()->GetWidgetFromName(TEXT("Card"));
+		if (!TestNotNull(TEXT("Red card instance"), Card)) return false;
 		auto Draw = [&](bool bExpectRed)
 		{
-			for (int32 I = 0; I < 12; ++I)
-			{
-				Scene.Advance(0.f);
-				TArray<FColor> Frame;
-				FIntPoint Size;
-				if (!Scene.Read(Frame, Size) || Size != Profile.Pixels) return false;
-				const FColor Center = Frame[90 * 320 + 160];
-				if (bExpectRed ? (Center.R > 240 && Center.G < 10 && Frame[0].R < 100) : (Center == Frame[0] && Center.R < 100))
-					return true;
-			}
-			return false;
+			TArray<FColor> Frame;
+			FIntPoint Size;
+			if (!Scene.Read(Frame, Size) || Size != Profile.Pixels) return false;
+			const FColor Center = Frame[90 * 320 + 160];
+			AddInfo(FString::Printf(TEXT("state=%s opacity=%.3f shown=%d center=%s backdrop=%s"),
+				*Scene.Screen()->GetVisualState(TEXT("Interaction")).ToString(), Card->GetRenderOpacity(), int32(Card->GetShown()),
+				*Center.ToString(), *Frame[0].ToString()));
+			return bExpectRed ? (Center.R > 240 && Center.G < 10 && Frame[0].R < 100) : (Center == Frame[0] && Center.R < 100);
 		};
 		TestTrue(TEXT("Red card on a dark canvas"), Draw(true));
 		TestTrue(TEXT("Select hidden state"), Scene.SelectState(TEXT("Interaction"), TEXT("Disabled"), false));
+		TestEqual(TEXT("The state changed the actual widget"), Card->GetRenderOpacity(), 0.f);
 		TestTrue(TEXT("Now the middle matches the backdrop"), Draw(false));
+		TestTrue(TEXT("Restore within the same engine frame"), Scene.SelectState(TEXT("Interaction"), TEXT("Normal"), false));
+		TestTrue(TEXT("Restored vertices reach the target immediately"), Draw(true));
+
+		// A transparent card still has geometry. Collapse it to exercise a genuinely empty draw.
+		auto* Canvas = Card->GetRenderCanvas();
+		if (!TestNotNull(TEXT("Studio canvas"), Canvas)) return false;
+		Canvas->SetRenderTargetUpdateMode(EDreamCanvasRenderTargetUpdateMode::WhenRequest);
+		Canvas->RequestUpdateForRenderTarget();
+		Scene.Advance(0.f);
+		TestTrue(TEXT("Collapse the only visual"), Scene.SelectState(TEXT("Interaction"), TEXT("Hidden"), false));
+		TestFalse(TEXT("Card removed from rendering"), Card->GetShown());
+		TestTrue(TEXT("Manual target retains red until requested"), Draw(true));
+
+		// Submit both empty targets before the first readback. Neither clear can leak into the other one.
+		FPreview Other;
+		if (!TestTrue(TEXT("Second canvas"), Other.Open(Asset, Profile, Error))) return false;
+		UDreamCanvas* Second = Other.Screen()->GetRenderCanvas();
+		if (!TestNotNull(TEXT("Second canvas root"), Second)) return false;
+		Second->SetRenderTargetClearColor(FColor::Green);
+		Canvas->RequestUpdateForRenderTarget();
+		Scene.Advance(0.f);
+		TestTrue(TEXT("Remove the second card"), Other.SelectState(TEXT("Interaction"), TEXT("Hidden"), false));
+		TestTrue(TEXT("Requested empty frame clears the retained card"), Draw(false));
+		TArray<FColor> OtherPixels;
+		FIntPoint OtherSize;
+		if (!TestTrue(TEXT("Read second target"), Other.Read(OtherPixels, OtherSize) && OtherSize == Profile.Pixels)) return false;
+		TestEqual(TEXT("Independent clear at center"), OtherPixels[90 * 320 + 160], FColor::Green);
+		TestEqual(TEXT("Independent clear in corner"), OtherPixels[0], FColor::Green);
 
 		// Render the dockable page itself. This includes the two Slate brush bindings, scaling and chrome.
 		const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamGUI"));

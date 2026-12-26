@@ -4,6 +4,7 @@
 
 #include "Core/DreamUserWidget.h"
 #include "DesktopPlatformModule.h"
+#include "Designer/DreamUITextAuthoringGate.h"
 #include "DreamWidgetBlueprint.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Framework/Application/SlateApplication.h"
@@ -118,9 +119,11 @@ namespace DreamComponentStudio
 					+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(8, 0)
 					[ SNew(STextBlock).Text_Lambda([this] { return FText::FromString(FString::Printf(TEXT("%.2fx"), Rate)); }) ]
 					+ SHorizontalBox::Slot().FillWidth(1).VAlign(VAlign_Center)
-					[ SNew(STextBlock).OverflowPolicy(ETextOverflowPolicy::Ellipsis).Text_Lambda([this]
+					[ SNew(STextBlock).OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+						.ToolTipText_Lambda([this] { return FText::FromString(Source); })
+						.Text_Lambda([this]
 						{
-							if (!Source.IsEmpty()) return FText::FromString(Source);
+							if (!Source.IsEmpty()) return FText::FromString(FPaths::GetCleanFilename(Source));
 							if (Asset.IsValid()) return FText::FromString(Asset->GetName());
 							return LOCTEXT("Intro", "Pick a Widget Blueprint, compile a file or try Demo.");
 						}) ]
@@ -151,7 +154,10 @@ namespace DreamComponentStudio
 					Col.Settings.Timeline.Reset();
 				}
 			}
-			Source = File;
+			// A classless draft may also be handed to the panel directly. Its /Temp class name
+			// is random and must never become its label or its Content Browser asset path.
+			Source = File.IsEmpty() && Next && Next->HasAnyFlags(RF_Transient)
+				? DreamUITextAuthoring::GetAuthoredSourcePath(Next) : File;
 			Asset.Reset(Next);
 			RefreshBoth();
 		}

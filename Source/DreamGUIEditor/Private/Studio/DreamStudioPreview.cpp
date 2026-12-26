@@ -406,7 +406,7 @@ namespace DreamComponentStudio
 		}
 		Stage.Pass(0.f);
 		Stage.CountPendingGlyphs(true);
-		Stage.Pass(0.f);
+		Pass(0.f, false);
 		Summary = FString::Printf(TEXT("%d widgets   /   %d sample VMs   /   %s"), Widgets.Num(), Count,
 			Options.bDraw ? TEXT("Live") : TEXT("Layout only"));
 		return true;
@@ -416,7 +416,7 @@ namespace DreamComponentStudio
 	{
 		if (!Screen() || !Screen()->SetVisualState(Group, State, bAnimate)) return false;
 		Applied.States.Add(Group, State);
-		Stage.Pass(0.f);
+		Pass(0.f, true);
 		return true;
 	}
 
@@ -425,7 +425,22 @@ namespace DreamComponentStudio
 		if (!Screen() || !FMath::IsFinite(Seconds) || Seconds < 0.f) return;
 		// Editor preview worlds have no runtime state driver.
 		if (Seconds > 0.f) Screen()->AdvanceVisualStates(Seconds);
+		Pass(Seconds, false);
+	}
+
+	void FPreview::Pass(float Seconds, bool bStateChanged)
+	{
+		// A retained batch can only take vertex-only changes in a later engine frame
+		// (UDreamCanvas::TakeDrawCallBatchData). Two studio samples can share a frame.
+		// Reprepare only after such an edit or time step, never for a read or a normal tick.
+		if (Stage.GetOptions().bDraw && LastPassFrame == GFrameCounter && (bStateChanged || Seconds > 0.f))
+		{
+			TArray<UDreamCanvas*> Canvases;
+			UDreamCanvas::CollectChildrenCanvas(Stage.GetCanvas(), Canvases);
+			for (UDreamCanvas* Canvas : Canvases) Canvas->MarkCanvasUpdate(true);
+		}
 		Stage.Pass(Seconds);
+		LastPassFrame = GFrameCounter;
 	}
 
 	UTextureRenderTarget2D* FPreview::Texture() const

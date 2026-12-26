@@ -69,6 +69,8 @@ namespace DreamComponentStudio
 		virtual void RebuildAfterRecompile() override;
 
 	private:
+		void Pass(float Seconds, bool bStateChanged);
+		uint64 LastPassFrame = MAX_uint64;
 		DreamGUIMCP::FScreenStage Stage;
 		TStrongObjectPtr<UDreamWidgetBlueprint> Blueprint;
 		FProfile Applied;
