@@ -72,7 +72,7 @@ namespace DreamGlyphBakeLocal
 			FDreamUIAst Ast;
 			FDreamUIDiagnosticBag Diagnostics;
 			if (!FFileHelper::LoadFileToString(Text, *File)) return false;
-			if (!FDreamUISourceFile::Parse(Text, File, Ast, Diagnostics, FDreamUISourceFile::MakeFileImportReader()))
+			if (!FDreamUISourceFile::ParseDocument(Text, File, Ast, Diagnostics, FDreamUISourceFile::MakeFileImportReader()))
 			{
 				UE_LOG(LogTemp, Error, TEXT("%s"), *Diagnostics.ToString());
 				return false;

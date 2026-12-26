@@ -5881,6 +5881,27 @@ bool FDreamUISourceFile::Parse(const FString& InText, const FString& InSourceNam
 	return ParseWithImports(InText, InSourceName, OutAst, OutDiagnostics, InImportReader, MoveTemp(Ancestors));
 }
 
+bool FDreamUISourceFile::ParseDocument(const FString& InText, const FString& InSourceName,
+	FDreamUIAst& OutAst, FDreamUIDiagnosticBag& OutDiagnostics,
+	TFunction<bool(const FString&, FString&, FString&)> InImportReader)
+{
+	TSet<FString> Ancestors;
+	FString NormalizedSelf = InSourceName;
+	FPaths::NormalizeFilename(NormalizedSelf);
+	Ancestors.Add(NormalizedSelf.ToLower());
+	if (!DreamUIText::ParseWithImports(InText, InSourceName, OutAst, OutDiagnostics, InImportReader, MoveTemp(Ancestors), true))
+	{
+		return false;
+	}
+	if (!OutAst.bHasRoot && !OutAst.ClassPath.IsEmpty())
+	{
+		OutDiagnostics.AddError(EDreamUIDiagnosticCode::MalformedRoot, OutAst.ClassPathLocation,
+			TEXT("a widget class requires a root node"));
+		return false;
+	}
+	return true;
+}
+
 TFunction<bool(const FString&, FString&, FString&)> FDreamUISourceFile::MakeFileImportReader()
 {
 	return [](const FString& InSpelling, FString& OutResolvedPath, FString& OutText)

@@ -6,6 +6,7 @@
 #include "Misc/Paths.h"
 #include "Core/DreamUIFontData_DistanceField.h"
 #include "Core/Text/DreamGlyphPack.h"
+#include "Text/DreamUISourceFile.h"
 
 namespace DreamGlyphPackTests
 {
@@ -97,6 +98,30 @@ bool FDreamGlyphPackCultureSurvey::RunTest(const FString&)
 	TestTrue(TEXT("each label reports the missing codepoint and only the Latin glyph is baked"),
 		Count == 1 && Survey.Num() == 2 && Survey[0].Source == Sample.Source && Survey[1].Source == Caption.Source &&
 		Survey[0].Missing == TArray<uint32>{0x65E5u} && Survey[1].Missing == Survey[0].Missing);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamGlyphPackLibraryCorpus,
+	"DreamGUI.Text.GlyphPack.ScansLibrariesWithoutAcceptingRootlessClasses",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamGlyphPackLibraryCorpus::RunTest(const FString&)
+{
+	FDreamUIAst Ast;
+	FDreamUIDiagnosticBag Diagnostics;
+	const FString Styles = TEXT("style Hint { Text = \"Boarding\" }\n");
+	TestTrue(TEXT("A resource file needs no hierarchy for a glyph survey"),
+		FDreamUISourceFile::ParseDocument(Styles, TEXT("Theme.dui"), Ast, Diagnostics, nullptr));
+	TestTrue(TEXT("The library keeps its style and text"),
+		!Ast.bHasRoot && Ast.Styles.Num() == 1 && Ast.Styles[0].Properties.Num() == 1 &&
+		Ast.Styles[0].Properties[0].Value.Raw == TEXT("Boarding"));
+	TestFalse(TEXT("A class with styles alone is still an error"),
+		FDreamUISourceFile::ParseDocument(TEXT("class /Game/UI/WBP_Invalid\n") + Styles, TEXT("Invalid.dui"), Ast, Diagnostics, nullptr));
+	TestTrue(TEXT("Class diagnostic"), Diagnostics.NumErrors() == 1 &&
+		Diagnostics.Diagnostics.Last().Code == EDreamUIDiagnosticCode::MalformedRoot);
+	Diagnostics.Reset();
+	TestFalse(TEXT("The normal widget compiler still requires a hierarchy"),
+		FDreamUISourceFile::Parse(Styles, TEXT("Theme.dui"), Ast, Diagnostics));
 	return true;
 }
 

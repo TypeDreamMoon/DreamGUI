@@ -58,6 +58,11 @@ struct DREAMGUI_API FDreamUISourceFile
 		FDreamUIAst& OutAst, FDreamUIDiagnosticBag& OutDiagnostics,
 		TFunction<bool(const FString&, FString&, FString&)> InImportReader);
 
+	/** Scan an authored document, including a rootless style or resource library. A class still needs a root. */
+	static bool ParseDocument(const FString& InText, const FString& InSourceName,
+		FDreamUIAst& OutAst, FDreamUIDiagnosticBag& OutDiagnostics,
+		TFunction<bool(const FString&, FString&, FString&)> InImportReader);
+
 	/** The DUI-roots-and-file-system import reader the compiler and watcher use. */
 	static TFunction<bool(const FString&, FString&, FString&)> MakeFileImportReader();
 };
