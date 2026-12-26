@@ -70,7 +70,9 @@ bool UDreamCanvas::TryGetIndexedRayBounds(FBox& OutBounds)const
 
 void FDreamCanvasRayIndex::Measure(const UDreamCanvas& Canvas, int32 Slot, const FTransform& Frame)
 {
-	const UDreamVisual* Visual = Canvas.GetVisualArray()[Slot];
+	// Converting the entire TObjectPtr array to a raw array resolves every
+	// handle in editor builds. During a build or refit we only need this slot.
+	const UDreamVisual* Visual = Canvas.VisualList[Slot].Get();
 	const UDreamWidget* Widget = Visual->GetWidget();
 	const UDreamWidget* Root = Canvas.GetWidget();
 	FBox& Box = Entries[Slot].Box;
@@ -155,7 +157,7 @@ void FDreamCanvasRayIndex::FitRoot()
 void FDreamCanvasRayIndex::Build(const UDreamCanvas& Canvas, const FTransform& Frame)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_CanvasRayIndexBuild);
-	const int32 Count = Canvas.GetVisualArray().Num();
+	const int32 Count = Canvas.VisualList.Num();
 	Scale = Frame.GetScale3D();
 	Entries.SetNum(Count);
 	Slots.Reset();
@@ -167,7 +169,7 @@ void FDreamCanvasRayIndex::Build(const UDreamCanvas& Canvas, const FTransform& F
 	FBox Centers(ForceInit);
 	for (int32 Slot = 0; Slot < Count; ++Slot)
 	{
-		const UDreamVisual* Visual = Canvas.GetVisualArray()[Slot];
+		const UDreamVisual* Visual = Canvas.VisualList[Slot].Get();
 		UDreamWidget* Widget = Visual->GetWidget();
 		if (Widget->GetVisual() == Visual)Slots.Add(Widget, Slot);
 		// Prime already moving nodes on the first gather. Every descendant is
@@ -239,7 +241,7 @@ bool FDreamCanvasRayIndex::Select(UDreamCanvas& Canvas, const FVector& Origin, c
 	TArray<int32>& Selected, FDreamCanvasRaycastStats& Stats)
 {
 	const int32 Threshold = DreamCanvasRayIndexLocal::MinVisuals.GetValueOnAnyThread();
-	const int32 Count = Canvas.GetVisualArray().Num();
+	const int32 Count = Canvas.VisualList.Num();
 	if (Threshold <= 0 || Count < Threshold)
 	{
 		if (Canvas.RayIndex)Canvas.RayIndex.Reset();
