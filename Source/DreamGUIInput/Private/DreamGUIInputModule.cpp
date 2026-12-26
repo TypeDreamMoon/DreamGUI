@@ -2,6 +2,7 @@
 
 #include "Core/DreamUIScriptPackages.h"
 #include "Core/DreamUIWidgetRegistry.h"
+#include "Event/DreamUIInspector.h"
 #include "Modules/ModuleManager.h"
 
 class FDreamGUIInputModule : public IModuleInterface
@@ -13,10 +14,12 @@ public:
 		// so its types -- the event system actor class the settings name among them -- are there from the
 		// start.
 		DreamUI::RegisterRuntimeScriptPackage(TEXT("/Script/DreamGUIInput"));
+		DreamUIInspector::Startup();
 	}
 
 	virtual void ShutdownModule() override
 	{
+		DreamUIInspector::Shutdown();
 		FDreamUIWidgetRegistry::UnregisterModule(TEXT("DreamGUIInput"));
 		DreamUI::UnregisterRuntimeScriptPackage(TEXT("/Script/DreamGUIInput"));
 	}

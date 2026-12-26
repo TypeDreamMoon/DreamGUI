@@ -3,12 +3,16 @@
 #include "Profiler/DreamProfilerPanel.h"
 
 #include "Profiler/DreamProfilerRows.h"
+#include "Event/DreamUIInspector.h"
+#include "Window/DreamUIWidgetInspector.h"
+#include "Core/Components/DreamWidget.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "HAL/PlatformApplicationMisc.h"
+#include "HAL/IConsoleManager.h"
 #include "Styling/AppStyle.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SButton.h"
@@ -31,7 +35,6 @@
 
 #if WITH_DEV_AUTOMATION_TESTS
 #include "Core/Components/DreamCanvas.h"
-#include "Core/Components/DreamWidget.h"
 #include "Core/DreamUIManager.h"
 #include "Input/HittestGrid.h"
 #include "InputCoreTypes.h"
@@ -325,6 +328,66 @@ namespace DreamProfilerPanel
 			return Sample ? LOCTEXT("Stopped", "Stopped") : LOCTEXT("Idle", "Idle");
 		}
 
+		UDreamWidget* FocusedWidget() const
+		{
+			if (!Focus || !Sample || Focus->Frame != Sample || ObservedSession != FRecorder::GetSessionId()) return nullptr;
+			const int32 Index = Focus->WidgetIndex();
+			if (!Sample->Widgets.IsValidIndex(Index)) return nullptr;
+			auto* Widget = Sample->Widgets[Index].Widget.Get();
+			return Widget && Widget->HasRegistered() ? Widget : nullptr;
+		}
+
+		TSharedRef<SWidget> InspectorMenu()
+		{
+			FMenuBuilder Menu(true, nullptr);
+			Menu.BeginSection(NAME_None, LOCTEXT("InspectLive", "Pick in the game viewport"));
+			auto* Toggle = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamGUI.Inspect.Hotkey"));
+			if (Toggle)
+			{
+				const bool bEnabled = Toggle->GetInt() != 0;
+				Menu.AddMenuEntry(bEnabled ? LOCTEXT("DisablePick", "Disable Ctrl+Shift+I") : LOCTEXT("EnablePick", "Enable Ctrl+Shift+I"),
+					LOCTEXT("PickHint", "Focus the game viewport, point at a widget and press Ctrl+Shift+I. No recording needed."),
+					FSlateIcon(), FUIAction(FExecuteAction::CreateSPLambda(this, [this, bEnabled]
+					{
+						if (auto* Option = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamGUI.Inspect.Hotkey")))
+						{
+							Option->Set(bEnabled ? 0 : 1, ECVF_SetByConsole);
+							Message = bEnabled ? LOCTEXT("PickOff", "Viewport shortcut disabled.")
+								: LOCTEXT("PickOn", "Focus the game viewport, point at a widget and press Ctrl+Shift+I.");
+						}
+					})));
+				Menu.AddWidget(
+					SNew(SSpinBox<int32>).MinDesiredWidth(96).MinValue(0).MaxValue(MAX_int32).MaxSliderValue(2048)
+					.ToolTipText(LOCTEXT("RayPointerHint", "Choose 0 for mouse or the pointer ID assigned to a tracked ray."))
+					.Value_Lambda([]
+					{
+						const auto* Option = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamGUI.Inspect.Pointer"));
+						return Option ? Option->GetInt() : 0;
+					})
+					.OnValueChanged_Lambda([](int32 Id)
+					{
+						if (auto* Option = IConsoleManager::Get().FindConsoleVariable(TEXT("DreamGUI.Inspect.Pointer")))
+						{
+							Option->Set(Id, ECVF_SetByConsole);
+						}
+					}), LOCTEXT("PickPointer", "Pointer ID (0 = mouse)"));
+			}
+			Menu.EndSection();
+			Menu.BeginSection(NAME_None, LOCTEXT("InspectSnapshot", "From the selected frame"));
+			const FItem SelectedItem = Focus;
+			Menu.AddMenuEntry(LOCTEXT("InspectWidget", "Open live widget in Inspector"),
+				LOCTEXT("InspectWidgetHint", "Select a linked row during PIE. Double-clicking it also opens the live widget and source."),
+				FSlateIcon(), FUIAction(FExecuteAction::CreateSPLambda(this, [this, SelectedItem]
+				{
+					if (Focus == SelectedItem) DrillDown(SelectedItem);
+				}), FCanExecuteAction::CreateSPLambda(this, [this, SelectedItem]
+				{
+					return Focus == SelectedItem && FocusedWidget() != nullptr;
+				})));
+			Menu.EndSection();
+			return Menu.MakeWidget();
+		}
+
 		TSharedRef<SWidget> CaptureControls(uint64 Expected)
 		{
 			return SNew(SHorizontalBox)
@@ -379,6 +442,12 @@ namespace DreamProfilerPanel
 				SNew(SComboButton).IsEnabled_Lambda([this] { return Sample.IsValid(); })
 				.OnGetMenuContent(this, &SDreamProfiler::ExportMenu, Expected)
 				.ButtonContent()[ SNew(STextBlock).Text(LOCTEXT("Export", "Export")) ]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(4, 0, 0, 0)
+			[
+				SNew(SComboButton).OnGetMenuContent(this, &SDreamProfiler::InspectorMenu)
+				.ToolTipText(LOCTEXT("InspectorHint", "Enable live picking or open the selected widget in DreamUI Inspector."))
+				.ButtonContent()[ SNew(STextBlock).Text(LOCTEXT("Inspector", "Inspect")) ]
 			];
 		}
 
@@ -580,6 +649,8 @@ namespace DreamProfilerPanel
 			Sheets->AddSlot(EPage::Invalidations).Text(LOCTEXT("Invalidations", "Invalidations"));
 			Sheets->AddSlot(EPage::Batches).Text(LOCTEXT("Batches", "Batches"));
 			Sheets->AddSlot(EPage::Hits).Text(LOCTEXT("Hits", "Hits"));
+			Sheets->AddSlot(EPage::Events).Text(LOCTEXT("Events", "Events"));
+			Sheets->AddSlot(EPage::Bindings).Text(LOCTEXT("Bindings", "Bindings"));
 			return SNew(SHorizontalBox)
 			+ SHorizontalBox::Slot().AutoWidth()[ Sheets ]
 			+ SHorizontalBox::Slot().FillWidth(.4f).Padding(6, 0)
@@ -649,6 +720,23 @@ namespace DreamProfilerPanel
 				AddColumn(Column::Name, LOCTEXT("Widget", "Widget"), .47f);
 				AddColumn(Column::Canvas, LOCTEXT("View", "Canvas"), .33f);
 				AddColumn(Column::Distance, LOCTEXT("Distance", "Distance"), .2f, true);
+			}
+			else if (Page == EPage::Events)
+			{
+				SortBy = NAME_None;
+				AddColumn(Column::Pointer, LOCTEXT("Pointer", "User / pointer"), .17f);
+				AddColumn(Column::Reason, LOCTEXT("Stage", "Stage"), .15f);
+				AddColumn(Column::Event, LOCTEXT("Event", "Event"), .16f);
+				AddColumn(Column::Name, LOCTEXT("RouteTarget", "Target"), .25f);
+				AddColumn(Column::Handler, LOCTEXT("Handler", "Handler"), .27f);
+			}
+			else if (Page == EPage::Bindings)
+			{
+				SortBy = Column::PollMs;
+				AddColumn(Column::Name, LOCTEXT("Widget", "Widget"), .26f);
+				AddColumn(Column::Polls, LOCTEXT("Polls", "Polls"), .12f, true);
+				AddColumn(Column::PollMs, LOCTEXT("PollMs", "Poll ms"), .16f, true);
+				AddColumn(Column::Reason, LOCTEXT("Polled", "Source, destination and reason"), .46f);
 			}
 			else if (Page == EPage::Invalidations)
 			{
@@ -739,6 +827,12 @@ namespace DreamProfilerPanel
 
 		void DrillDown(FItem Item)
 		{
+			if (Item && Item->Page != EPage::Views && AcceptSession(ObservedSession) && Item->Frame == Sample &&
+				Item->Page == Page && Rows.Contains(Item) && Sample && Sample->Widgets.IsValidIndex(Item->WidgetIndex()))
+			{
+				SDreamUIWidgetInspector::Inspect(Sample->Widgets[Item->WidgetIndex()].Widget.Get(), INDEX_NONE, INDEX_NONE);
+				return;
+			}
 			if (Item && AcceptSession(ObservedSession) && Item->Frame == Sample && Item->Page == EPage::Views && Page == EPage::Views && Rows.Contains(Item))
 			{
 				CanvasPath = Sample->Canvases[Item->Index].ObjectPath;
@@ -752,6 +846,8 @@ namespace DreamProfilerPanel
 			if (!Sample) return LOCTEXT("NoFrame", "No frame selected");
 			if (!CanvasPath.IsEmpty() && FilterIndex() == INDEX_NONE) return LOCTEXT("MissingCanvas", "Canvas absent in this frame. Choose All canvases.");
 			if (!Search.IsEmpty() || !CanvasPath.IsEmpty()) return LOCTEXT("NoMatch", "No matches. Clear the search or choose All canvases.");
+			if (Page == EPage::Events) return LOCTEXT("NoEvents", "No pointer routing in this frame.");
+			if (Page == EPage::Bindings) return LOCTEXT("NoPolls", "No property polls in this frame.");
 			if (Page == EPage::Invalidations) return LOCTEXT("NoChanges", "No widget invalidations recorded in this frame.");
 			if (Page == EPage::Hits) return LOCTEXT("NoHits", "No UI ray intersections recorded in this frame.");
 			if (Page == EPage::Batches) return LOCTEXT("NoBatches", "No draw-list entries recorded in this frame.");
@@ -909,7 +1005,7 @@ namespace DreamProfilerPanel
 							SNew(STextBlock).AutoWrapText(true).WrappingPolicy(ETextWrappingPolicy::AllowPerCharacterWrapping)
 							.Text_Lambda([this]
 							{
-								return Focus ? Details : LOCTEXT("Guide", "Select a row to pause and inspect it. Double-click a view to filter its widgets.");
+								return Focus ? Details : LOCTEXT("Guide", "Select a row to pause. Double-click a live widget to locate its source or a view to filter its widgets.");
 							})
 						]
 					]
@@ -933,6 +1029,8 @@ namespace DreamProfilerPanel
 					if (!Message.IsEmpty()) return Message;
 					if (Page == EPage::Batches) return LOCTEXT("BatchNote", "Split compares neighbors in the original draw list. Structural entries may have no mesh section.");
 					if (Page == EPage::Hits) return LOCTEXT("HitNote", "Ray intersections before input routing.");
+					if (Page == EPage::Events) return LOCTEXT("EventNote", "Search U0 P0 for one pointer. Consumed means the handler blocked bubbling.");
+					if (Page == EPage::Bindings) return LOCTEXT("PollNote", "Manager polling attempts only. Timings include nested setter work.");
 					return LOCTEXT("CostNote", "Game-thread timings · Widget times are inclusive · Freeze uses frame delta");
 				})
 			]
@@ -955,10 +1053,13 @@ namespace DreamProfilerPanel
 		return SNew(SDockTab).TabRole(ETabRole::NomadTab).OnTabClosed(Panel, &SDreamProfiler::Closed)[ Panel ];
 	}
 
+	static FDelegateHandle InspectorHandle;
+
 	void Start()
 	{
 		if (!IsRunningCommandlet() && FSlateApplication::IsInitialized())
 		{
+			InspectorHandle = DreamUIInspector::OnPicked().AddStatic(&SDreamUIWidgetInspector::Inspect);
 			FGlobalTabmanager::Get()->RegisterNomadTabSpawner(TabId, FOnSpawnTab::CreateStatic(&Spawn))
 				.SetDisplayName(LOCTEXT("Tab", "DreamGUI Profiler"))
 				.SetTooltipText(LOCTEXT("TabHint", "Record DreamGUI frames, inspect widgets and diagnose batch splits."))
@@ -969,6 +1070,8 @@ namespace DreamProfilerPanel
 
 	void Stop()
 	{
+		DreamUIInspector::OnPicked().Remove(InspectorHandle);
+		InspectorHandle.Reset();
 		if (!IsRunningCommandlet() && FSlateApplication::IsInitialized())
 		{
 			if (const TSharedPtr<SDockTab> Tab = FGlobalTabmanager::Get()->FindExistingLiveTab(TabId))
@@ -1126,6 +1229,15 @@ namespace DreamProfilerPanel
 		}
 		Last->Widgets[1].DirtyCount = 3;
 		Last->Widgets[1].DirtyReasons = TEXT("Layout");
+		Last->Widgets[1].PollCount = 2;
+		Last->Widgets[1].PollSources = TEXT("GetPoints -> SetScore");
+		auto& Route = Last->Events.AddDefaulted_GetRef();
+		Route.UserIndex = 2;
+		Route.PointerId = 700;
+		Route.Handler = TEXT("Button.Handler");
+		Route.Stage = TEXT("Consumed");
+		Route.Target = TEXT("/Detached");
+		Last->Events.AddDefaulted();
 		auto& B = Last->Batches.AddDefaulted_GetRef();
 		B.CanvasIndex = 0;
 		B.WidgetIndices = { 1, INDEX_NONE };
@@ -1170,6 +1282,15 @@ namespace DreamProfilerPanel
 		Panel->ChooseCanvas(Panel->ObservedSession, FString());
 		Panel->SetPage(EPage::Invalidations);
 		TestEqual(TEXT("Only dirty rows"), Panel->Rows.Num(), 1);
+		Panel->SetPage(EPage::Bindings);
+		if (!TestEqual(TEXT("Only polled rows"), Panel->Rows.Num(), 1)) return false;
+		TestTrue(TEXT("Binding source"), Panel->Rows[0]->Details().Contains(TEXT("GetPoints")));
+		Panel->SetPage(EPage::Events);
+		Panel->SearchBox->SetText(FText::FromString(TEXT("U2 P700")));
+		if (!TestEqual(TEXT("Filter by user and pointer"), Panel->Rows.Num(), 1)) return false;
+		TestTrue(TEXT("Detached event retains handler"), Panel->Rows[0]->Details().Contains(TEXT("Button.Handler")));
+		TestEqual(TEXT("Detached event fallback"), Panel->Rows[0]->Cell(Column::Name), FString(TEXT("/Detached")));
+		Panel->SearchBox->SetText(FText::GetEmpty());
 		Panel->SetPage(EPage::Hits);
 		if (!TestEqual(TEXT("Detached hit"), Panel->Rows.Num(), 1)) return false;
 		TestEqual(TEXT("Hit fallback"), Panel->Rows[0]->Cell(Column::Name), FString(TEXT("/Detached")));
