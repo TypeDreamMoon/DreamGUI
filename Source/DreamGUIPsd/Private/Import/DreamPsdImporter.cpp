@@ -3,6 +3,7 @@
 #include "Import/DreamPsdImporter.h"
 #include "Import/DreamPsdImportSettings.h"
 #include "Import/DreamFigmaMapper.h"
+#include "Import/DreamFigmaStyleSheet.h"
 #include "Psd/DreamPsdReader.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -240,15 +241,17 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 			Options.DefaultFontPath = Font->GetPathName();
 		}
 	}
+	FString Selection;
 	if (bFigma)
 	{
-		FString Json;
+		FString& Json = Selection;
 		if (IFileManager::Get().FileSize(*InRequest.SourceFile) > 128 * 1024 * 1024 || !FFileHelper::LoadFileToString(Json, *InRequest.SourceFile))
 		{
 			Out.Messages.Error(TEXT("Figma export is unreadable or exceeds 128 MiB"));
 			return false;
 		}
 		if (!DreamFigmaMapper::Map(Json, Options, Out.Map)) { return false; }
+		if (!InRequest.bExportStyleSheet) { Selection.Empty(); }
 	}
 	else
 	{
@@ -310,10 +313,16 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 			}
 		}
 	}
+	auto ExportStyles = [&]()
+	{
+		if (!bFigma || !InRequest.bExportStyleSheet) { return true; }
+		const FString SheetPackage = FPackageName::GetLongPackagePath(BlueprintPackage) / (TEXT("SS_") + Name);
+		return DreamFigmaStyleSheet::Export(Selection, SheetPackage, InRequest.bDryRun, InRequest.bSave, Options.bImportHiddenLayers, Out.Messages);
+	};
 	if (InRequest.bDryRun)
 	{
-		Out.bSucceeded = true;
-		return true;
+		Out.bSucceeded = ExportStyles();
+		return Out.bSucceeded;
 	}
 
 	MakeTextures(Out.Map.Textures, InRequest.bSave, Out.Messages);
@@ -358,7 +367,7 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 			Out.Messages.Error(FString::Printf(TEXT("the Blueprint does not compile from the .dui (%d errors)"), Results.NumErrors));
 		}
 	}
-	Out.bSucceeded = !Out.Messages.HasErrors();
+	Out.bSucceeded = !Out.Messages.HasErrors() && ExportStyles();
 	UE_LOG(LogDreamPsdImport, Log, TEXT("%s"), *Out.ToString());
 	return Out.bSucceeded;
 }

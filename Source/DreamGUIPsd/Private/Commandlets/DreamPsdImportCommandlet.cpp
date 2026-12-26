@@ -371,6 +371,7 @@ int32 UDreamPsdImportCommandlet::Main(const FString& InParams)
 	FParse::Value(*InParams, TEXT("Dui="), Request.DuiFile);
 	Request.bCreateBlueprint = !FParse::Param(*InParams, TEXT("NoBlueprint"));
 	Request.bSave = !FParse::Param(*InParams, TEXT("NoSave"));
+	Request.bExportStyleSheet = FParse::Param(*InParams, TEXT("StyleSheet"));
 	Request.bDryRun = FParse::Param(*InParams, TEXT("DryRun"));
 	if (FParse::Param(*InParams, TEXT("KeepLocal"))) { Request.MergePolicy = EDreamDesignMergePolicy::KeepLocal; }
 	if (FParse::Param(*InParams, TEXT("TakeDesign"))) { Request.MergePolicy = EDreamDesignMergePolicy::TakeDesign; }

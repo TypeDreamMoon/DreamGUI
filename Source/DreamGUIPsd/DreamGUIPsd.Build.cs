@@ -46,6 +46,7 @@ public class DreamGUIPsd : ModuleRules
 				"ContentBrowserData",
 				"DesktopPlatform",
 				"DreamGUIEditor",
+				"DreamGUIControls",
 				"ImageWrapper",
 				"Json",
 				"Kismet",

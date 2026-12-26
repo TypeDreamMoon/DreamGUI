@@ -34,6 +34,8 @@ struct DREAMGUIPSD_API FDreamPsdImportRequest
 	TOptional<EDreamDesignMergePolicy> MergePolicy;
 	/** Options in place of the project's settings (tests); unset reads UDreamPsdImportSettings. */
 	TOptional<FDreamPsdMapOptions> MapOptions;
+	/** Figma only. Also export an independent SS_<Name> control sheet, without replacing an existing asset. */
+	bool bExportStyleSheet = false;
 };
 
 struct DREAMGUIPSD_API FDreamPsdImportReport

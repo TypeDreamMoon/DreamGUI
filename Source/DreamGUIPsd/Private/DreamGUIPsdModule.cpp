@@ -54,7 +54,7 @@ namespace DreamGUIPsdModuleLocal
 		const FString Rows = FString::Join(Report.Merge.Conflicts, TEXT("\n")) + TEXT("\n") + FString::Join(Report.Merge.Changes, TEXT("\n"));
 		const FText Summary = FText::Format(LOCTEXT("DesignPreview",
 			"{0}\n{1}\n{2} changes, {3} conflicts. Full details in the Output Log.\n{4}"),
-			FText::FromString(Report.DuiFile), FText::FromString(Report.Map.Summarize()),
+			FText::FromString(Report.DuiFile), FText::FromString(Report.Map.Summarize() + TEXT("\n") + Report.Messages.ToString().Left(500)),
 			FText::AsNumber(Report.Merge.Changes.Num()), FText::AsNumber(Report.Merge.Conflicts.Num()), FText::FromString(Rows.Left(900)));
 		if (Report.Merge.Conflicts.IsEmpty())
 		{
@@ -72,7 +72,7 @@ namespace DreamGUIPsdModuleLocal
 		Notify(Report);
 	}
 
-	void ImportInto(const FString& InFolder)
+	void ImportInto(const FString& InFolder, bool bStyleSheet = false)
 	{
 		IDesktopPlatform* Desktop = FDesktopPlatformModule::Get();
 		if (Desktop == nullptr)
@@ -82,7 +82,7 @@ namespace DreamGUIPsdModuleLocal
 		TArray<FString> Files;
 		const void* Parent = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
 		if (!Desktop->OpenFileDialog(Parent, LOCTEXT("PickDocument", "Import a layered document as a DreamUI widget").ToString(), FPaths::ProjectDir(),
-			TEXT(""), TEXT("Design documents (*.psd;*.psb;*.figma.json)|*.psd;*.psb;*.figma.json"), EFileDialogFlags::Multiple, Files))
+			TEXT(""), bStyleSheet ? TEXT("Figma selection (*.figma.json)|*.figma.json") : TEXT("Design documents (*.psd;*.psb;*.figma.json)|*.psd;*.psb;*.figma.json"), EFileDialogFlags::Multiple, Files))
 		{
 			return;
 		}
@@ -91,6 +91,7 @@ namespace DreamGUIPsdModuleLocal
 			FDreamPsdImportRequest Request;
 			Request.SourceFile = FPaths::ConvertRelativePathToFull(File);
 			Request.AssetFolder = InFolder;
+			Request.bExportStyleSheet = bStyleSheet;
 			Preview([&Request](bool bDryRun, EDreamDesignMergePolicy Policy, FDreamPsdImportReport& Report)
 			{
 				Request.bDryRun = bDryRun;
@@ -135,6 +136,11 @@ private:
 					LOCTEXT("ImportLayeredDocumentTip", "Preview a Figma JSON export, PSD or PSB and create a DreamUI widget Blueprint, source and textures."),
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateLambda([Folder]() { DreamGUIPsdModuleLocal::ImportInto(Folder); })));
+				InSection.AddMenuEntry(TEXT("ImportFigmaWithStyleSheet"),
+					LOCTEXT("ImportFigmaWithStyleSheet", "Import Figma Widget and Style Sheet..."),
+					LOCTEXT("ImportFigmaWithStyleSheetTip", "Also create a separate SS_ asset with reusable control variants. Leaves project settings and existing sheets untouched."),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([Folder]() { DreamGUIPsdModuleLocal::ImportInto(Folder, true); })));
 			}));
 		}
 		if (UToolMenu* Asset = UToolMenus::Get()->ExtendMenu(TEXT("ContentBrowser.AssetContextMenu.DreamWidgetBlueprint")))
