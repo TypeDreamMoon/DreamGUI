@@ -5,6 +5,9 @@
 #include "Misc/AutomationTest.h"
 
 #include "Core/Components/DreamWidget.h"
+#include "Core/DreamUIManager.h"
+#include "Core/DreamUIProfiler.h"
+#include "Misc/ScopeExit.h"
 #include "Interaction/DreamUIActionRouter.h"
 #include "Interaction/DreamUINavigationScope.h"
 #include "Interaction/DreamUIInputAction.h"
@@ -554,6 +557,58 @@ bool FDreamActionRouterUIClockTest::RunTest(const FString& Parameters)
 	Router->Tick(0.0f);
 	Router->Tick(0.0f);
 	TestEqual(TEXT("A second of real time completes it"), Counter->CallCount, 1);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamActionProfileRoutingTest,
+	"DreamGUI.Profiler.ActionsRecordTheFrontScopeAndReleaseBeforeThreshold",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamActionProfileRoutingTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamActionRouterTestLocal;
+	FScopedGameWorld TestWorld;
+	auto* Router = TestWorld.World->GetSubsystem<UDreamUIActionRouter>();
+	auto* Manager = UDreamUIManagerWorldSubsystem::GetInstance(TestWorld.World);
+	if (!TestNotNull(TEXT("Router"), Router) || !TestNotNull(TEXT("Manager"), Manager)) return false;
+	auto* Table = MakeActionTable();
+	AddAction(Table, TEXT("Preview"), EKeys::U, EKeys::Gamepad_FaceButton_Right);
+	AddAction(Table, TEXT("Commit"), EKeys::Enter, EKeys::Gamepad_FaceButton_Bottom, 0.75f);
+	auto* Inventory = MakeScope(TestWorld.World, TEXT("Archive"));
+	auto* Prompt = MakeScope(TestWorld.World, TEXT("Question"));
+	auto* Background = NewObject<UDreamActionCallCounter>();
+	auto* Foreground = NewObject<UDreamActionCallCounter>();
+	Router->RegisterAction(Inventory, MakeHandle(Table, TEXT("Preview")), BindTo(Background));
+	Router->RegisterAction(Prompt, MakeHandle(Table, TEXT("Preview")), BindTo(Foreground));
+	Router->RegisterAction(Prompt, MakeHandle(Table, TEXT("Commit")), BindTo(Foreground));
+	Inventory->ActivateScope();
+	Prompt->ActivateScope();
+	if (!TestTrue(TEXT("Start capture"), FDreamUIProfiler::Start(TestWorld.World, 2))) return false;
+	ON_SCOPE_EXIT { FDreamUIProfiler::Stop(); FDreamUIProfiler::Clear(); };
+	Router->HandleKey(0, EKeys::Gamepad_FaceButton_Right, true);
+	Router->HandleKey(0, EKeys::Gamepad_FaceButton_Right, false);
+	Router->HandleKey(0, EKeys::Enter, true);
+	Router->HandleKey(0, EKeys::Enter, false);
+	Manager->Tick(0.016f);
+	Manager->SubmitCanvasDrawCall();
+	const auto& Frames = FDreamUIProfiler::GetHistory();
+	if (!TestFalse(TEXT("An input frame"), Frames.IsEmpty())) return false;
+	const auto& Events = Frames.Last()->Events;
+	int32 Found = 0;
+	for (const auto& Event : Events)
+	{
+		if (!Event.Event.StartsWith(TEXT("Action."))) continue;
+		TestTrue(TEXT("Only the front scope"), Event.Target.Contains(TEXT("Question")));
+		TestEqual(TEXT("Real receiver"), Event.Handler, Foreground->GetPathName());
+		TestEqual(TEXT("Player index"), Event.UserIndex, 0);
+		TestEqual(TEXT("No pointer synthesized"), Event.PointerId, INDEX_NONE);
+		TestEqual(TEXT("Action id"), Event.Event, FString(Found ? TEXT("Action.Commit") : TEXT("Action.Preview")));
+		TestEqual(TEXT("Stage"), Event.Stage, FString(Found == 0 ? TEXT("Executed") : Found == 1 ? TEXT("Hold started") : TEXT("Hold canceled")));
+		++Found;
+	}
+	TestEqual(TEXT("Execute, begin and cancel"), Found, 3);
+	TestEqual(TEXT("Canceled hold did not execute"), Foreground->CallCount, 1);
+	TestEqual(TEXT("Background untouched"), Background->CallCount, 0);
 	return true;
 }
 
