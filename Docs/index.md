@@ -70,6 +70,10 @@ the viewport or drag into a level — step by step in [Your first screen](gettin
   - [Controls](controls/index.md) — Buttons, toggles, sliders, lists, dialogs, tab views... plus style sheets and the member-by-member UMG comparison.
   - [Spatial UI](guides/spatial-interaction.md) — Attach interactive zones to an object and edit them in [3D Designer](tools/spatial-designer.md).
   - [DreamGUI Profiler](tools/profiler-panel.md) — Record an interaction and inspect individual frames.
+  - [Visual states](language/visual-states.md) and [Motion](concepts/motion.md) let a component respond to data and move between layouts.
+  - [Component Studio](tools/component-studio.md) previews and compares two instances. [Runtime Inspector](tools/runtime-inspector.md) follows live input and binding updates.
+  - [Smart World](guides/smart-world.md) adapts large sets of markers to distance and interaction.
+  - [Design import](tools/design-import.md) brings in Figma and PSD sources. [Multilingual text](guides/text-production.md) checks labels and prepares glyph packs.
   - [Tools](tools/designer.md) — The designer, the VS Code extension, debugging commands, the test suite, benchmarks, scripting, AI agents and the DreamMCP endpoint.
   - [Migration and upgrades](guides/migration.md) — Coming from LGUI, LexUI or an early build, and upgrading between development builds.
   - [Networking and multiplayer](guides/networking.md) — UI only where a local player sees it: dedicated and listen servers, the play-in-editor net modes, the warning a server world gives.

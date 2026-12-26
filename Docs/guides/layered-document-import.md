@@ -13,7 +13,7 @@ the application that made it.
 
 ## Importing
 
-- **Content Browser:** right-click a folder, **DreamGUI > Import Layered Document as DreamUI Widget...**, pick one or more
+- **Content Browser:** right-click a folder, **DreamGUI > Import Figma or PSD as DreamUI Widget…**, pick one or more
   files. A notification says what was imported and what was not; the Output Log has the whole report.
 - **The Content Browser's Import**, or a drag onto the browser, takes `.psd` files as textures, as the engine always has.
   Turn on *Handle Content Browser Import* in **Project Settings > Plugins > DreamGUI Layered Document Import** to have it
@@ -22,7 +22,7 @@ the application that made it.
 
   ```
   UnrealEditor-Cmd.exe <project> -run=DreamPsdImport -Psd=<file> [-Folder=/Game/UI] [-Name=<name>] [-Dui=<file>]
-      [-NoBlueprint] [-NoSave] [-DryRun] [-Dump] [-Report=<file>]
+      [-NoBlueprint] [-NoSave] [-DryRun] [-Dump] [-Report=<file>] [-KeepLocal | -TakeDesign]
   ```
 
   `-Dump` prints the document as the reader sees it -- every layer, its kind, blocks and masks -- and imports nothing.
@@ -99,12 +99,14 @@ the two engines measure differently, moves it by a pixel or a few: check the tex
 
 ## Importing again
 
-Right-click the Blueprint, **Reimport Layered Document**, or import the same file into the same folder again. The
+Right-click the Blueprint, **Reimport Figma or PSD**, or import the same file into the same folder again. The
 import does not write a new `.dui`; it edits the one it wrote, through the same text patcher the designer writes back
 with, so the file keeps its formatting, its comments and everything you added.
 
 A node whose id ends in `_psd<n>` was made from layer *n* (its layer id, which survives renaming and restacking in the
-document). On a reimport:
+document). Review [the three-way preview and conflict choices](../tools/design-import.md#reimport-and-resolve-conflicts)
+before accepting. Use `-KeepLocal` to preserve edits to generated values and local deletions. By default
+a scripted PSD reimport uses the design values. With this policy the following rules apply.
 
 - A layer that is gone takes its node with it. Anything you nested inside that node is first moved up to its parent, and
   listed.
@@ -120,12 +122,17 @@ document). On a reimport:
 - The root's placement is written by the first import only, so a screen can anchor its root as it needs.
 - Textures the last import made and this one does not are listed, and left for you to delete.
 
+## Editable effects
+
+The importer builds a [layer style](../concepts/layer-styles.md) for supported effects. This includes shadows,
+glows, colour and gradient overlays, satin, solid or gradient strokes and bevels without textures.
+Review the preview when a PSD uses custom blending, contours or global lighting.
+
 ## Not imported yet
 
 Read from the document and listed in the import's report, but not turned into DreamGUI features yet:
 
-- **Layer effects** (drop and inner shadows, glows, bevel and emboss, satin, colour, gradient and pattern overlays,
-  stroke). The layer is imported without them.
+- **Pattern-based effects and textured bevels.** The report lists the effects skipped on each affected layer.
 - **Adjustment layers** (levels, curves, hue/saturation, brightness/contrast, colour balance, black and white, photo
   filter, channel mixer, gradient map, exposure, vibrance, invert, posterize, threshold). No node is made.
 - **Text warps.** A warped text is imported as an image of its pixels.

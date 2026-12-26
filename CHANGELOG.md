@@ -13,6 +13,13 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### New
 
+- [Visual states](Docs/language/visual-states.md) combine independent groups, transitions, event triggers and view model fields. Preview them in Designer and save changes to the Blueprint or its source.
+- [Motion](Docs/concepts/motion.md) adds retargetable springs, layout transitions keyed by item, staggered entrances, reveals and projected shared elements.
+- [Component Studio](Docs/tools/component-studio.md) previews two instances with separate sample data and exports image comparisons.
+- [Smart World](Docs/guides/smart-world.md) switches eligible markers between interactive widgets, batched shapes and hardware instances.
+- [Runtime Inspector](Docs/tools/runtime-inspector.md) traces pointer routing, inspects a live hit and locates its source. The Profiler reports binding polls and reasons for batch decisions.
+- [Multilingual text](Docs/guides/text-production.md) adds optional offline glyph packs, layout reports, ruby, upright columns, inline widgets and explicit reveals.
+- [Design import](Docs/tools/design-import.md) reads local Figma exports, maps supported PSD effects to editable layer styles and previews conflicts on reimport.
 - [Spatial UI](Docs/guides/spatial-interaction.md) places interactive zones on actors, sockets, bones, splines and mesh
   surfaces. Arrange them with seven layouts and keep moving labels legible with the callout solver.
 - [DreamGUI 3D Designer](Docs/tools/spatial-designer.md) lets you pick, move, snap and preview those zones in the

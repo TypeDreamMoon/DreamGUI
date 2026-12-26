@@ -22,6 +22,13 @@ What is on `main` after 1.0.0, and ships with the next version.
 
 ### New
 
+- [Visual states](../language/visual-states.md) combine independent groups, transitions, event triggers and view model fields. Preview them in Designer and save changes to the Blueprint or its source.
+- [Motion](../concepts/motion.md) adds retargetable springs, layout transitions keyed by item, staggered entrances, reveals and projected shared elements.
+- [Component Studio](../tools/component-studio.md) previews two instances with separate sample data and exports image comparisons.
+- [Smart World](../guides/smart-world.md) switches eligible markers between interactive widgets, batched shapes and hardware instances.
+- [Runtime Inspector](../tools/runtime-inspector.md) traces pointer routing, inspects a live hit and locates its source. The Profiler reports binding polls and reasons for batch decisions.
+- [Multilingual text](../guides/text-production.md) adds optional offline glyph packs, layout reports, ruby, upright columns, inline widgets and explicit reveals.
+- [Design import](../tools/design-import.md) reads local Figma exports, maps supported PSD effects to editable layer styles and previews conflicts on reimport.
 - **Android arm64 builds, cooks and runs on a handset.** A UE 5.8.4 Development game built with Android clang, its content
   cooked to ETC2 for OpenGL ES 3.1 and Vulkan ES 3.1 with no errors or warnings, and the signed gallery ran on one
   handset. Not a Shipping, Meta Quest or full-suite run; see [Platforms](../guides/platforms.md).

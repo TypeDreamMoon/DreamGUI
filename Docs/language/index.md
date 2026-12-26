@@ -166,6 +166,10 @@ The language reference is organized by topic. These links preserve the section n
 
 [Read this section](write-back.md#where-the-text-lives-udreamuidocument).
 
+## Visual states
+
+[Build state groups and preview transitions](visual-states.md).
+
 ## Diagnostics
 
 [Read this section](../diagnostics/codes.md#diagnostics).
