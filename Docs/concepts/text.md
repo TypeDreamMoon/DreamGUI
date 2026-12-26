@@ -113,13 +113,19 @@ implemented for it. The project's default font is `UDreamGUISettings::DefaultFon
   that file instead: `pip install fonttools skia-pathops`, then
   `python -c "from fontTools.ttLib import TTFont; from fontTools.ttLib.removeOverlaps import removeOverlaps; f = TTFont('in.ttf'); removeOverlaps(f); f.save('out.ttf')"`,
   or cut the instance with `fonttools varLib.instancer --remove-overlaps`.
-- **New glyphs are made on a worker.** With `bAsyncGlyphRasterization` (on by default), an outline glyph that is not in
-  the atlas yet is laid out at its real advance and drawn once a worker thread has made it. A frame still makes some on
-  the game thread, so that a short label appears whole: up to `AsyncGlyphSyncBudgetPerFrame` (24) of them, and only
-  while what it has spent on them, plus what a glyph has cost lately, stays within `AsyncGlyphSyncBudgetMs` (2 ms). A
-  Latin letter costs a fraction of a millisecond and a CJK distance field several, so on a page of new Chinese text the
-  time is what stops it, after a glyph or two. Small-text coverage glyphs have their own count,
-  `CoverageGlyphSyncBudgetPerFrame` (48).
+- **Cold labels draw on their first frame.** By default `UDreamText` fills each new outline glyph's final atlas
+  cell with a quick single-channel distance field if the high-quality field is still queued. The worker replaces the
+  pixels in that cell. The advance, baseline, UVs, character numbering and wrapping stay fixed. Corners and effects
+  can sharpen as the final fields arrive. Colour emoji needed for display decode on first use.
+- **Generation budgets.** With `bAsyncGlyphRasterization` enabled, desktop builds make up to
+  `AsyncGlyphSyncBudgetPerFrame` (24) full fields on the game thread, subject to `AsyncGlyphSyncBudgetMs` (2 ms).
+  Android and Quest use `AndroidAsyncGlyphSyncBudgetPerFrame` (0). Small-text coverage has its own allowance,
+  `CoverageGlyphSyncBudgetPerFrame` (48). These limits do not cap the time spent on first-draw previews.
+- **Choosing latency or cost.** In *Project Settings → Plugins → DreamUI → Text*, turn off **Immediate Glyph Preview**
+  to reserve advances and defer ink to the worker again. That can reduce the cost of opening pages with many unique
+  characters. Turning off **Async Glyph Rasterization** instead builds the full fields synchronously. Standalone
+  glyph and measurement queries may still return a pending glyph. Their callers can prefetch without drawing.
+  Explicit character animations still control when their letters appear.
 - **Colour emoji**: CBDT/CBLC, sbix and COLRv0; `bPreferColorEmoji` is on by default. The shadow, outline and long-shadow
   modifiers draw a colour emoji's copies as silhouettes.
 

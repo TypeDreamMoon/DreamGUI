@@ -347,10 +347,9 @@ What is on `main` after 1.0.0, and ships with the next version.
 
 ### Changed
 
-- **Cold text on Android waits for the worker, not the frame.** With asynchronous glyph rasterization on, Android
-  generates no outline-field glyphs on the game thread by default: an uncached glyph the worker supports reserves its
-  advance at once and its ink appears when the worker finishes; cached glyphs are not delayed. In one handset run the
-  longest cold layout pass fell from about 710 ms to 5 ms. The allowance is a setting of its own,
+- **Android has a separate budget for full outline fields.** Android defaults to making these fields on the worker,
+  including when immediate previews are enabled. In an earlier handset run with deferred ink, the longest cold
+  layout pass fell from about 710 ms to 5 ms. The allowance is a setting of its own,
   `AndroidAsyncGlyphSyncBudgetPerFrame` (0, Meta Quest included), beside `AsyncGlyphSyncBudgetPerFrame` (24, every other
   platform). See [Fonts and packaging](../guides/fonts-and-packaging.md#cold-text-on-android).
 
@@ -444,12 +443,16 @@ What is on `main` after 1.0.0, and ships with the next version.
   default material standing in, or the source's render proxy appearing — updated a uniform buffer laid out for the old
   one, which a cooked build checks and stops on; it makes the buffer again.
 
+- **Text no longer appears letter by letter on first use.** Visible labels draw a first pass immediately.
+  The worker refines outline fields in place. **Immediate Glyph Preview** is on by default and can be disabled
+  under the DreamUI text settings. See [Fonts](../concepts/text.md#fonts).
+
 - **A page of new CJK text no longer holds the frame after it opens.** A frame generated up to
   `AsyncGlyphSyncBudgetPerFrame` (24) new outline glyphs on the game thread before the rest went to the worker; a CJK
   distance-field glyph costs about 7 ms on a desktop and more on a phone, so a page of new Chinese text held one frame
   for over 200 ms. `AsyncGlyphSyncBudgetMs` (2 ms, *Project Settings ▸ Plugins ▸ DreamUI ▸ Text*) now also stops the
   frame's synchronous glyphs once what it has spent on them, plus what a glyph has cost lately, would pass it; a burst
-  still makes its first glyph on the frame. The rest are drawn once the worker has them, as past the count. `0` leaves
+  still makes its first glyph on the frame where the count permits it. The worker makes the remaining full fields. `0` leaves
   only the count. See [Fonts](../concepts/text.md#fonts).
 - **A text's shadow goes under every letter of it.** The underlay was drawn with each glyph's glow and outline, so where
   letters overlap — tight or negative letter spacing, italic, a heavy condensed face — the next letter's shadow landed on
