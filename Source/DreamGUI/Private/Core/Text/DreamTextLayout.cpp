@@ -125,6 +125,8 @@ bool FDreamTextLayoutInput::operator==(const FDreamTextLayoutInput& Other) const
 		&& RootCanvasScale == Other.RootCanvasScale
 		&& bRenderToWorldSpace == Other.bRenderToWorldSpace
 		&& bPixelPerfect == Other.bPixelPerfect
+		&& bVerticalText == Other.bVerticalText
+		&& RubyReadings.OrderIndependentCompareEqual(Other.RubyReadings)
 		&& bAllowLigatures == Other.bAllowLigatures
 		&& bAllowColorFaces == Other.bAllowColorFaces
 		&& Font == Other.Font
@@ -744,6 +746,8 @@ namespace DreamTextLayoutLocal
 		}
 
 		void Run();
+		/** Allocated by column layout only. Restores the orientation of each shaped cluster. */
+		TArray<FVector2f> UprightOffsets;
 
 		/** The layout built on what its state had kept (and how): read by the verify switch. */
 		bool BuiltOnKeptLayout() const { return bUseState; }
@@ -4667,6 +4671,13 @@ namespace DreamTextLayoutLocal
 			{
 				Width += Measured[j].ClusterAdvance;
 			}
+			if (In.bVerticalText && !M.bTab && !M.bSkipped && !M.bHardBreak)
+			{
+				// A whole grapheme takes one upright cell. Keep a wider shaped cluster intact.
+				const float Cell = M.bImageSpace || M.bEmoji ? M.Glyph.Height : FMath::Max(Width, M.Style.Size * FaceScaleOf(M.FaceIndex));
+				M.ClusterAdvance += Cell - Width;
+				Width = Cell;
+			}
 			M.ClusterFitWidth = Width;
 			M.LetterSpacing = LetterSpacingFor(i);
 		}
@@ -5766,6 +5777,25 @@ namespace DreamTextLayoutLocal
 			StopIndex++;
 		}
 
+		if (In.bVerticalText && !Lead.bImageSpace && !Lead.bEmoji)
+		{
+			// Turn the cell's centre into column coordinates, leaving its glyphs upright.
+			// Retain every shaper offset inside the cluster, including combining marks.
+			const float Lane = In.bRichText && !In.RubyReadings.IsEmpty() ? FontSize * 0.65f : 0.0f;
+			const FVector2f Centre(GlyphLeft + Placed.Advance * 0.5f, Baseline + (Box.Top - Lane - Box.Bottom) * 0.5f);
+			float Natural = 0.0f;
+			for (int32 n = Placed.ItemStart; n < Dest->Items.Num(); ++n)
+			{
+				Natural += Dest->Items[n].AdvanceWithSpace;
+			}
+			const float OriginalX = GlyphLeft + (Natural - Placed.Spacing) * 0.5f;
+			UprightOffsets.SetNumZeroed(Dest->Items.Num());
+			for (int32 n = Placed.ItemStart; n < Dest->Items.Num(); ++n)
+			{
+				const auto& Pen = Dest->Items[n].Pen;
+				UprightOffsets[n] = FVector2f(Centre.Y + Pen.X - OriginalX - Pen.Y, -Centre.X + Pen.Y - Centre.Y + Pen.X);
+			}
+		}
 		InOutPenX += Placed.Advance + Placed.Spacing;
 		Placed.ItemEnd = Dest->Items.Num();
 		LinePlaced.Add(Placed);
@@ -5838,6 +5868,8 @@ namespace DreamTextLayoutLocal
 				Box.Bottom += Deficit * 0.5f;
 			}
 		}
+		// The reading lane is part of the line, including preferred-size and wrap probes.
+		if (In.bRichText && !In.RubyReadings.IsEmpty()) Box.Top += FontSize * 0.65f;
 		return Box;
 	}
 
@@ -7567,6 +7599,132 @@ const TCHAR* FDreamTextLayoutStats::GetStageName(EDreamTextLayoutStage Stage)
 	}
 }
 
+namespace DreamTextColumns
+{
+	static FDreamTextBox Turn(const FDreamTextBox& Box)
+	{
+		return { Box.Bottom, Box.Top, -Box.Right, -Box.Left };
+	}
+
+	static void Position(FDreamTextDisplayList& Out, const TArray<FVector2f>& Adjustments)
+	{
+		Swap(Out.PreferredSize.X, Out.PreferredSize.Y);
+		Out.ContentBox = Turn(Out.ContentBox);
+		Out.TextBlockBox = Turn(Out.TextBlockBox);
+		for (auto& Box : Out.LineBoxes) Box = Turn(Box);
+		for (auto& Fragment : Out.PaintFragments) Fragment.Box = Turn(Fragment.Box);
+		for (auto& Line : Out.Lines)
+		{
+			for (auto& Caret : Line.CaretPropertyList)
+			{
+				const FVector2f P = Caret.CaretPosition;
+				Caret.CaretPosition = FVector2f(P.Y, -P.X);
+			}
+		}
+		for (auto& Run : Out.VisualRuns)
+		{
+			if (!Out.LineBoxes.IsValidIndex(Run.LineIndex)) continue;
+			Run.Left = Out.LineBoxes[Run.LineIndex].Left;
+			Run.Right = Out.LineBoxes[Run.LineIndex].Right;
+		}
+		for (auto& Image : Out.Images) Image.Position = FVector2D(Image.Position.Y, -Image.Position.X);
+		for (auto& Emoji : Out.Emojis) Emoji.Position = FVector2D(Emoji.Position.Y, -Emoji.Position.X);
+		for (int32 Index = 0; Index < Out.Items.Num(); ++Index)
+		{
+			auto& Item = Out.Items[Index];
+			Item.Pen = FVector2f(Item.Pen.Y, -Item.Pen.X);
+			if (Adjustments.IsValidIndex(Index)) Item.Pen += Adjustments[Index];
+			// A horizontal run stroke would connect neighbouring columns.
+			Item.Style.bUnderline = Item.Style.bStrikethrough = false;
+		}
+	}
+
+	struct FReading
+	{
+		FString Text;
+		int32 Line = INDEX_NONE;
+		int32 Element = 0;
+		int32 Source = 0;
+		float Start = MAX_flt;
+		float End = -MAX_flt;
+	};
+
+	static TArray<FReading> FindReadings(const FDreamTextLayoutInput& Input, const FDreamTextDisplayList& Out)
+	{
+		TArray<FReading> Result;
+		if (!Input.bRichText || Input.RubyReadings.IsEmpty()) return Result;
+		for (int32 Tag = 0; Tag < Out.CustomTags.Num(); ++Tag)
+		{
+			const FString* Text = Input.RubyReadings.Find(Out.CustomTags[Tag].TagName);
+			if (!Text || Text->IsEmpty() || !Out.CustomTagElementRanges.IsValidIndex(Tag)) continue;
+			const auto& Range = Out.CustomTagElementRanges[Tag];
+			FReading Reading;
+			for (const auto& Item : Out.Items)
+			{
+				if (!Item.bCountsAsVisible || Item.ElementIndex < Range.X || Item.ElementIndex > Range.Y) continue;
+				if (Reading.Line == INDEX_NONE)
+				{
+					Reading.Line = Item.LineIndex;
+					Reading.Element = Item.ElementIndex;
+					Reading.Source = Item.SourceIndex;
+				}
+				// A word broken across lines carries its reading once, over the first part.
+				if (Item.LineIndex != Reading.Line) continue;
+				const float Left = Item.Pen.X + Item.DecorationOffset;
+				Reading.Start = FMath::Min(Reading.Start, Left);
+				Reading.End = FMath::Max(Reading.End, Left + Item.AdvanceWithSpace);
+			}
+			if (Out.LineBoxes.IsValidIndex(Reading.Line) && Reading.End > Reading.Start)
+			{
+				Reading.Text = *Text;
+				Result.Add(MoveTemp(Reading));
+			}
+		}
+		return Result;
+	}
+
+	static void AddReading(const FDreamTextLayoutInput& Input, const FReading& Reading, FDreamTextDisplayList& Out)
+	{
+		FDreamTextLayoutInput Small;
+		Small.Content = Reading.Text.Replace(TEXT("\n"), TEXT(" ")).Replace(TEXT("\r"), TEXT(" "));
+		Small.Font = Input.Font;
+		Small.FontSize = Input.FontSize * 0.45f;
+		Small.Language = Input.Language;
+		Small.bVerticalText = Input.bVerticalText;
+		Small.bAllowColorFaces = Input.bAllowColorFaces;
+		Small.ExpandMeshSize = Input.ExpandMeshSize;
+		Small.RootCanvasScale = Input.RootCanvasScale;
+		Small.bRenderToWorldSpace = Input.bRenderToWorldSpace;
+		FDreamTextDisplayList List;
+		FDreamTextLayoutEngine::Layout(Small, List);
+		if (List.LineBoxes.IsEmpty()) return;
+		const float Length = Small.bVerticalText ? List.LineBoxes[0].GetHeight() : List.LineBoxes[0].GetWidth();
+		if (Length > Reading.End - Reading.Start)
+		{
+			Small.FontSize *= (Reading.End - Reading.Start) / Length;
+			FDreamTextLayoutEngine::Layout(Small, List);
+			if (List.LineBoxes.IsEmpty()) return;
+		}
+		const FDreamTextBox& Line = Out.LineBoxes[Reading.Line];
+		const FDreamTextBox& Box = List.LineBoxes[0];
+		const float Middle = (Reading.Start + Reading.End) * 0.5f;
+		const FVector2f Delta = Small.bVerticalText
+			? FVector2f(Line.Right - Box.Right, -Middle - (Box.Bottom + Box.Top) * 0.5f)
+			: FVector2f(Middle - (Box.Left + Box.Right) * 0.5f, Line.Top - Box.Top);
+		Out.bHasPendingGlyphs |= List.bHasPendingGlyphs;
+		for (auto& Item : List.Items)
+		{
+			if (Item.Kind != EDreamTextItemKind::Glyph) continue;
+			Item.Pen += Delta;
+			Item.LineIndex = Reading.Line;
+			Item.ElementIndex = Reading.Element;
+			Item.SourceIndex = Reading.Source;
+			Item.bCountsAsVisible = false;
+			Out.Items.Add(MoveTemp(Item));
+		}
+	}
+}
+
 void FDreamTextLayoutEngine::Layout(const FDreamTextLayoutInput& Input, FDreamTextDisplayList& Out)
 {
 	Layout(Input, Out, nullptr);
@@ -7579,6 +7737,29 @@ void FDreamTextLayoutEngine::Layout(const FDreamTextLayoutInput& Input, FDreamTe
 		// Written all the same, emptied: a list a state wrote before is that list no more.
 		Out.Reset();
 		Out.Generation = DreamTextLayoutGlobals::NextGeneration();
+		return;
+	}
+	if (Input.bVerticalText || (Input.bRichText && !Input.RubyReadings.IsEmpty()))
+	{
+		// The ordinary incremental state stores horizontal pens and contiguous line item ranges.
+		// A column changes both axes and readings append items, so build these lists fresh.
+		if (State) State->Reset();
+		FDreamTextLayoutInput Logical = Input;
+		if (Input.bVerticalText)
+		{
+			using H = EDreamUITextParagraphHorizontalAlign;
+			using V = EDreamUITextParagraphVerticalAlign;
+			Swap(Logical.Width, Logical.Height);
+			Logical.Pivot = FVector2f(1.f - Input.Pivot.Y, Input.Pivot.X);
+			Logical.ParagraphHAlign = Input.ParagraphVAlign == V::Top ? H::Left : Input.ParagraphVAlign == V::Middle ? H::Center : H::Right;
+			Logical.ParagraphVAlign = Input.ParagraphHAlign == H::Right ? V::Top : Input.ParagraphHAlign == H::Center ? V::Middle : V::Bottom;
+			Logical.bAllowLigatures = false;
+		}
+		DreamTextLayoutLocal::FLayoutRun Run(Logical, Out, nullptr);
+		Run.Run();
+		const auto Readings = DreamTextColumns::FindReadings(Input, Out);
+		if (Input.bVerticalText) DreamTextColumns::Position(Out, Run.UprightOffsets);
+		for (const auto& Reading : Readings) DreamTextColumns::AddReading(Input, Reading, Out);
 		return;
 	}
 	FDreamTextLayoutStateData* Kept = nullptr;

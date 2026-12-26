@@ -34,6 +34,9 @@ struct FDreamTextPaintParams;
 /** A `<a=Id>` range was clicked; Id is what the markup named it. */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FDreamTextHyperlinkEvent, FName, Id);
 DECLARE_MULTICAST_DELEGATE_OneParam(FDreamTextHyperlinkCppEvent, FName);
+/** The visible element that just reached full opacity. SourceIndex is its offset in the layout input. */
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FDreamCharacterShownEvent, FName, Tag, int32, VisibleIndex, int32, SourceIndex);
+DECLARE_MULTICAST_DELEGATE_ThreeParams(FDreamCharacterShownCppEvent, FName, int32, int32);
 
 /** Whether a text may draw its small sizes from hinted coverage glyphs rather than from its font's distance field. */
 UENUM(BlueprintType, Category = DreamGUI)
@@ -406,6 +409,12 @@ protected:
 	 */
 	UPROPERTY(EditAnywhere, Category = "DreamGUI", Getter, Setter, meta = (AllowPrivateAccess = true))
 	FString Language;
+	/** Upright glyphs in columns, read top to bottom and right to left. For labels rather than editable fields. */
+	UPROPERTY(EditAnywhere, Category = "DreamGUI", Getter = "GetVerticalText", Setter = "SetVerticalText", meta = (AllowPrivateAccess = true))
+	bool bVerticalText = false;
+	/** Rich-text custom tag to plain reading, e.g. City to とうきょう for <City>東京</City>. */
+	UPROPERTY(EditAnywhere, Category = "DreamGUI", meta = (EditCondition = "bRichText"))
+	TMap<FName, FString> RubyReadings;
 	/**
 	 * Tab stops, in spaces of the font at the text's size (plus letter spacing), from the line's start edge: CSS tab-size,
 	 * 8 as browsers have it. A tab narrower than half a space jumps to the next stop; 0 makes a tab take no room.
@@ -518,6 +527,13 @@ private:
 	TWeakObjectPtr<UDreamUIFontData_BaseObject> FontAddedTo;
 
 	mutable FDreamUITextGeometryCache CacheTextGeometryData;
+	bool bCharacterReveal = false;
+	FName RevealTag;
+	float RevealCount = 0.f;
+	float RevealRise = 0.f;
+	uint32 RevealRevision = 0;
+	FIntPoint RevealRange(FName Tag) const;
+	void PaintReveal(FDreamUIGeometry& Geometry) const;
 	/**
 	 * Where GetPreferredSizeWithin lays the text out at a width it is about to be given, apart from the layout it is drawn
 	 * from: made the first time a panel offers it a width other than its own, and marked dirty with the other.
@@ -1145,6 +1161,24 @@ public:
 	/** Every override in force, as (tag index, colour) pairs: what the painter is handed. */
 	const TArray<TPair<int32, FColor>>& GetTagColorOverrides()const { return TagColorOverrides; }
 #pragma endregion TagColorOverride
+
+	UFUNCTION(BlueprintPure, Category = "DreamGUI|Text")
+	bool GetVerticalText() const { return bVerticalText; }
+	UFUNCTION(BlueprintCallable, Category = "DreamGUI|Text")
+	void SetVerticalText(bool Value);
+	UFUNCTION(BlueprintCallable, Category = "DreamGUI|Text")
+	void SetRubyReadings(const TMap<FName, FString>& Readings);
+	UFUNCTION(BlueprintPure, Category = "DreamGUI|Text")
+	const TMap<FName, FString>& GetRubyReadings() const { return RubyReadings; }
+
+	/** Explicit reveal in visible characters, including fractional fades. None addresses the whole label. */
+	UFUNCTION(BlueprintCallable, Category = "DreamGUI|Text")
+	bool SetCharacterReveal(FName Tag, float Characters, float Rise = 0.f);
+	UFUNCTION(BlueprintCallable, Category = "DreamGUI|Text")
+	void ClearCharacterReveal();
+	UPROPERTY(BlueprintAssignable, Category = "DreamGUI|Text")
+	FDreamCharacterShownEvent OnCharacterShownBP;
+	FDreamCharacterShownCppEvent OnCharacterShown;
 
 	const FDreamUITextGeometryCache& GetCacheTextGeometryData()const { UpdateCacheTextGeometry(); return CacheTextGeometryData; }
 };

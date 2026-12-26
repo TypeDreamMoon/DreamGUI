@@ -56,6 +56,10 @@ struct DREAMGUI_API FDreamTextLayoutInput
 	 * the tag. Line breaking stays on the game's culture whatever this says.
 	 */
 	FString Language;
+	/** Upright display columns, read from top to bottom and right to left. */
+	bool bVerticalText = false;
+	/** Rich-text custom tag to its plain reading. An empty map keeps the ordinary layout path. */
+	TMap<FName, FString> RubyReadings;
 	/**
 	 * Tab stops, every TabSize spaces -- the primary face's space at the text's size, plus the letter spacing -- measured
 	 * from the line's start edge: CSS tab-size. A tab narrower than half a space jumps to the next stop; 0 gives a tab no

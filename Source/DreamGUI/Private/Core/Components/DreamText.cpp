@@ -661,6 +661,8 @@ FDreamTextLayoutInput UDreamText::MakeLayoutInput(const UDreamText* Text, float 
 	// Named here when the text names none, rather than left for the layout to look up: the game switching language is then
 	// a change of this input like any other, and the layout it compares equal to is one made in the same language.
 	Input.Language = Text->GetLanguage().IsEmpty() ? FInternationalization::Get().GetCurrentLanguage()->GetName() : Text->GetLanguage();
+	Input.bVerticalText = Text->GetVerticalText();
+	if (Text->GetRichText()) Input.RubyReadings = Text->GetRubyReadings();
 	Input.TabSize = Text->GetTabSize();
 	Input.TextJustify = Text->GetTextJustify();
 	Input.LastLineAlign = Text->GetLastLineAlign();
@@ -1224,6 +1226,7 @@ void UDreamText::OnUpdateGeometry(FDreamUIGeometry& InGeo, bool InTriangleChange
 		{
 			FDreamUIGeometry::AdjustPixelPerfectPos_For_UIText(InGeo.OriginVertices, CacheTextGeometryData.GetCharPropertyArray(), RenderCanvas, this);
 		}
+		if (bCharacterReveal) PaintReveal(InGeo);
 	}
 }
 
@@ -2230,7 +2233,8 @@ FDreamTextFit UDreamText::MeasureFit(const FString& InContent, const FString& In
 	InBox.SetLayoutInput(Input);
 	InBox.EnsureLayout();
 	FDreamTextLayoutInput Free = Input;
-	Free.Height = 0.0f;
+	if (bVerticalText) Free.Width = 0.0f;
+	else Free.Height = 0.0f;
 	FDreamUITextGeometryCache Unbounded;
 	Unbounded.SetLayoutInput(Free);
 	Unbounded.EnsureLayout();
@@ -2240,7 +2244,8 @@ FDreamTextFit UDreamText::MeasureFit(const FString& InContent, const FString& In
 	// wrapped at its box it is no wider than the box.
 	if (OverflowType == EDreamUITextOverflowType::VerticalOverflow || bAutoWrapText)
 	{
-		Fit.Needed.X = FMath::Min(Fit.Needed.X, Fit.Box.X);
+		if (bVerticalText) Fit.Needed.Y = FMath::Min(Fit.Needed.Y, Fit.Box.Y);
+		else Fit.Needed.X = FMath::Min(Fit.Needed.X, Fit.Box.X);
 	}
 	constexpr float Slack = 0.5f;
 	Fit.bOverflows = InBox.IsTextTruncated() || Fit.Needed.X > Fit.Box.X + Slack || Fit.Needed.Y > Fit.Box.Y + Slack;
@@ -2328,6 +2333,7 @@ void UDreamText::SetFont(UDreamUIFontData_BaseObject* Value) {
 void UDreamText::SetText(const FText& Value) {
 	if (!Text.EqualTo(Value))
 	{
+		if (bCharacterReveal) ClearCharacterReveal();
 		Text = Value;
 		MarkVerticesDirty(true, true, true, false);
 		UDreamWidget::MarkLayoutForRebuild(GetWidget());
@@ -2529,6 +2535,105 @@ void UDreamText::SetLanguage(const FString& Value)
 		MarkVertexPositionDirty();
 		UDreamWidget::MarkLayoutForRebuild(GetWidget());
 	}
+}
+
+FIntPoint UDreamText::RevealRange(FName Tag) const
+{
+	const auto& List = CacheTextGeometryData.GetDisplayList();
+	if (Tag.IsNone()) return FIntPoint(0, List.VisibleCharCount);
+	for (const auto& Range : List.CustomTags)
+	{
+		if (Range.TagName == Tag) return FIntPoint(Range.CharIndexStart, Range.CharIndexEnd + 1);
+	}
+	return FIntPoint(INDEX_NONE, INDEX_NONE);
+}
+
+bool UDreamText::SetCharacterReveal(FName Tag, float Characters, float Rise)
+{
+	if (!FMath::IsFinite(Characters) || !FMath::IsFinite(Rise) || !GetWidget() || !GetWidget()->GetRenderCanvas()) return false;
+	const bool Starting = !bCharacterReveal;
+	if (Starting) RegisterPerCharacterAnimation(this);
+	UpdateCacheTextGeometry();
+	const FIntPoint Range = RevealRange(Tag);
+	if (Range.X == INDEX_NONE)
+	{
+		if (Starting) UnregisterPerCharacterAnimation(this);
+		return false;
+	}
+
+	const int32 OldCount = Starting || RevealTag != Tag ? 0 : FMath::FloorToInt(RevealCount);
+	bCharacterReveal = true;
+	RevealTag = Tag;
+	RevealCount = FMath::Clamp(Characters, 0.f, static_cast<float>(Range.Y - Range.X));
+	RevealRise = Rise;
+	const uint32 Revision = ++RevealRevision;
+	MarkVerticesDirty(false, true, false, true);
+
+	const int32 Shown = FMath::FloorToInt(RevealCount);
+	if (Shown > OldCount && (OnCharacterShown.IsBound() || OnCharacterShownBP.IsBound()))
+	{
+		// Snapshot indices before user code runs. A listener may replace the text or seek again.
+		TArray<int32> Sources;
+		int32 Last = INDEX_NONE, Index = 0;
+		for (const auto& Item : CacheTextGeometryData.GetDisplayList().Items)
+		{
+			if (!Item.bCountsAsVisible || Last == Item.ElementIndex) continue;
+			Last = Item.ElementIndex;
+			if (Index >= Range.X + OldCount && Index < Range.X + Shown) Sources.Add(Item.SourceIndex);
+			if (++Index >= Range.X + Shown) break;
+		}
+		for (int32 Offset = 0; Offset < Sources.Num(); ++Offset)
+		{
+			const int32 Visible = Range.X + OldCount + Offset;
+			OnCharacterShown.Broadcast(Tag, Visible, Sources[Offset]);
+			if (!IsValid(this) || RevealRevision != Revision) break;
+			OnCharacterShownBP.Broadcast(Tag, Visible, Sources[Offset]);
+			if (!IsValid(this) || RevealRevision != Revision) break;
+		}
+	}
+	return true;
+}
+
+void UDreamText::ClearCharacterReveal()
+{
+	if (!bCharacterReveal) return;
+	bCharacterReveal = false;
+	++RevealRevision;
+	UnregisterPerCharacterAnimation(this);
+	if (GetWidget()) MarkVerticesDirty(false, true, false, true);
+}
+
+void UDreamText::PaintReveal(FDreamUIGeometry& Geometry) const
+{
+	const auto& Chars = CacheTextGeometryData.GetCharPropertyArray();
+	const FIntPoint Range = RevealRange(RevealTag);
+	for (int32 Index = Range.X; Index < Range.Y && Chars.IsValidIndex(Index); ++Index)
+	{
+		const float Alpha = FMath::Clamp(RevealCount - (Index - Range.X), 0.f, 1.f);
+		if (Alpha >= 1.f) continue;
+		const auto& Char = Chars[Index];
+		for (int32 Vertex = Char.StartVertIndex; Vertex < Char.StartVertIndex + Char.VertCount; ++Vertex)
+		{
+			auto& VertexColor = Geometry.Vertices[Vertex].Color;
+			VertexColor.A = static_cast<uint8>(FMath::RoundToInt(VertexColor.A * Alpha));
+			Geometry.OriginVertices[Vertex].Position.Z -= (1.f - Alpha) * RevealRise;
+		}
+	}
+}
+
+void UDreamText::SetVerticalText(bool Value)
+{
+	if (bVerticalText == Value) return;
+	bVerticalText = Value;
+	MarkAllDirty();
+	UDreamWidget::MarkLayoutForRebuild(GetWidget());
+}
+
+void UDreamText::SetRubyReadings(const TMap<FName, FString>& Readings)
+{
+	RubyReadings = Readings;
+	MarkAllDirty();
+	UDreamWidget::MarkLayoutForRebuild(GetWidget());
 }
 
 void UDreamText::SetTabSize(float Value)
@@ -3666,7 +3771,8 @@ FVector2f UDreamText::GetPreferredSizeWithin(const FDreamMeasureSpec& InWidthSpe
 	{
 		return Own;
 	}
-	if (!InWidthSpec.IsBounded())
+	const auto& Along = bVerticalText ? InHeightSpec : InWidthSpec;
+	if (!Along.IsBounded())
 	{
 		// With no width offered, the height answered is the paragraph wrapped at the width the widget has now: what the
 		// previous pass wrote, or what it was authored at. The arranging panel is told it was read, and measures this
@@ -3677,9 +3783,9 @@ FVector2f UDreamText::GetPreferredSizeWithin(const FDreamMeasureSpec& InWidthSpe
 		}
 		return Own;
 	}
-	const float Offered = FMath::Max(0.0f, InWidthSpec.Value);
+	const float Offered = FMath::Max(0.0f, Along.Value);
 	// Laid out at the width it has, and offered that width: the answer it has is the one asked for.
-	if (FMath::IsNearlyEqual(static_cast<float>(GetWidget()->GetWidth()), Offered, 0.5f))
+	if (FMath::IsNearlyEqual(static_cast<float>(bVerticalText ? GetWidget()->GetHeight() : GetWidget()->GetWidth()), Offered, 0.5f))
 	{
 		return Own;
 	}
@@ -3687,6 +3793,11 @@ FVector2f UDreamText::GetPreferredSizeWithin(const FDreamMeasureSpec& InWidthSpe
 	Input.Width = FMath::Max(0.0f, Offered - Margin.Left - Margin.Right);
 	// No height: a box would cut a clamped paragraph's lines, and what is asked is how tall the paragraph is at this width.
 	Input.Height = 0.0f;
+	if (bVerticalText)
+	{
+		Input.Width = 0.0f;
+		Input.Height = FMath::Max(0.0f, Offered - Margin.Top - Margin.Bottom);
+	}
 	if (!MeasureAtWidthCache.IsValid())
 	{
 		MeasureAtWidthCache = MakeUnique<FDreamUITextGeometryCache>();
@@ -3694,6 +3805,11 @@ FVector2f UDreamText::GetPreferredSizeWithin(const FDreamMeasureSpec& InWidthSpe
 	MeasureAtWidthCache->SetLayoutInput(Input);
 	MeasureAtWidthCache->EnsureLayout();
 	const FVector2f Measured = MeasureAtWidthCache->GetPreferredSize();
+	if (bVerticalText)
+	{
+		return FVector2f(FMath::Max(Measured.X + Margin.Left + Margin.Right, MinDesiredWidth),
+			FMath::Min(Measured.Y + Margin.Top + Margin.Bottom, Offered));
+	}
 	// The layout's preferred width is the paragraph on one line; wrapped at the offer it is no wider than the offer.
 	const float Width = FMath::Max(FMath::Min(Measured.X + Margin.Left + Margin.Right, Offered), MinDesiredWidth);
 	return FVector2f(Width, Measured.Y + Margin.Top + Margin.Bottom);
