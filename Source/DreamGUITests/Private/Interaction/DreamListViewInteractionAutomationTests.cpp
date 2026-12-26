@@ -1278,4 +1278,67 @@ bool FDreamListsTileViewNoEntryHeightTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamListViewWindowBindingsTest,
+	"DreamGUI.ListView.VirtualRowsKeepIdentityAcrossSmallAndLargeJumps",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FDreamListViewWindowBindingsTest, "DreamGUI.ListView.VirtualRowsKeepIdentityAcrossSmallAndLargeJumps", "[Pointer][Animated]")
+
+bool FDreamListViewWindowBindingsTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamListViewInteractionTestLocal;
+	FDreamDriverRig Rig = FDreamDriverRig::Headless(DreamListsInteraction::ViewportSize());
+	Rig.BindTest(this);
+	if (!TestTrue(TEXT("The headless rig came up"), Rig.IsUsable()))return false;
+	TArray<UObject*> Keys;
+	UDreamListView* List = MakeList(Rig, 37, Keys);
+	if (!TestNotNull(TEXT("A live list"), List))return false;
+	List->SetVirtualizationThreshold(20);
+	TArray<UObject*> Items;
+	Items.Reserve(100000);
+	for (int32 i = 0; i < 100000; ++i)Items.Add(Keys[i % Keys.Num()]);
+	List->SetItemObjects(Items);
+	Rig.PumpFrames(2);
+	const int32 Count = List->GetRealizedRowCount();
+	if (!TestTrue(TEXT("The window is bounded"), Count >= 10 && Count < 32))return false;
+	// No observers yet. A listener added after this scroll must not see old arrivals.
+	List->SetScrollOffset(40000 * RowHeight);
+	Rig.PumpFrames(1);
+	auto* Kept = List->GetRowWidget(40004);
+	if (!TestNotNull(TEXT("The jumped-to row is live"), Kept))return false;
+	TStrongObjectPtr<UDreamListsInteractionProbe> Probe(NewObject<UDreamListsInteractionProbe>());
+	DreamListsInteraction::ListenToList(*List, *Probe);
+	List->OnItemScrolledIntoView.AddDynamic(Probe.Get(), &UDreamListsInteractionProbe::RecordItemScrolledIntoView);
+	List->SetScrollOffset(40000 * RowHeight + 4.0f);
+	Rig.PumpFrames(1);
+	TestEqual(TEXT("No item changed inside the line"), Probe->GeneratedItems.Num(), 0);
+	TestEqual(TEXT("No historical arrivals"), Probe->ScrolledIntoViewItems.Num(), 0);
+	List->SetScrollOffset(40001 * RowHeight + 4.0f);
+	Rig.PumpFrames(1);
+	TestEqual(TEXT("One new row"), Probe->GeneratedItems.Num(), 1);
+	TestEqual(TEXT("One release"), Probe->ReleasedItems.Num(), 1);
+	TestEqual(TEXT("One arrival"), Probe->ScrolledIntoViewItems.Num(), 1);
+	TestTrue(TEXT("An overlapping row stayed bound to its widget"), List->GetRowWidget(40004) == Kept);
+
+	for (int32 Target : {83000, 750, 50992, 0})
+	{
+		Probe->ClearRecords();
+		List->SetScrollOffset(Target * RowHeight);
+		Rig.PumpFrames(1);
+		TestEqual(TEXT("Unchanged pool"), List->GetRealizedRowCount(), Count);
+		TestEqual(TEXT("Each old row was released once"), Probe->ReleasedItems.Num(), Count);
+		TestEqual(TEXT("Only new visible rows were bound"), Probe->GeneratedItems.Num(), Count);
+		TestEqual(TEXT("One arrival per visible item"), Probe->ScrolledIntoViewItems.Num(), Count);
+		const int32 First = FMath::Max(0, Target - List->GetVirtualizationOverscan());
+		for (int32 I = 0; I < Probe->ScrolledIntoViewItems.Num(); ++I)
+		{
+			const int32 Index = Probe->ScrolledIntoViewItems[I];
+			TestEqual(TEXT("Arrivals follow display order"), Index, First + I);
+			TestNotNull(TEXT("An arrival names a live widget"), List->GetRowWidget(Index));
+		}
+		TestNull(TEXT("The previous window no longer resolves"), List->GetRowWidget(40004));
+	}
+	return true;
+}
+
 #endif

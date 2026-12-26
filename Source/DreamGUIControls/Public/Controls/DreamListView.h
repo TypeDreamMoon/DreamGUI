@@ -1860,8 +1860,8 @@ private:
 	/** Whether a world point lies over the viewport at all. */
 	bool IsWorldPointOverViewport(const FVector& InWorldPoint) const;
 
-	/** Which items were realized last time the window moved, so an ARRIVAL can be told from a stay. */
-	TSet<int32> RealizedItemIndices;
+	/** Source item to pool slot in the last completed refresh. Also used to tell arrivals from stays. */
+	TMap<int32, int32> RealizedItemIndices;
 
 	/**
 	 * Selections made before the source was long enough to hold them.

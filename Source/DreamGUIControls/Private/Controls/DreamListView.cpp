@@ -635,8 +635,42 @@ void UDreamListViewBase::RefreshVisibleWindow(bool bInRebindKeptRows)
 		FirstDisplayIndex = static_cast<int32>(FMath::Clamp<int64>(FirstLine * Columns,
 			0, FMath::Max(0, RowCount - RowNodes.Num())));
 	}
-	WindowStart = FirstDisplayIndex;
 	const int32 WindowEnd = FMath::Min(RowCount, FirstDisplayIndex + RowNodes.Num());
+	const int32 WindowSize = WindowEnd - FirstDisplayIndex;
+
+	// The common case during a drag is an offset inside the same row. Check the
+	// bindings too: handlers can replace the source or rebuild a tree mid-scroll.
+	bool bSameWindow = !bInRebindKeptRows && WindowStart == FirstDisplayIndex && WindowSize == RowNodes.Num()
+		&& RealizedItemIndices.Num() == WindowSize;
+	bool bDisplayOrderChanged = bInRebindKeptRows;
+	if (!bInRebindKeptRows)
+	{
+		for (int32 PoolIndex = 0; PoolIndex < RowNodes.Num(); ++PoolIndex)
+		{
+			const int32 DisplayIndex = RowBindings[PoolIndex].DisplayIndex;
+			const int32 ItemIndex = RowSourceIndices[PoolIndex];
+			if (!VisibleItemIndices.IsValidIndex(DisplayIndex) || VisibleItemIndices[DisplayIndex] != ItemIndex)
+			{
+				bDisplayOrderChanged = true;
+				bSameWindow = false;
+				break;
+			}
+			if (bSameWindow)
+			{
+				// A nested scroll during the last row callback may see the new
+				// bindings before the previous refresh has published arrivals.
+				const int32* Published = RealizedItemIndices.Find(ItemIndex);
+				bSameWindow = Published && *Published == PoolIndex && DisplayIndex >= FirstDisplayIndex
+					&& DisplayIndex < WindowEnd && IsRowBoundTo(PoolIndex, ItemIndex, GetItemObject(ItemIndex));
+			}
+		}
+	}
+	WindowStart = FirstDisplayIndex;
+	if (bSameWindow)
+	{
+		++WindowRefreshSerial;
+		return;
+	}
 
 	// Which row shows which slot of the window. A row whose item is still inside the window KEEPS it,
 	// wherever the window moved, and only the rows whose items left are handed the ones that arrived.
@@ -644,21 +678,27 @@ void UDreamListViewBase::RefreshVisibleWindow(bool bInRebindKeptRows)
 	// widget under a resting pointer -- or holding focus -- swapped its item for the next one without
 	// anything telling the hover or the focus, and every frame of a fling re-announced every row.
 	TMap<int32, int32> DisplayOfItem;
-	DisplayOfItem.Reserve(FMath::Max(0, WindowEnd - FirstDisplayIndex));
-	for (int32 DisplayIndex = FirstDisplayIndex; DisplayIndex < WindowEnd; ++DisplayIndex)
+	if (bDisplayOrderChanged)
 	{
-		DisplayOfItem.Add(VisibleItemIndices[DisplayIndex], DisplayIndex);
+		DisplayOfItem.Reserve(WindowSize);
+		for (int32 DisplayIndex = FirstDisplayIndex; DisplayIndex < WindowEnd; ++DisplayIndex)
+		{
+			DisplayOfItem.Add(VisibleItemIndices[DisplayIndex], DisplayIndex);
+		}
 	}
-	TArray<int32> DisplayOfRow;
+	TArray<int32, TInlineAllocator<32>> DisplayOfRow;
 	DisplayOfRow.Init(INDEX_NONE, RowNodes.Num());
-	TSet<int32> SlotsTaken;
+	TBitArray<> SlotsTaken(false, WindowSize);
 	for (int32 PoolIndex = 0; PoolIndex < RowNodes.Num(); ++PoolIndex)
 	{
-		const int32* Kept = DisplayOfItem.Find(RowSourceIndices[PoolIndex]);
-		if (Kept != nullptr && !SlotsTaken.Contains(*Kept))
+		// Scrolling a stable source leaves display indices intact. Only a rebuilt
+		// order needs a map from item back to display position.
+		const int32* Kept = bDisplayOrderChanged ? DisplayOfItem.Find(RowSourceIndices[PoolIndex])
+			: &RowBindings[PoolIndex].DisplayIndex;
+		if (Kept && *Kept >= FirstDisplayIndex && *Kept < WindowEnd && !SlotsTaken[*Kept - FirstDisplayIndex])
 		{
 			DisplayOfRow[PoolIndex] = *Kept;
-			SlotsTaken.Add(*Kept);
+			SlotsTaken[*Kept - FirstDisplayIndex] = true;
 		}
 	}
 	// The arrivals, in display order, to the rows that are free, in pool order -- which from a standing
@@ -666,7 +706,7 @@ void UDreamListViewBase::RefreshVisibleWindow(bool bInRebindKeptRows)
 	int32 NextFreeRow = 0;
 	for (int32 DisplayIndex = FirstDisplayIndex; DisplayIndex < WindowEnd; ++DisplayIndex)
 	{
-		if (SlotsTaken.Contains(DisplayIndex))
+		if (SlotsTaken[DisplayIndex - FirstDisplayIndex])
 		{
 			continue;
 		}
@@ -685,7 +725,8 @@ void UDreamListViewBase::RefreshVisibleWindow(bool bInRebindKeptRows)
 	// view" is an edge, and a consumer loading a thumbnail per row wants one call per arrival rather
 	// than one per scroll. The new set is built aside and stored only once every row is bound, so a
 	// handler that re-enters this function in the middle sees the window as it was.
-	TSet<int32> NowRealized;
+	TMap<int32, int32> NowRealized;
+	NowRealized.Reserve(WindowSize);
 	// A handler of the row events below can rebuild the list from inside this loop. That nested pass
 	// leaves the rows as they should be, and this one stops rather than binding on from stale slots.
 	const uint32 Serial = ++WindowRefreshSerial;
@@ -707,7 +748,7 @@ void UDreamListViewBase::RefreshVisibleWindow(bool bInRebindKeptRows)
 			{
 				BindRow(PoolIndex, DisplayIndex, ItemIndex, Active);
 			}
-			NowRealized.Add(ItemIndex);
+			NowRealized.Add(ItemIndex, PoolIndex);
 		}
 		if (WindowRefreshSerial != Serial)
 		{
@@ -719,9 +760,15 @@ void UDreamListViewBase::RefreshVisibleWindow(bool bInRebindKeptRows)
 	// to be told the whole answer rather than however much of it had been written when it was called.
 	// From a list of its own, too: a handler that loads more items re-enters this function, which
 	// rewrites the set this used to be walking -- a broken iteration, and arrivals said twice.
-	TArray<int32> Arrivals;
-	for (int32 ItemIndex : NowRealized)
+	if (!OnItemScrolledIntoViewNative.IsBound() && !OnItemScrolledIntoView.IsBound())
 	{
+		RealizedItemIndices = MoveTemp(NowRealized);
+		return;
+	}
+	TArray<int32, TInlineAllocator<32>> Arrivals;
+	for (const auto& Pair : NowRealized)
+	{
+		const int32 ItemIndex = Pair.Key;
 		if (!RealizedItemIndices.Contains(ItemIndex))
 		{
 			Arrivals.Add(ItemIndex);
@@ -3560,6 +3607,15 @@ void UDreamListViewBase::ReconcileSelection()
 
 UDreamWidget* UDreamListViewBase::GetRowWidget(int32 InItemIndex) const
 {
+	// While events run a nested refresh may already have rebound this slot.
+	// Only trust the completed window's index if the row still agrees.
+	if (const int32* Found = RealizedItemIndices.Find(InItemIndex))
+	{
+		if (RowSourceIndices.IsValidIndex(*Found) && RowSourceIndices[*Found] == InItemIndex && RowNodes.IsValidIndex(*Found))
+		{
+			return RowNodes[*Found].Get();
+		}
+	}
 	const int32 PoolIndex = RowSourceIndices.IndexOfByKey(InItemIndex);
 	return RowNodes.IsValidIndex(PoolIndex) ? RowNodes[PoolIndex].Get() : nullptr;
 }
