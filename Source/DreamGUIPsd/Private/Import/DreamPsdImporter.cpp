@@ -2,6 +2,7 @@
 
 #include "Import/DreamPsdImporter.h"
 #include "Import/DreamPsdImportSettings.h"
+#include "Import/DreamFigmaMapper.h"
 #include "Psd/DreamPsdReader.h"
 
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -216,12 +217,10 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 {
 	using namespace DreamPsdImporterLocal;
 	Out = FDreamPsdImportReport();
-	FDreamPsdDocument Document;
-	if (!DreamPsdReader::ReadFile(InRequest.SourceFile, Document, Out.Messages))
-	{
-		return false;
-	}
-	const FString Name = InRequest.Name.IsEmpty() ? DreamPsdDui::AssetSafe(FPaths::GetBaseFilename(InRequest.SourceFile), TEXT("Document")) : InRequest.Name;
+	const bool bFigma = InRequest.SourceFile.EndsWith(TEXT(".json"));
+	FString Stem = FPaths::GetBaseFilename(InRequest.SourceFile);
+	if (bFigma) { Stem.RemoveFromEnd(TEXT(".figma")); }
+	const FString Name = InRequest.Name.IsEmpty() ? DreamPsdDui::AssetSafe(Stem, TEXT("Document")) : InRequest.Name;
 	const UDreamPsdImportSettings* Settings = GetDefault<UDreamPsdImportSettings>();
 	FString Folder = InRequest.AssetFolder;
 	Folder.RemoveFromEnd(TEXT("/"));
@@ -241,10 +240,22 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 			Options.DefaultFontPath = Font->GetPathName();
 		}
 	}
-	FDreamPsdMapper Mapper(Document, Options);
-	if (!Mapper.Map(Out.Map))
+	if (bFigma)
 	{
-		return false;
+		FString Json;
+		if (IFileManager::Get().FileSize(*InRequest.SourceFile) > 128 * 1024 * 1024 || !FFileHelper::LoadFileToString(Json, *InRequest.SourceFile))
+		{
+			Out.Messages.Error(TEXT("Figma export is unreadable or exceeds 128 MiB"));
+			return false;
+		}
+		if (!DreamFigmaMapper::Map(Json, Options, Out.Map)) { return false; }
+	}
+	else
+	{
+		FDreamPsdDocument Document;
+		if (!DreamPsdReader::ReadFile(InRequest.SourceFile, Document, Out.Messages)) { return false; }
+		FDreamPsdMapper Mapper(Document, Options);
+		if (!Mapper.Map(Out.Map)) { return false; }
 	}
 
 	// The .dui: fresh, or the previous import's brought up to this one.
@@ -259,8 +270,13 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 	if (FFileHelper::LoadFileToString(OldText, *Out.DuiFile))
 	{
 		Out.bReimport = true;
+		if (bFigma && (!bHasLast || !Last.SourceFile.EndsWith(TEXT(".json"))))
+		{
+			Out.Messages.Error(TEXT("the destination .dui is not a previous Figma import. Choose another asset name or folder."));
+			return false;
+		}
 		if (!DreamPsdDuiMerge::Merge(OldText, bHasLast ? &Last : nullptr, Out.Map.Root, Out.DuiText, Out.Merge,
-			InRequest.MergePolicy.Get(EDreamDesignMergePolicy::TakeDesign)))
+			InRequest.MergePolicy.Get(bFigma ? EDreamDesignMergePolicy::KeepLocal : EDreamDesignMergePolicy::TakeDesign)))
 		{
 			Out.Messages.Error(TEXT("the existing .dui could not be merged into; nothing was written"));
 			return false;

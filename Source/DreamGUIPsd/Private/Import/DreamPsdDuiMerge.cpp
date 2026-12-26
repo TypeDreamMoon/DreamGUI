@@ -108,7 +108,7 @@ bool FDreamPsdImportManifest::FromJson(const FString& InJson, FDreamPsdImportMan
 	const TSharedPtr<FJsonObject>* Blocks;
 	if (Root->TryGetObjectField(TEXT("declarations"), Blocks))
 	{
-		for (const auto& Block : (*Blocks)->Values)
+		for (const TPair<FString, TSharedPtr<FJsonValue>>& Block : (*Blocks)->Values)
 		{
 			FString Value;
 			if (!Block.Value->TryGetString(Value)) { return false; }
@@ -614,7 +614,7 @@ namespace DreamPsdDuiMergeLocal
 					{
 						Edit.Kind = EDreamUIStructuralEditKind::InsertNode;
 						Edit.TypeName = Child.Type;
-						Edit.NewId = Child.Id;
+						Edit.NewId = Child.StyleName.IsEmpty() ? Child.Id : Child.Id + TEXT(" : ") + Child.StyleName;
 						const bool bWasThere = FindLast(Child) != nullptr;
 						if (bWasThere)
 						{

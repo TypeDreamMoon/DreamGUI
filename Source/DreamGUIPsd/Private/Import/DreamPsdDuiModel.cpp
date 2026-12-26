@@ -240,13 +240,17 @@ namespace DreamPsdDuiLocal
 		static const TSet<FString> RectBlock = {
 			TEXT("BlendMode"), TEXT("Color"), TEXT("CornerRadius.X"), TEXT("CornerRadius.Y"), TEXT("CornerRadius.Z"), TEXT("CornerRadius.W"), TEXT("CornerRadiusUnitMode"), TEXT("bEnableBody"), TEXT("BodyColor"),
 			TEXT("BodyTextureMode"), TEXT("BodyTexture"), TEXT("BodyTextureScaleMode"), TEXT("bEnableBorder"), TEXT("BorderWidth"),
-			TEXT("BorderColor"), TEXT("bSoftEdge"),
+			TEXT("BorderColor"), TEXT("bSoftEdge"), TEXT("bEnableBodyGradient"), TEXT("BodyGradient"),
 		};
 		static const TSet<FString> Text = {
 			TEXT("BlendMode"), TEXT("Text"), TEXT("Font"), TEXT("FontSize"), TEXT("Color"), TEXT("HAlign"), TEXT("VAlign"),
 			TEXT("OverflowType"), TEXT("FontSpace"), TEXT("LineHeightPercentage"), TEXT("bUnderline"), TEXT("bStrikethrough"),
-			TEXT("FontStyle"), TEXT("bRichText"), TEXT("WrapTextAt"),
+			TEXT("FontStyle"), TEXT("bRichText"), TEXT("WrapTextAt"), TEXT("TextStyle.FacePaint.bEnabled"), TEXT("TextStyle.FacePaint.Gradient"),
 		};
+		static const TSet<FString> Panel = { TEXT("Spacing"), TEXT("Padding") };
+		static const TSet<FString> Button = { TEXT("BackgroundColor"), TEXT("Style.Height"), TEXT("StyleSource") };
+		if (InType == TEXT("HorizontalBox") || InType == TEXT("VerticalBox")) { return Panel; }
+		if (InType == TEXT("Native.Button")) { return Button; }
 		static const TSet<FString> None;
 		if (InType == TEXT("Image")) { return Image; }
 		if (InType == TEXT("RectBlock")) { return RectBlock; }
@@ -283,7 +287,8 @@ FString DreamPsdDui::PrintNode(const FDreamPsdDuiNode& InNode, int32 InDepth)
 {
 	const FString Indent = FString::ChrN(InDepth * 4, TEXT(' '));
 	const FString Inner = FString::ChrN((InDepth + 1) * 4, TEXT(' '));
-	FString Out = FString::Printf(TEXT("%s%s %s {\n"), *Indent, *InNode.Type, *InNode.Id);
+	const FString Style = InNode.StyleName.IsEmpty() ? FString() : TEXT(" : ") + InNode.StyleName;
+	FString Out = FString::Printf(TEXT("%s%s %s%s {\n"), *Indent, *InNode.Type, *InNode.Id, *Style);
 	for (const FDreamPsdDuiProperty& P : InNode.Properties)
 	{
 		Out += FString::Printf(TEXT("%s%s = %s\n"), *Inner, *P.Name, *P.Value);

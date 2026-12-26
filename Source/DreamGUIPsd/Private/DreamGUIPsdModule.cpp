@@ -82,7 +82,7 @@ namespace DreamGUIPsdModuleLocal
 		TArray<FString> Files;
 		const void* Parent = FSlateApplication::Get().FindBestParentWindowHandleForDialogs(nullptr);
 		if (!Desktop->OpenFileDialog(Parent, LOCTEXT("PickDocument", "Import a layered document as a DreamUI widget").ToString(), FPaths::ProjectDir(),
-			TEXT(""), TEXT("Layered documents (*.psd;*.psb)|*.psd;*.psb"), EFileDialogFlags::Multiple, Files))
+			TEXT(""), TEXT("Design documents (*.psd;*.psb;*.figma.json)|*.psd;*.psb;*.figma.json"), EFileDialogFlags::Multiple, Files))
 		{
 			return;
 		}
@@ -131,8 +131,8 @@ private:
 				}
 				const FString Folder = Context->GetSelectedPackagePaths()[0];
 				InSection.AddMenuEntry(TEXT("ImportLayeredDocument"),
-					LOCTEXT("ImportLayeredDocument", "Import Layered Document as DreamUI Widget..."),
-					LOCTEXT("ImportLayeredDocumentTip", "Read a .psd or .psb and make a DreamUI widget Blueprint of its layers, a .dui and textures."),
+					LOCTEXT("ImportLayeredDocument", "Import Figma or PSD as DreamUI Widget..."),
+					LOCTEXT("ImportLayeredDocumentTip", "Preview a Figma JSON export, PSD or PSB and create a DreamUI widget Blueprint, source and textures."),
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateLambda([Folder]() { DreamGUIPsdModuleLocal::ImportInto(Folder); })));
 			}));
@@ -151,7 +151,7 @@ private:
 				// ones no import made say so then.
 				const TArray<FAssetData> Selected = Context->SelectedAssets;
 				InSection.AddMenuEntry(TEXT("ReimportLayeredDocument"),
-					LOCTEXT("ReimportLayeredDocument", "Reimport Layered Document"),
+					LOCTEXT("ReimportLayeredDocument", "Reimport Figma or PSD"),
 					LOCTEXT("ReimportLayeredDocumentTip", "Preview changes and choose how to resolve conflicts before reimporting the design."),
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateLambda([Selected]()

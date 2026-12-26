@@ -348,14 +348,17 @@ int32 UDreamPsdImportCommandlet::Main(const FString& InParams)
 		return bWritten ? 0 : 1;
 	}
 	FDreamPsdImportRequest Request;
-	FParse::Value(*InParams, TEXT("Psd="), Request.SourceFile);
+	if (!FParse::Value(*InParams, TEXT("Figma="), Request.SourceFile))
+	{
+		FParse::Value(*InParams, TEXT("Psd="), Request.SourceFile);
+	}
 	if (Request.SourceFile.IsEmpty())
 	{
-		UE_LOG(LogDreamPsdCommandlet, Error, TEXT("-Psd=<file> or -WriteSample=<file> is required"));
+		UE_LOG(LogDreamPsdCommandlet, Error, TEXT("-Figma=<file.figma.json>, -Psd=<file> or -WriteSample=<file> is required"));
 		return 1;
 	}
 	Request.SourceFile = FPaths::ConvertRelativePathToFull(Request.SourceFile);
-	if (FParse::Param(*InParams, TEXT("Dump")))
+	if (FParse::Param(*InParams, TEXT("Dump")) && !Request.SourceFile.EndsWith(TEXT(".json")))
 	{
 		FDreamPsdDocument Document;
 		FDreamPsdMessages Messages;

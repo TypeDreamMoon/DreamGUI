@@ -35,6 +35,7 @@ struct DREAMGUIPSD_API FDreamPsdDuiNode
 	/** The layer it was made from; -1 for the root. */
 	int32 LayerId = -1;
 	FString LayerName;
+	FString StyleName;
 	/** Root only. Each resource, style or state group is a separately merged declaration. */
 	TMap<FString, FString> Declarations;
 	TArray<FDreamPsdDuiProperty> Properties;
