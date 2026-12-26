@@ -19,6 +19,7 @@
 #include "Engine/DataTable.h"
 #include "Engine/World.h"
 #include "Event/DreamUIEventDelegate.h"
+#include "Extensions/DreamSpatialLayout.h"
 #include "IDetailTreeNode.h"
 #include "IDetailsView.h"
 #include "IPropertyRowGenerator.h"
@@ -115,7 +116,7 @@ namespace DreamDetailsCoverageTestLocal
 		}
 	};
 
-	void CollectFromNode(const TSharedRef<IDetailTreeNode>& InNode, FShown& OutShown)
+	void CollectFromNode(const TSharedRef<IDetailTreeNode>& InNode, FShown& OutShown, bool bIncludeHidden = true)
 	{
 		const TSharedPtr<IPropertyHandle> Handle = InNode->CreatePropertyHandle();
 		const FProperty* Property = Handle.IsValid() ? Handle->GetProperty() : nullptr;
@@ -130,22 +131,23 @@ namespace DreamDetailsCoverageTestLocal
 		// A group whose header is a property (IDetailGroup::HeaderProperty) is named after it and lists no node for it.
 		OutShown.GroupNames.Add(InNode->GetNodeName());
 		TArray<TSharedRef<IDetailTreeNode>> Children;
-		InNode->GetChildren(Children, /*bInIgnoreVisibility*/true);
+		InNode->GetChildren(Children, bIncludeHidden);
 		if (Property && Children.Num() > 0)
 		{
 			OutShown.WithChildren.Add(Property);
 		}
 		for (const TSharedRef<IDetailTreeNode>& Child : Children)
 		{
-			CollectFromNode(Child, OutShown);
+			CollectFromNode(Child, OutShown, bIncludeHidden);
 		}
 	}
 
 	/**
-	 * The rows of a row generator over InObjects, or InStruct: every row, hidden ones included, and the fields of each struct
+	 * The rows of a row generator over InObjects, or InStruct: every row, hidden ones included by default, and the fields of each struct
 	 * row. It lays out no object a category adds from outside (that needs a details view), which the details view adds.
 	 */
-	FShown FromRowGenerator(const TArray<UObject*>& InObjects, const TSharedPtr<FStructOnScope>& InStruct = nullptr)
+	FShown FromRowGenerator(const TArray<UObject*>& InObjects, const TSharedPtr<FStructOnScope>& InStruct = nullptr,
+		bool bIncludeHidden = true)
 	{
 		FPropertyEditorModule& PropertyEditor = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 		const TSharedRef<IPropertyRowGenerator> Generator = PropertyEditor.CreatePropertyRowGenerator(FPropertyRowGeneratorArgs());
@@ -160,7 +162,7 @@ namespace DreamDetailsCoverageTestLocal
 		FShown Shown;
 		for (const TSharedRef<IDetailTreeNode>& Root : Generator->GetRootTreeNodes())
 		{
-			CollectFromNode(Root, Shown);
+			CollectFromNode(Root, Shown, bIncludeHidden);
 		}
 		return Shown;
 	}
@@ -436,7 +438,32 @@ bool FDreamDetailsCoverageTest::RunTest(const FString& Parameters)
 		{
 			continue;
 		}
-		const FShown Shown = FromRowGenerator({}, MakeShared<FStructOnScope>(Struct));
+		FShown Shown = FromRowGenerator({}, MakeShared<FStructOnScope>(Struct));
+		if (Struct == FDreamSpatialLayoutSettings::StaticStruct())
+		{
+			// Each layout exposes its own settings via EditConditionHides. Keep
+			// the default rows above and check all seven real property trees.
+			using ELayout = EDreamSpatialLayout;
+			for (ELayout Layout : { ELayout::Grid, ELayout::Radial, ELayout::Cylinder,
+				ELayout::Sphere, ELayout::Helix, ELayout::Spline, ELayout::MeshSurface })
+			{
+				const TSharedRef<FStructOnScope> Data = MakeShared<FStructOnScope>(Struct);
+				reinterpret_cast<FDreamSpatialLayoutSettings*>(Data->GetStructMemory())->Layout = Layout;
+				const FShown Shape = FromRowGenerator({}, Data, /*bIncludeHidden*/false);
+				const auto CheckField = [&](FName Name, bool bExpected)
+				{
+					const FString What = FString::Printf(TEXT("%s displays %s"),
+						*StaticEnum<ELayout>()->GetNameStringByValue(int64(Layout)), *Name.ToString());
+					TestEqual(What, Shape.Properties.Contains(Struct->FindPropertyByName(Name)), bExpected);
+				};
+				CheckField(GET_MEMBER_NAME_CHECKED(FDreamSpatialLayoutSettings, Radius),
+					Layout == ELayout::Radial || Layout == ELayout::Cylinder || Layout == ELayout::Sphere || Layout == ELayout::Helix);
+				CheckField(GET_MEMBER_NAME_CHECKED(FDreamSpatialLayoutSettings, LatitudeSpan), Layout == ELayout::Sphere);
+				CheckField(GET_MEMBER_NAME_CHECKED(FDreamSpatialLayoutSettings, Spline), Layout == ELayout::Spline);
+				CheckField(GET_MEMBER_NAME_CHECKED(FDreamSpatialLayoutSettings, ProjectionRange), Layout == ELayout::MeshSurface);
+				Shown.Append(Shape);
+			}
+		}
 		Report(FString(TEXT("F")) + Struct->GetName(), Missing(Struct, Shown, NoExcuse));
 	}
 
