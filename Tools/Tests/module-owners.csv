@@ -1,4 +1,7 @@
 path,module,reason
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialInteractionComponent.h,DreamGUIExtensions,world interaction zones and action menus
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialInteractionComponent.cpp,DreamGUIExtensions,component owned world panels and contextual actions
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialInteractionTrigger.h,DreamGUIExtensions,world panel input bridge
 Source/DreamGUIExtensions/Public/Extensions/DreamSpatialCallouts.h,DreamGUIExtensions,projected label placement API
 Source/DreamGUIExtensions/Private/Extensions/DreamSpatialCallouts.cpp,DreamGUIExtensions,collision avoidance and leader routing
 Source/DreamGUIExtensions/Public/Extensions/DreamSpatialAnchor.h,DreamGUIExtensions,spatial anchor and surface snapshot API
