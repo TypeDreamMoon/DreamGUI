@@ -17,6 +17,12 @@ public:
 	/** use this value as animation-fps, -1 means not override */
 	UPROPERTY(EditAnywhere, Category = "DreamGUI")
 		float OverrideAnimationFps = -1;
+	/** An interactive child instead of a sprite, created in the text's own hierarchy. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DreamGUI")
+	TSubclassOf<class UDreamUserWidget> WidgetClass;
+	/** Intrinsic aspect ratio when the markup gives no width. Height follows the run. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "DreamGUI")
+	FIntPoint WidgetSize = FIntPoint(32, 32);
 };
 /** use Sprite to render image for UIText */
 UCLASS(NotBlueprintable, BlueprintType)

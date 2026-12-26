@@ -2,6 +2,7 @@
 
 #include "Core/DreamUIRichTextImageData.h"
 #include "Core/DreamUIWorldContext.h"
+#include "Core/DreamUserWidget.h"
 
 #include "Core/DreamUIManager.h"
 #include "Extensions/UISpriteSequencePlayer.h"
@@ -41,24 +42,53 @@ void UDreamUIRichTextImageData::CreateOrUpdateObject(UDreamWidget* parent, const
 	{
 		auto lastIndex = CreatedImageObjectArray.Num() - 1;
 		auto imageObj = CreatedImageObjectArray[lastIndex];
-		imageObj->DestroyWidget();
+		if (IsValid(imageObj)) imageObj->DestroyWidget();
 		CreatedImageObjectArray.RemoveAt(lastIndex);
 	}
-	//create more
-	while (CreatedImageObjectArray.Num() < imageTagData.Num())
-	{
-		auto Widget = NewObject<UDreamWidget>(parent->GetOuter());
-		Widget->SetFlags(EObjectFlags::RF_Transient);
-		Widget->SetParent(parent, false);
-		Widget->CreateNewVisual<UDreamSprite>();
-		CreatedImageObjectArray.Push(Widget);
-	}
-	//apply data
+	CreatedImageObjectArray.SetNum(imageTagData.Num());
 	for (int i = 0; i < imageTagData.Num(); i++)
 	{
-		auto ImageWidget = CreatedImageObjectArray[i];
-		auto ImageVisual = (UDreamSprite*)ImageWidget->GetVisual();
-		ImageWidget->SetDisplayName(FString::Printf(TEXT("[%s]"), *imageTagData[i].TagName.ToString()));
+		const auto& Tag = imageTagData[i];
+		const auto* Entry = ImageMap.Find(Tag.TagName);
+		UClass* Class = Entry ? Entry->WidgetClass.Get() : nullptr;
+		// A reading that contains another copy of its own label must not create children forever.
+		if (Class && (Class->HasAnyClassFlags(CLASS_Abstract) || !parent->GetWorld())) Class = nullptr;
+		for (auto* Ancestor = parent; Class && Ancestor; Ancestor = Ancestor->GetParent())
+		{
+			if (Ancestor->GetClass() == Class) Class = nullptr;
+		}
+		const FString Label = FString::Printf(TEXT("[%s]"), *Tag.TagName.ToString());
+		auto* ImageWidget = CreatedImageObjectArray[i].Get();
+		if (IsValid(ImageWidget) && (Class
+			? ImageWidget->GetClass() != Class || ImageWidget->GetDisplayName() != Label
+			: ImageWidget->IsA<UDreamUserWidget>() || !Cast<UDreamSprite>(ImageWidget->GetVisual())))
+		{
+			ImageWidget->DestroyWidget();
+			ImageWidget = nullptr;
+		}
+		if (!IsValid(ImageWidget))
+		{
+			ImageWidget = Class ? CreateDreamWidget(parent->GetWorld(), Entry->WidgetClass, parent) : nullptr;
+			if (!ImageWidget)
+			{
+				ImageWidget = NewObject<UDreamWidget>(parent->GetOuter());
+				ImageWidget->SetParent(parent, false);
+				ImageWidget->CreateNewVisual<UDreamSprite>();
+			}
+			ImageWidget->SetFlags(RF_Transient);
+			CreatedImageObjectArray[i] = ImageWidget;
+		}
+		ImageWidget->SetDisplayName(Label);
+		if (ImageWidget->IsA<UDreamUserWidget>())
+		{
+			ImageWidget->SetAnchorMin(parent->GetPivot());
+			ImageWidget->SetAnchorMax(parent->GetPivot());
+			ImageWidget->SetPivot(FVector2D(0.5, 0.5));
+			ImageWidget->SetSizeDelta(Tag.Size);
+			ImageWidget->SetAnchoredPosition(Tag.Position);
+			continue;
+		}
+		auto* ImageVisual = CastChecked<UDreamSprite>(ImageWidget->GetVisual());
 		if (auto imageItemPtr = ImageMap.Find(imageTagData[i].TagName))
 		{
 			auto& spriteFrames = imageItemPtr->Frames;
@@ -108,6 +138,11 @@ bool UDreamUIRichTextImageData::GetImageSize(const FName& imageTag, FIntVector2&
 {
 	auto ImageItemData = ImageMap.Find(imageTag);
 	if (!ImageItemData)return false;
+	if (ImageItemData->WidgetClass)
+	{
+		outSize = FIntVector2(FMath::Max(1, ImageItemData->WidgetSize.X), FMath::Max(1, ImageItemData->WidgetSize.Y));
+		return true;
+	}
 	if (ImageItemData->Frames.Num() == 0)
 		return false;
 	UDreamUISpriteData_BaseObject* sprite = ImageItemData->Frames[0].Get();
