@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialLayout.h,DreamGUIExtensions,spatial layout settings and Blueprint operations
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialLayout.cpp,DreamGUIExtensions,surface and parametric spatial placement
 Source/DreamGUIExtensions/Public/Extensions/DreamSpatialInteractionComponent.h,DreamGUIExtensions,world interaction zones and action menus
 Source/DreamGUIExtensions/Private/Extensions/DreamSpatialInteractionComponent.cpp,DreamGUIExtensions,component owned world panels and contextual actions
 Source/DreamGUIExtensions/Private/Extensions/DreamSpatialInteractionTrigger.h,DreamGUIExtensions,world panel input bridge
