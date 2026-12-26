@@ -120,25 +120,30 @@ public:
 		bool bUseBuiltInUIShader = true;
 
 	/**
-	 * Rasterize outline (MTSDF) glyphs on a worker thread. A glyph that is not in the atlas yet is laid
-	 * out with its real advance and drawn once it lands, instead of stalling the frame while every new
-	 * glyph is generated. The first few glyphs of a frame are still generated synchronously so short
-	 * labels appear whole; see AsyncGlyphSyncBudgetPerFrame.
+	 * Build outline distance fields on a worker once the frame's full-quality budget is spent.
+	 * Immediate Glyph Preview keeps visible text readable during that work.
 	 */
 	UPROPERTY(EditAnywhere, config, Category = "Text", meta = (DisplayName = "Async Glyph Rasterization"))
 		bool bAsyncGlyphRasterization = true;
+
+	/**
+	 * Give a visible text a complete first draw, including on Android. Cold outlines get a temporary
+	 * scalar distance field in their final atlas cell. The worker refines it in place. Colour emoji
+	 * are decoded on first use. Disable to defer ink until the worker finishes on large cold pages.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = "Text", meta = (EditCondition = "bAsyncGlyphRasterization", DisplayName = "Immediate Glyph Preview"))
+		bool bImmediateGlyphPreview = true;
 	/** How many new glyphs a frame may generate on the game thread before the rest go to the worker. Not on Android: see AndroidAsyncGlyphSyncBudgetPerFrame. */
 	UPROPERTY(EditAnywhere, config, Category = "Text", meta = (ClampMin = "0", EditCondition = "bAsyncGlyphRasterization"))
 		int32 AsyncGlyphSyncBudgetPerFrame = 24;
 	/**
-	 * AsyncGlyphSyncBudgetPerFrame on Android, Meta Quest included. 0 by default: a cold glyph reserves its advance and its
-	 * ink appears when the worker finishes, because synchronously generating a frame's first glyphs stalled a handset's
-	 * cold layout for hundreds of milliseconds.
+	 * Full-quality synchronous glyph allowance on Android, including Meta Quest. A zero allowance
+	 * sends all outline fields to the worker. Immediate Glyph Preview can still supply the first draw.
 	 */
 	UPROPERTY(EditAnywhere, config, Category = "Text", meta = (ClampMin = "0", EditCondition = "bAsyncGlyphRasterization", DisplayName = "Async Glyph Sync Budget Per Frame (Android)"))
 		int32 AndroidAsyncGlyphSyncBudgetPerFrame = 0;
 	/**
-	 * The game-thread time, in milliseconds, a frame may spend generating new outline and colour glyphs before the rest go
+	 * The game-thread time, in milliseconds, a frame may spend on full glyph generation before the rest go
 	 * to the worker, within the count above. A glyph is generated on the game thread only while what the frame has spent on
 	 * them so far, plus what one has cost lately, stays within it: a CJK outline field costs several milliseconds where a
 	 * Latin letter costs a fraction of one, so the count alone let a page of new CJK text hold one frame for hundreds of

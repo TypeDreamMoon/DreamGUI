@@ -548,6 +548,9 @@ void UDreamUIFontData_FreeTypeRender::ResetAtlasPacking()
 	{
 		AdvanceCoverageEpoch();
 	}
+	// A job may outlive a flush. Never let its old coordinates address a
+	// different glyph in the next atlas.
+	PreviewRegions.Reset();
 	FreeAtlasCells.Reset();
 	FieldPacker = FAtlasPacker();
 	CoveragePacker = FAtlasPacker();
@@ -559,6 +562,7 @@ void UDreamUIFontData_FreeTypeRender::ResetAtlasPacking()
 void UDreamUIFontData_FreeTypeRender::ClearAtlasCaches()
 {
 	ClearCharDataCache();
+	PreviewRegions.Reset();
 	ColorGlyphs.Reset();
 	CoverageGlyphs.Reset();
 }
@@ -734,6 +738,7 @@ void UDreamUIFontData_FreeTypeRender::DeinitFreeType()
 	ColorGlyphInfos.Reset();
 	ResetCodepointFaces();
 	PendingAsyncGlyphs.Reset();
+	PreviewRegions.Reset();
 	PendingColorGlyphs.Reset();
 	PendingCoverageGlyphs.Reset();
 	FontsWithAsyncGlyphs.Remove(this);
@@ -1782,6 +1787,7 @@ void UDreamUIFontData_FreeTypeRender::ResetFaceState()
 	FontsWithFaceDependencies.Remove(this);
 	Rasterizer.Reset();
 	PendingAsyncGlyphs.Reset();
+	PreviewRegions.Reset();
 	PendingColorGlyphs.Reset();
 	PendingCoverageGlyphs.Reset();
 	FontsWithAsyncGlyphs.Remove(this);
@@ -1891,11 +1897,8 @@ FDreamUICharData UDreamUIFontData_FreeTypeRender::GetGlyphData(int32 FaceIndex, 
 			Request.Glyph = Key;
 			Request.CharSize = IsGlyphCacheSizeIndependent() ? 0.0f : CharSize;
 			Request.bBold = bAtlasBold;
-			if (PendingAsyncGlyphs.Contains(Request))
-			{
-				return Stamped(MakePendingCharData(Key, CharSize, IsBold));
-			}
-			if (!TakeSyncGlyphBudget())
+			bool bQueued = PendingAsyncGlyphs.Contains(Request);
+			if (!bQueued && !TakeSyncGlyphBudget())
 			{
 				FDreamGlyphRasterizer* Worker = GetOrCreateRasterizer();
 				// A face the worker has no bytes for fails every job it is given; fall through to the
@@ -1913,8 +1916,23 @@ FDreamUICharData UDreamUIFontData_FreeTypeRender::GetGlyphData(int32 FaceIndex, 
 					Worker->Enqueue(Job);
 					PendingAsyncGlyphs.Add(Request);
 					FontsWithAsyncGlyphs.Add(this);
+					bQueued = true;
+				}
+			}
+			if (bQueued)
+			{
+				if (!WantsImmediateGlyphs())
+				{
 					return Stamped(MakePendingCharData(Key, CharSize, IsBold));
 				}
+				// A prefetch or width query may already have queued this key. It
+				// still gets ink the first time a visible widget needs it.
+				if (TryPreviewGlyph(Request, CharSize, PixelsPerEm, SpreadPixels, BoldPixels, Result))
+				{
+					if (bShaderBold) Result.XAdvance += CharSize * GetBoldRatio();
+					return Stamped(Result);
+				}
+				// A face the mask rasterizer cannot render uses the full path below.
 			}
 		}
 
@@ -1941,7 +1959,47 @@ FDreamUICharData UDreamUIFontData_FreeTypeRender::GetGlyphData(int32 FaceIndex, 
 	return Stamped(Result);
 }
 
-bool UDreamUIFontData_FreeTypeRender::InsertGlyphBitmap(const FGlyphBitmap& InGlyphBitmap, FDreamUICharData& OutResult)
+bool UDreamUIFontData_FreeTypeRender::WantsImmediateGlyphs() const
+{
+	return bBuildingTextGeometry && GetDefault<UDreamUISettings>()->bImmediateGlyphPreview;
+}
+
+bool UDreamUIFontData_FreeTypeRender::TryPreviewGlyph(const FAsyncGlyphRequest& Request, float Size,
+	float Em, float Spread, float Bold, FDreamUICharData& Out)
+{
+#if WITH_FREETYPE
+	FDreamGlyphSdfResult Preview;
+	if (!FDreamGlyphSdf::GeneratePreview(GetFreeTypeFace(Request.Glyph.FaceIndex), Request.Glyph.GlyphIndex,
+		Em, Spread, Bold, Preview))
+	{
+		return false;
+	}
+	FGlyphBitmap Bitmap;
+	Bitmap.width = Preview.Width;
+	Bitmap.height = Preview.Height;
+	Bitmap.hOffset = Preview.Left;
+	Bitmap.vOffset = Preview.Top;
+	Bitmap.hAdvance = Preview.Advance;
+	Bitmap.pixelSize = 4;
+	Bitmap.buffer = MoveTemp(Preview.Pixels);
+	FDreamUICharData Cell;
+	FPreviewRegion Region;
+	if (!InsertGlyphBitmap(Bitmap, Cell, &Region))
+	{
+		return false;
+	}
+	if (Region.Size.X > 0 && Region.Size.Y > 0)
+	{
+		PreviewRegions.Add(Request, Region);
+	}
+	AddCharDataToCache(Request.Glyph, Size, Request.bBold, Cell);
+	return GetCharDataFromCache(Request.Glyph, Size, Request.bBold, Out);
+#else
+	return false;
+#endif
+}
+
+bool UDreamUIFontData_FreeTypeRender::InsertGlyphBitmap(const FGlyphBitmap& InGlyphBitmap, FDreamUICharData& OutResult, FPreviewRegion* OutRegion)
 {
 	// The atlas used to be made only when this font's own face loaded. A font whose own face failed still resolves code
 	// points to its fallbacks, and their glyphs have to land somewhere: with no texture the packer was empty, and the
@@ -1976,6 +2034,12 @@ bool UDreamUIFontData_FreeTypeRender::InsertGlyphBitmap(const FGlyphBitmap& InGl
 	if (!UpdateFontTextureRegion(GlyphX, GlyphY, Slice, GlyphWidth, GlyphHeight, GlyphWidth * InGlyphBitmap.pixelSize, InGlyphBitmap.pixelSize, InGlyphBitmap.buffer))
 	{
 		return false;
+	}
+	if (OutRegion)
+	{
+		OutRegion->Origin = FIntPoint(GlyphX, GlyphY);
+		OutRegion->Size = FIntPoint(GlyphWidth, GlyphHeight);
+		OutRegion->Slice = Slice;
 	}
 	OutResult.Width = InGlyphBitmap.width + SPACE_NEED_EXPENDx2;
 	OutResult.Height = InGlyphBitmap.height + SPACE_NEED_EXPENDx2;
@@ -2013,7 +2077,8 @@ FDreamUICharData UDreamUIFontData_FreeTypeRender::GetColorGlyphData(int32 FaceIn
 		return MakeCharData(*Entry);
 	}
 	const FDreamUIGlyphKey Key(FaceIndex, GlyphIndex);
-	if (PendingColorGlyphs.Contains(ColorKey))
+	const bool bImmediate = WantsImmediateGlyphs();
+	if (!bImmediate && PendingColorGlyphs.Contains(ColorKey))
 	{
 		return MakePendingCharData(Key, CharSize, false);
 	}
@@ -2021,7 +2086,7 @@ FDreamUICharData UDreamUIFontData_FreeTypeRender::GetColorGlyphData(int32 FaceIn
 	Params.TargetPixelSize = ColorKey.SizeBucket;
 	Params.ReachEm = GetColorGlyphReachEm();
 	// Off-thread like a field glyph once the frame's synchronous budget -- shared with the field glyphs -- is spent.
-	if (UDreamUISettings::GetAsyncGlyphRasterization() && !TakeSyncGlyphBudget())
+	if (!bImmediate && UDreamUISettings::GetAsyncGlyphRasterization() && !TakeSyncGlyphBudget())
 	{
 		FDreamGlyphRasterizer* Worker = GetOrCreateRasterizer();
 		if (Worker != nullptr && Worker->HasFaceSource(FaceIndex))
@@ -2338,6 +2403,7 @@ void UDreamUIFontData_FreeTypeRender::DrainAsyncGlyphs()
 	if (!Rasterizer.IsValid())
 	{
 		PendingAsyncGlyphs.Reset();
+		PreviewRegions.Reset();
 		PendingColorGlyphs.Reset();
 		PendingCoverageGlyphs.Reset();
 		return;
@@ -2377,6 +2443,7 @@ void UDreamUIFontData_FreeTypeRender::DrainAsyncGlyphs()
 			PendingColorGlyphs.Remove(ColorKey);
 			if (ColorGlyphs.Contains(ColorKey))
 			{
+				bAnyLanded = true;
 				continue;//a synchronous request beat the worker to it
 			}
 			// A colour glyph that cannot be made is not made again: its bytes are the same next time. It keeps its advance.
@@ -2398,6 +2465,8 @@ void UDreamUIFontData_FreeTypeRender::DrainAsyncGlyphs()
 		Request.CharSize = IsGlyphCacheSizeIndependent() ? 0.0f : Job.CharSize;
 		Request.bBold = Job.bBold;
 		PendingAsyncGlyphs.Remove(Request);
+		FPreviewRegion Preview;
+		const bool bHasPreview = PreviewRegions.RemoveAndCopyValue(Request, Preview);
 		if (!Result.bSucceeded)
 		{
 			if (!bLoggedAsyncGlyphFailure)
@@ -2407,6 +2476,25 @@ void UDreamUIFontData_FreeTypeRender::DrainAsyncGlyphs()
 					, ANSI_TO_TCHAR(__FUNCTION__), __LINE__, *GetName(), Job.Key.FaceIndex, Job.Key.GlyphIndex);
 			}
 			bAnyFailed = true;
+			continue;
+		}
+		if (bHasPreview)
+		{
+			// Same bearings, advance, padding and UVs as the first pass. Upgrade
+			// only the original allocation, including when its texture grew.
+			const auto& Field = Result.Sdf;
+			if (ensureMsgf(Preview.Size == FIntPoint(Field.Width, Field.Height),
+				TEXT("Refusing to write a differently sized field over a glyph preview.")))
+			{
+				UpdateFontTextureRegion(Preview.Origin.X, Preview.Origin.Y, Preview.Slice,
+					Field.Width, Field.Height, Field.Width * 4, 4, Field.Pixels);
+			}
+			if (Field.HasOverlappingContours())
+			{
+				NoteOverlappingContours(Job.Key.FaceIndex, Job.Key.GlyphIndex, Field.OverlapPixels);
+			}
+			// A metrics-only caller may still have the original pending entry.
+			bAnyLanded = true;
 			continue;
 		}
 		FDreamUICharData Existing;

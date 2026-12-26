@@ -398,6 +398,9 @@ public:
 	 */
 	FDreamUIFontCoverageGlyphsEvent OnCoverageGlyphsChanged;
 protected:
+	friend class UDreamText;
+	/** Scoped to building a widget's display list. Standalone metrics and prefetch queries may stay pending. */
+	bool bBuildingTextGeometry = false;
 	UPROPERTY(EditAnywhere, Category = "DreamGUI")
 	TObjectPtr<UDreamUIFontEmojiData> EmojiData;
 
