@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUIExtensions/Public/Extensions/DreamSpatialAnchor.h,DreamGUIExtensions,spatial anchor and surface snapshot API
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialAnchor.cpp,DreamGUIExtensions,rigid spline and skinned surface sampling
 Source/DreamGUITests/Private/Runtime/DreamSurfacePickerAutomationTests.cpp,DreamGUITests,rigid surface picking world label placement and ring reveal coverage
 Source/DreamGUIControls/Public/Controls/DreamRingReveal.h,DreamGUIControls,native staggered wedge reveal API
 Source/DreamGUIControls/Private/Controls/DreamRingReveal.cpp,DreamGUIControls,clocked sector opacity and scale
