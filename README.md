@@ -129,6 +129,8 @@ source for the engine's UI-only input mode. Both are on
 | | |
 | :-- | :-- |
 | **Widgets and canvases** | Rects with anchors and a pivot, visuals that draw (text, images, rect blocks, polygons, rings, lines), a canvas that walks only the widgets that changed and patches its sections in place |
+| **[Spatial UI](Docs/guides/spatial-interaction.md)** | Pin controls to a moving object or a mesh triangle, arrange a group in [3D Designer](Docs/tools/spatial-designer.md) and place callouts around other labels |
+| **[Profiler](Docs/tools/profiler-panel.md)** | Freeze frame history, find expensive widgets on a heatmap, inspect invalidations and batch boundaries, export JSON |
 | **Screen and world** | Screen space, world space at any angle (DreamGUI's own renderer, or the engine's pipeline for post process and depth), render targets on any mesh; per-widget perspective; render transforms in three dimensions |
 | **Widget Blueprints** | A tree is a class: subclass it, nest it, fill its named slots, reach its children by name; the designer edits the class directly, rebuilt against UMG's |
 | **`.dui`** | Nodes, styles, resources, `use … as` libraries, components written in `.dui` with `props`, `events` and slots, bindings and routes, `if` / `for` / `each`, `rows` tables, timelines — every mistake a `DUInnnn` code with its line and column |

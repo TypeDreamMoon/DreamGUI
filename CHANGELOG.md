@@ -13,6 +13,13 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### New
 
+- [Spatial UI](Docs/guides/spatial-interaction.md) places interactive zones on actors, sockets, bones, splines and mesh
+  surfaces. Arrange them with seven layouts and keep moving labels legible with the callout solver.
+- [DreamGUI 3D Designer](Docs/tools/spatial-designer.md) lets you pick, move, snap and preview those zones in the
+  Level Editor. Edits participate in undo and respect component and level locks.
+- [DreamGUI Profiler](Docs/tools/profiler.md) records one world's UI activity on request. Freeze on a long frame,
+  inspect canvases, widgets, invalidations, batches and hits in the editor, and export a selection or history to JSON.
+
 - [Object inspection](Docs/concepts/world-space.md#inspecting-an-object-in-the-level) adds native rigid mesh picking,
   camera-facing anchors, batched guide lines and an optional staggered reveal for ring menus.
 
