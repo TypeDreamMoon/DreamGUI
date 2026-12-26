@@ -2,6 +2,8 @@
 // Modified by TypeDreamMoon.
 
 #include "DreamGUIEditorModule.h"
+#include "Spatial/DreamSpatialDesigner.h"
+#include "Profiler/DreamProfilerPanel.h"
 #include "LevelEditor.h"
 #include "Modules/ModuleManager.h"
 
@@ -246,6 +248,8 @@ void FDreamGUIEditorModule::StartupModule()
 	FDreamGUIEditorStyle::Initialize();
 	FDreamGUIEditorStyle::ReloadTextures();
 	FDreamUIControlRegistry::Get().InitializeDynamicDiscovery();
+	DreamSpatialDesigner::Register();
+	DreamProfilerPanel::Start();
 
 	// Save a .dui, and the classes built from it recompile: UDreamGUIEditorSubsystem starts the source
 	// watcher with the editor session, not on the first designer open, because the loop it closes does
@@ -578,6 +582,8 @@ void FDreamGUIEditorModule::ShutdownModule()
 	}
 	bStartedEditorSession = false;
 
+	DreamProfilerPanel::Stop();
+	DreamSpatialDesigner::Unregister();
 	FDreamUISymbolExport::Unregister();
 	FDreamUISourceMigration::Unregister();
 	FDreamUIBridgeService::Unregister();
