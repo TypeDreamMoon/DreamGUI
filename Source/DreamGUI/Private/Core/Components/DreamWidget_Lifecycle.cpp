@@ -2,6 +2,7 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/Components/DreamWidget.h"
+#include "Animation/DreamMotion.h"
 #include "Core/DreamUIGoneCount.h"
 #include "DreamWidgetPrivate.h"
 #include "Core/DreamPerspective.h"
@@ -650,6 +651,7 @@ void UDreamWidget::OnUnregister()
 	// From here a transform change is announced on the spot, as for any widget no manager knows of. One
 	// already marked is still the manager's to announce: it keeps where the flush starts, weakly.
 	RegisteredManager.Reset();
+	UDreamMotion::UnregisterWidget(this);
 
 	/**
 	 * Live memory, not IsValid. Unregistering undoes what registering did -- a canvas leaves the

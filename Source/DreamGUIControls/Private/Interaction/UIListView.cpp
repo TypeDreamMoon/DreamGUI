@@ -1,6 +1,7 @@
 // Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
 
 #include "Interaction/UIListView.h"
+#include "Animation/DreamMotion.h"
 #include "Core/Components/DreamWidget.h"
 
 bool UUIListEntry::OnPointerClick_Implementation(UDreamPointerEventData* EventData)
@@ -14,6 +15,12 @@ bool UUIListEntry::OnPointerClick_Implementation(UDreamPointerEventData* EventDa
 
 void UUIListEntry::Assign(UUIListView* InOwner, UObject* InItem, int32 InIndex, int32 InTreeDepth, bool bInSelected)
 {
+	if (Item != InItem || OwnerList.Get() != InOwner)
+	{
+		UObject* Previous = Item;
+		UDreamMotion::Recycle(GetWidget());
+		if (!IsValid(this) || Item != Previous) return;
+	}
 	const bool bSelectionChanged = bSelected != bInSelected;
 	OwnerList = InOwner;
 	Item = InItem;

@@ -1,6 +1,7 @@
 ﻿// Copyright 2026-Present TypeDreamMoon. All Rights Reserved.
 
 #include "Controls/DreamListView.h"
+#include "Animation/DreamMotion.h"
 
 #include "Core/DreamUIWidgetRegistry.h"
 
@@ -1967,8 +1968,15 @@ void UDreamListViewBase::ReleaseRow(int32 InPoolIndex, bool bInItemChanges)
 			FocusAnchorItem = ReleasedItem;
 		}
 	}
+	const uint32 ReleaseSerial = WindowRefreshSerial;
 	OnRowReleasedNative.Broadcast(ReleasedItemIndex, Row, ReleasedItem);
 	OnRowReleased.Broadcast(ReleasedItemIndex, Row, ReleasedItem);
+	// A handler may already have rebound the row. Never clear its new item's motion.
+	if (bInItemChanges && WindowRefreshSerial == ReleaseSerial && RowNodes.IsValidIndex(InPoolIndex)
+		&& RowNodes[InPoolIndex].Get() == Row)
+	{
+		UDreamMotion::Recycle(Row);
+	}
 }
 
 bool UDreamListViewBase::IsRowBoundTo(int32 InPoolIndex, int32 InItemIndex, UObject* InItem) const
