@@ -14,6 +14,7 @@
 #include "Interaction/DreamDragInteractionTestTypes.h"
 #include "Interaction/DreamListsInteractionTestTypes.h"
 #include "Interaction/DreamRecyclingListReentryTestTypes.h"
+#include "Lifecycle/DreamLifecycleFixtures.h"
 #include "UObject/GarbageCollection.h"
 #include "UObject/StrongObjectPtr.h"
 
@@ -411,6 +412,123 @@ bool FDreamRecyclingListDetachedSourceTest::RunTest(const FString& Parameters)
 		{
 			TestEqual(TEXT("Each restored entry shows its replacement item"), Entry->GetItem(), ReplacementItems[Entry->GetItemIndex()]);
 		}
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRecyclingLongJumpTest,
+	"DreamGUI.ListView.ALongScrollRebindsOnlyTheDestinationWindow",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+REGISTER_SIMPLE_AUTOMATION_TEST_TAGS(FDreamRecyclingLongJumpTest, "DreamGUI.ListView.ALongScrollRebindsOnlyTheDestinationWindow", "[Pointer][Animated]")
+
+bool FDreamRecyclingLongJumpTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRecyclingListInteractionTestLocal;
+	const DreamTests::Lifecycle::FScopedConsoleVariable Fast(TEXT("DreamGUI.Scroll.SkipUnseenLines"), 1);
+	for (const bool bHorizontal : {false, true})
+	{
+		FDreamDriverRig Rig = FDreamDriverRig::Headless(DreamListsInteraction::ViewportSize());
+		Rig.BindTest(this);
+		if (!TestTrue(TEXT("The rig came up"), Rig.IsUsable())
+			|| !TestTrue(TEXT("The world began play"), DreamDragInteraction::BeginPlayForUI(Rig.GetWorld())))return false;
+		UDreamWidget* Host = nullptr;
+		auto* List = MakeRecyclingList<UDreamRecyclingReentryList>(Rig, bHorizontal, Host);
+		if (!TestNotNull(TEXT("Made the recycling view"), List))return false;
+		if (bHorizontal)
+		{
+			Host->SetPivot(FVector2D(0.22, 0.63));
+			List->GetContent()->SetPivot(FVector2D(0.75, 0.38));
+			List->SetCoordinateMode(EDreamScrollCoordinateMode::AnchoredPosition);
+		}
+		constexpr int32 ColumnsOrRows = 3;
+		if (bHorizontal)List->SetRows(ColumnsOrRows);
+		else List->SetColumns(ColumnsOrRows);
+		List->SetSpace(FVector2D(2.5, 3.25));
+		const double Pitch = CellExtent + (bHorizontal ? List->GetSpace().X : List->GetSpace().Y);
+		const TArray<UObject*> Keys = DreamListsInteraction::MakeItems(37);
+		TArray<UObject*> Items;
+		Items.Reserve(100000);
+		for (int32 i = 0; i < 100000; ++i)Items.Add(Keys[i % Keys.Num()]);
+		List->SetListItems(Items);
+		Rig.PumpFrames(1);
+		const int32 Pool = List->GetCacheCellList().Num();
+		if (!TestTrue(TEXT("Only visible lines and overscan are kept"), Pool > 0 && Pool < 32))return false;
+		// Compare the physical ring with a trip through every intermediate line.
+		constexpr int32 Destination = 15017;
+		TArray<int32> Reference;
+		int32 ReferenceCalls = 0;
+		{
+			const DreamTests::Lifecycle::FScopedConsoleVariable Walk(TEXT("DreamGUI.Scroll.SkipUnseenLines"), 0);
+			List->SetCalls = 0;
+			List->ScrollToByDataIndex(Destination, false);
+			Rig.PumpFrames(1);
+			ReferenceCalls = List->SetCalls;
+			for (const auto& Cell : List->GetCacheCellList())Reference.Add(EntryOf(Cell)->GetItemIndex());
+		}
+		List->ScrollToByDataIndex(0, false);
+		Rig.PumpFrames(1);
+		List->SetCalls = 0;
+		List->ScrollToByDataIndex(Destination, false);
+		Rig.PumpFrames(1);
+		AddInfo(FString::Printf(TEXT("Recycling axis=%c destination=%d per-line=%d direct=%d pool=%d"),
+			bHorizontal ? 'X' : 'Y', Destination, ReferenceCalls, List->SetCalls, Pool));
+		TestTrue(TEXT("The reference crossed the intervening items"), ReferenceCalls > 14000);
+		TestEqual(TEXT("A direct jump binds a single window"), List->SetCalls, Pool);
+		for (int32 I = 0; I < Pool; ++I)
+		{
+			TestEqual(TEXT("The same physical slot shows the same item"), EntryOf(List->GetCacheCellList()[I])->GetItemIndex(), Reference[I]);
+		}
+		for (int32 Target : {85004, 2167, 99999, 0, 63146, 52079})
+		{
+			List->SetCalls = 0;
+			List->ScrollToByDataIndex(Target, false);
+			Rig.PumpFrames(1);
+			FUIRecyclableScrollViewCellContainer Hit;
+			if (!TestTrue(FString::Printf(TEXT("Jump to %d reached the requested cell"), Target), List->GetCellItemByDataIndex(Target, Hit)))return false;
+			TestTrue(TEXT("Correct object at target"), EntryOf(Hit) && EntryOf(Hit)->GetItem() == Items[Target]);
+			if (Target != 0 && Target != Items.Num() - 1)
+			{
+				const FVector Center = Hit.Widget->GetRelativeLocation() + List->GetContent()->GetRelativeLocation();
+				const FVector2D Local = Hit.Widget->GetLocalSpaceCenter();
+				const FVector2D View = Host->GetLocalSpaceCenter();
+				TestNearlyEqual(TEXT("The chosen line is centered"), bHorizontal ? Center.Y + Local.X : Center.Z + Local.Y,
+					bHorizontal ? View.X : View.Y, 0.5);
+			}
+			TArray<FUIRecyclableScrollViewCellContainer> Ordered;
+			List->GetUserFriendlyCacheCellList(Ordered);
+			if (!TestEqual(TEXT("The pool did not grow"), Ordered.Num(), Pool) || !EntryOf(Ordered[0]))return false;
+			const int32 First = EntryOf(Ordered[0])->GetItemIndex();
+			int32 Active = 0;
+			for (int32 i = 0; i < Pool; ++i)
+			{
+				const auto& Cell = Ordered[i];
+				const int32 Index = First + i;
+				TestEqual(TEXT("Only the short final line has sleeping cells"), Cell.Widget->GetWidgetActive(), Items.IsValidIndex(Index));
+				if (!Items.IsValidIndex(Index))continue;
+				++Active;
+				const auto* Entry = EntryOf(Cell);
+				if (!TestTrue(TEXT("Physical slot, data index and object agree"),
+					Entry && Entry->GetItemIndex() == Index && Entry->GetItem() == Items[Index]))return false;
+				const auto Anchor = Cell.Widget->GetAnchoredPosition();
+				const auto Pivot = Cell.Widget->GetPivot();
+				const double Edge = bHorizontal ? Anchor.X - Pivot.X * CellExtent : -Anchor.Y - (1.0 - Pivot.Y) * CellExtent;
+				TestNearlyEqual(TEXT("The row is on its item's line"), Edge, double(Index / ColumnsOrRows) * Pitch, 0.5);
+			}
+			AddInfo(FString::Printf(TEXT("Destination %d axis=%c pool=%d active=%d assignments=%d"), Target,
+				bHorizontal ? 'X' : 'Y', Pool, Active, List->SetCalls));
+			TestEqual(TEXT("Each visible slot is assigned once, no skipped pages"), List->SetCalls, Active);
+		}
+
+		// An assignment can replace the pool before the next slot of a large jump.
+		TStrongObjectPtr<UDreamRecyclingReentryProbe> Probe(NewObject<UDreamRecyclingReentryProbe>());
+		List->BindProbe(Probe.Get());
+		Probe->Trigger = EDreamRecyclingCallback::Set;
+		Probe->Action = [List, &Keys] { List->SetListItems({Keys[0], Keys[1]}); };
+		List->ScrollToByDataIndex(100, false);
+		Rig.PumpFrames(1);
+		TestEqual(TEXT("The nested refresh won"), List->GetCacheCellList().Num(), 2);
+		TestEqual(TEXT("Mutation ran exactly once"), Probe->MutationCount, 1);
 	}
 	return true;
 }

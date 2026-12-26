@@ -111,8 +111,11 @@ public:
 		}
 	}
 
+	int32 SetCalls = 0;
+
 	virtual void SetCell_Implementation(UDreamUIBehaviour* Component, int Index) override
 	{
+		++SetCalls;
 		Super::SetCell_Implementation(Component, Index);
 		if (IsValid(this) && IsValid(Probe) && IsValid(Component))
 		{
