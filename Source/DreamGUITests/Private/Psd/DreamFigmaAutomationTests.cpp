@@ -3,6 +3,10 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "CoreMinimal.h"
+#include "Controls/DreamUIStyleSheet.h"
+#include "Core/DreamGUISettings.h"
+#include "HAL/FileManager.h"
+#include "Misc/ScopeExit.h"
 #include "Core/DreamWidgetPropertyBinding.h"
 #include "Core/DreamWidgetTree.h"
 #include "Import/DreamFigmaMapper.h"
@@ -112,6 +116,65 @@ bool FDreamFigmaRejectTest::RunTest(const FString& Parameters)
 	TestFalse(TEXT("reject duplicate IDs"), DreamFigmaMapper::Map(Header + Frame + TEXT(",") + Frame + TEXT("]}"), Options, Map));
 	TestFalse(TEXT("reject missing PNG"), DreamFigmaMapper::Map(Header + Frame.LeftChop(1) + TEXT(",\"image\":\"0:1\"}]}"), Options, Map));
 	TestTrue(TEXT("failure is reported"), Map.Messages.HasErrors());
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamFigmaControlSheetTest,
+	"DreamGUI.Psd.Figma.OptionalStyleSheetPreservesExistingAssetsAndInheritsMissingFields",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamFigmaControlSheetTest::RunTest(const FString& Parameters)
+{
+	const auto Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamGUI"));
+	if (!TestTrue(TEXT("DreamGUI installed"), Plugin.IsValid())) { return false; }
+	const FString Stamp = FGuid::NewGuid().ToString();
+	FDreamPsdImportRequest Request;
+	Request.SourceFile = FPaths::Combine(Plugin->GetBaseDir(), TEXT("Tools/Figma/Board.figma.json"));
+	Request.AssetFolder = TEXT("/Temp/DreamGUITests/Figma_") + Stamp;
+	Request.DuiFile = FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Automation"), Stamp + TEXT(".dui"));
+	Request.bSave = false;
+	Request.bCreateBlueprint = false;
+	const FString SheetPath = Request.AssetFolder + TEXT("/SS_Board.SS_Board");
+	const auto DefaultBefore = UDreamGUISettings::Get()->DefaultStyleSheet.ToSoftObjectPath();
+	ON_SCOPE_EXIT
+	{
+		IFileManager::Get().Delete(*Request.DuiFile);
+		IFileManager::Get().Delete(*FDreamPsdImportManifest::PathFor(Request.DuiFile));
+	};
+
+	FDreamPsdImportReport Report;
+	if (!TestTrue(TEXT("regular import"), DreamPsdImporter::Import(Request, Report))) { AddError(Report.ToString()); return false; }
+	TestNull(TEXT("opt-in only"), FindObject<UDreamUIStyleSheet>(nullptr, *SheetPath));
+	const FString OriginalSource = Report.DuiText;
+	Request.bDryRun = true;
+	Request.bExportStyleSheet = true;
+	TestTrue(TEXT("preview lists semantic names"), DreamPsdImporter::Import(Request, Report)
+		&& Report.ToString().Contains(TEXT("Mode_State_On")) && Report.ToString().Contains(TEXT("Heading")));
+	TestNull(TEXT("dry run never creates a sheet"), FindObject<UDreamUIStyleSheet>(nullptr, *SheetPath));
+	Request.bDryRun = false;
+	if (!TestTrue(TEXT("actual import"), DreamPsdImporter::Import(Request, Report))) { AddError(Report.ToString()); return false; }
+	TestEqual(TEXT("sheet export leaves inline styles intact"), Report.DuiText, OriginalSource);
+	auto* Sheet = FindObject<UDreamUIStyleSheet>(nullptr, *SheetPath);
+	if (!TestNotNull(TEXT("standalone UDreamUIStyleSheet"), Sheet)) { return false; }
+	const auto* Button = Sheet->ButtonVariants.Find(TEXT("Continue"));
+	const auto* Title = Sheet->RichTextVariants.Find(TEXT("Heading"));
+	const auto* Ink = Sheet->BorderVariants.Find(TEXT("Ink"));
+	TestTrue(TEXT("separate instance variants"), Sheet->ButtonVariants.Contains(TEXT("Mode_State_Off"))
+		&& Sheet->ButtonVariants.Contains(TEXT("Mode_State_On")));
+	TestTrue(TEXT("solid colour token"), Ink && Ink->bOverride_Background && Ink->Background == FColor::White && !Ink->bOverride_Padding);
+	TestTrue(TEXT("mapped text fields only"), Title && Title->bOverride_TextColor && Title->TextColor == FColor::White
+		&& Title->bOverride_FontSize && Title->FontSize == 18 && !Title->bOverride_Font && !Title->bOverride_TextStyle);
+	TestTrue(TEXT("mapped button fields only"), Button && Button->bOverride_Normal && Button->Normal.B == 204
+		&& Button->bOverride_Height && Button->Height == 44 && Button->bOverride_CornerRadius && Button->CornerRadius == 8
+		&& !Button->bOverride_Hovered && !Button->bOverride_Pressed && !Button->bOverride_ContentPadding);
+	Sheet->Button.Hovered = FColor::Magenta;
+	TestTrue(TEXT("unspecified state inherits the family default"), Sheet->ButtonStyle(TEXT("Continue")).Hovered == FColor::Magenta);
+	Sheet->ButtonVariants.Reset();
+	TestTrue(TEXT("reimport reports existing asset"), DreamPsdImporter::Import(Request, Report)
+		&& Report.ToString().Contains(TEXT("Preserved existing")));
+	TestTrue(TEXT("local edits survive"), Sheet->ButtonVariants.IsEmpty() && Sheet->Button.Hovered == FColor::Magenta);
+	TestTrue(TEXT("default sheet unchanged"), UDreamGUISettings::Get()->DefaultStyleSheet.ToSoftObjectPath() == DefaultBefore);
 	return true;
 }
 

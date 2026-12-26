@@ -17,7 +17,7 @@ Open the Blueprint, compile and show it like any [text-authored widget](../langu
 420 × 240 board. Click the small white switch to turn it blue, the lower blue rectangle to show the second screen,
 and the button near the bottom of that screen to go back. Inspect the generated `Screens` and `Variant_…` groups
 for the exact names to pass to `SetVisualState`. The styles live in the source and are available to other nodes by
-name. The importer creates no global style sheet.
+name. The default import keeps styles in the source.
 
 ## Export a design
 
@@ -51,6 +51,30 @@ The lookup tries `Family-Style` then `Family`; unmapped faces use the default an
 An export is limited to 128 MiB, 10,000 expanded nodes in the plugin, 128 variants or screens per group and 96
 nested source levels. Embedded PNGs are limited to 8192 pixels on each axis and 64 megapixels in total. Missing,
 corrupt or oversized PNGs stop mapping before the importer writes assets.
+
+## Export a reusable control style sheet
+
+Choose **Import Figma Widget and Style Sheet…** on a Content Browser folder, or add `-StyleSheet` to the Figma
+command below. This keeps the same widget and inline styles, and creates a separate `UDreamUIStyleSheet`
+called `SS_<Name>` beside the Blueprint. A preview lists the variant names in the Output Log. With the board
+fixture and `-Folder=/Game/UI` the result is `/Game/UI/SS_Board`.
+
+| Sheet table | Source | Board names |
+| --- | --- | --- |
+| `ButtonVariants` | Each component or instance face and each prototype click target supplies its solid normal colour, height, uniform corner radius and complete four-sided padding when available. Set names prefix their variants. | `Mode_State_Off`, `Mode_State_On`, `Continue`, `Back` |
+| `RichTextVariants` | Solid text paint and font size. Names come from the typography style, font-size variable or text layer. | `Heading` |
+| `BorderVariants` | A solid colour variable or named solid paint supplies the background colour. | `Ink` |
+
+Missing fields inherit the family defaults, including hover and disabled colours. A component variant is a
+separately named face. Its name does not imply an interaction state. Different values sharing a name get numeric
+suffixes. Gradients, shadows and layout remain in the widget. The sheet does not change project settings. To reuse a
+style without switching the project's sheet, read e.g. `Sheet->ButtonStyle(TEXT("Continue"))` and apply the resolved
+style to a button using `StyleSource = Inline`. If a project already uses that sheet, the control can select
+`StyleVariant = "Continue"`. See [control style inheritance](../controls/styles.md).
+
+An existing package or a path configured as the project's default is always skipped, including with `-TakeDesign`.
+To export a new revision for comparison, run the optional import in a different folder. Reimporting the Blueprint
+alone leaves the standalone sheet untouched.
 
 ## Reimport and resolve conflicts
 
