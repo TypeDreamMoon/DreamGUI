@@ -9,6 +9,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/SkinnedAsset.h"
 #include "Engine/StaticMesh.h"
+#include "Extensions/DreamSpatialAnchorQuery.h"
 #include "GameFramework/Actor.h"
 #include "ReferenceSkeleton.h"
 #include "Rendering/SkeletalMeshRenderData.h"
@@ -219,6 +220,26 @@ bool UDreamSpatialSurfaceSnapshot::BuildTriangles(const TArray<FVector>& LocalVe
 	const TArray<int32>& Indices, const TArray<int32>& TriangleTags)
 {
 	if (!IsInGameThread()) return false;
+	if (!Query) Query = MakeShared<FDreamSpatialAnchorQuery>();
+	return Query->BuildTriangles(LocalVertices, Indices, TriangleTags);
+}
+
+bool UDreamSpatialSurfaceSnapshot::BuildStaticMesh(const UStaticMeshComponent* Target, int32 LODIndex)
+{
+	if (!IsInGameThread()) return false;
+	if (!Query) Query = MakeShared<FDreamSpatialAnchorQuery>();
+	return Query->BuildStaticMesh(Target, LODIndex);
+}
+
+bool UDreamSpatialSurfaceSnapshot::Trace(const USceneComponent* Target, FVector Origin, FVector Direction, double Range,
+	FDreamSpatialAnchor& OutAnchor, FDreamSpatialHit& OutHit) const
+{
+	return IsInGameThread() && Query && Query->Trace(Target, Origin, Direction, Range, OutAnchor, OutHit);
+}
+
+bool FDreamSpatialAnchorQuery::BuildTriangles(const TArray<FVector>& LocalVertices,
+	const TArray<int32>& Indices, const TArray<int32>& TriangleTags)
+{
 	TArray<uint32> NewIndices;
 	NewIndices.Reserve(Indices.Num());
 	for (const int32 Index : Indices)
@@ -234,9 +255,8 @@ bool UDreamSpatialSurfaceSnapshot::BuildTriangles(const TArray<FVector>& LocalVe
 	return true;
 }
 
-bool UDreamSpatialSurfaceSnapshot::BuildStaticMesh(const UStaticMeshComponent* Target, int32 LODIndex)
+bool FDreamSpatialAnchorQuery::BuildStaticMesh(const UStaticMeshComponent* Target, int32 LODIndex)
 {
-	if (!IsInGameThread()) return false;
 	const FStaticMeshLODResources* LOD = DreamSpatialAnchorPrivate::StaticLOD(Target, LODIndex);
 	if (!LOD) return false;
 	const FPositionVertexBuffer& Buffer = LOD->VertexBuffers.PositionVertexBuffer;
@@ -258,10 +278,10 @@ bool UDreamSpatialSurfaceSnapshot::BuildStaticMesh(const UStaticMeshComponent* T
 	return true;
 }
 
-bool UDreamSpatialSurfaceSnapshot::Trace(const USceneComponent* Target, FVector Origin, FVector Direction, double Range,
+bool FDreamSpatialAnchorQuery::Trace(const USceneComponent* Target, FVector Origin, FVector Direction, double Range,
 	FDreamSpatialAnchor& OutAnchor, FDreamSpatialHit& OutHit) const
 {
-	if (!IsInGameThread() || !IsValid(Target)) return false;
+	if (!IsValid(Target)) return false;
 	if (SourceLOD != INDEX_NONE)
 	{
 		const UStaticMeshComponent* Component = Cast<UStaticMeshComponent>(Target);
@@ -334,7 +354,7 @@ bool UDreamSpatialAnchorLibrary::TraceStaticMesh(const UStaticMeshComponent* Tar
 	FVector Origin, FVector Direction, double Range, FDreamSpatialAnchor& OutAnchor, FDreamSpatialHit& OutHit)
 {
 	if (!IsInGameThread() || !IsValid(Target)) return false;
-	auto* Snapshot = NewObject<UDreamSpatialSurfaceSnapshot>();
-	return Snapshot->BuildStaticMesh(Target, LODIndex) &&
-		Snapshot->Trace(Target, Origin, Direction, Range, OutAnchor, OutHit);
+	FDreamSpatialAnchorQuery Snapshot;
+	return Snapshot.BuildStaticMesh(Target, LODIndex) &&
+		Snapshot.Trace(Target, Origin, Direction, Range, OutAnchor, OutHit);
 }

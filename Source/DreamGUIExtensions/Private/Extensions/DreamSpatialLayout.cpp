@@ -6,6 +6,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "EngineDefines.h"
 #include "Extensions/DreamSpatialAnchor.h"
+#include "Extensions/DreamSpatialAnchorQuery.h"
 #include "Extensions/DreamSpatialInteractionComponent.h"
 #include "GameFramework/Actor.h"
 #include "Math/RotationMatrix.h"
@@ -34,14 +35,17 @@ namespace DreamSpatialLayout
 		return FMath::IsFinite(Value) && Value > 0. && Value <= WORLD_MAX;
 	}
 
-	static bool Project(const FDreamSpatialLayoutSettings& S, const UDreamSpatialSurfaceSnapshot& Snapshot,
+	static bool Project(const FDreamSpatialLayoutSettings& S, const FDreamSpatialAnchorQuery& LocalQuery,
 		const USceneComponent* Surface, const USceneComponent* Target, FDreamSpatialAnchor& Anchor,
 		FVector& Point, FQuat& Facing)
 	{
 		const FVector Ray = Facing.GetAxisX();
+		const FVector Origin = Point - Ray * (.5 * S.ProjectionRange);
 		FDreamSpatialHit Hit;
-		if (!Snapshot.Trace(Surface, Point - Ray * (.5 * S.ProjectionRange), Ray, S.ProjectionRange, Anchor, Hit))
-			return false;
+		const bool bHit = S.SurfaceSnapshot
+			? S.SurfaceSnapshot->Trace(Surface, Origin, Ray, S.ProjectionRange, Anchor, Hit)
+			: LocalQuery.Trace(Surface, Origin, Ray, S.ProjectionRange, Anchor, Hit);
+		if (!bHit) return false;
 		Point = Hit.WorldPoint + S.SurfaceOffset * Hit.WorldNormal;
 		Facing = FMath::Abs(Hit.WorldNormal.Dot(Facing.GetAxisZ())) < .999
 			? FRotationMatrix::MakeFromXZ(-Hit.WorldNormal, Facing.GetAxisZ()).ToQuat()
@@ -84,7 +88,7 @@ namespace DreamSpatialLayout
 
 		USplineComponent* Spline = nullptr;
 		double Length = 0.;
-		UDreamSpatialSurfaceSnapshot* Snapshot = nullptr;
+		FDreamSpatialAnchorQuery LocalQuery;
 		USceneComponent* Surface = nullptr;
 		switch (S.Layout)
 		{
@@ -114,12 +118,11 @@ namespace DreamSpatialLayout
 		case ELayout::MeshSurface:
 			if (!ValidDistance(S.ProjectionRange) || !FMath::IsFinite(S.SurfaceOffset) || FMath::Abs(S.SurfaceOffset) > WORLD_MAX)
 				return Fail(TEXT("Use a positive finite projection range and a finite surface offset."));
-			Snapshot = S.SurfaceSnapshot.Get();
-			if (Snapshot)
+			if (S.SurfaceSnapshot)
 			{
 				Surface = S.Surface.Get();
 				if (!Surface) Surface = Target;
-				if (!IsValid(Snapshot) || !IsValid(Surface))
+				if (!IsValid(S.SurfaceSnapshot.Get()) || !IsValid(Surface))
 					return Fail(TEXT("The surface snapshot or its component is invalid."));
 			}
 			else
@@ -127,8 +130,7 @@ namespace DreamSpatialLayout
 				UStaticMeshComponent* Mesh = FindSource(S.Surface.Get(), Target, Component->GetOwner());
 				if (!IsValid(Mesh)) return Fail(TEXT("Provide a static mesh component or a triangle snapshot."));
 				Surface = Mesh;
-				Snapshot = NewObject<UDreamSpatialSurfaceSnapshot>();
-				if (!Snapshot->BuildStaticMesh(Mesh, 0))
+				if (!LocalQuery.BuildStaticMesh(Mesh, 0))
 					return Fail(TEXT("Mesh LOD 0 is unavailable. Enable CPU access or provide a triangle snapshot."));
 			}
 			break;
@@ -163,7 +165,7 @@ namespace DreamSpatialLayout
 				const double Y = Width > 1 ? (Column - .5 * (Width - 1)) * S.Spacing.X : 0.;
 				const double Z = Rows > 1 ? (.5 * (Rows - 1) - Row) * S.Spacing.Y : 0.;
 				Point += Frame.RotateVector(FVector(0., Y, Z));
-				if (bProjection && !Project(S, *Snapshot, Surface, Target, Anchor, Point, Facing))
+				if (bProjection && !Project(S, LocalQuery, Surface, Target, Anchor, Point, Facing))
 					return FailAt(TEXT("missed the mesh. Check grid spacing, rotation, projection range and snapshot."));
 			}
 			else if (Spline)

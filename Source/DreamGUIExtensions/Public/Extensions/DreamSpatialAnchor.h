@@ -4,14 +4,13 @@
 
 #include "CoreMinimal.h"
 #include "Engine/HitResult.h"
-#include "Extensions/DreamSurfacePicker.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "DreamSpatialAnchor.generated.h"
 
 class AActor;
 class USceneComponent;
 class UStaticMeshComponent;
-class UStaticMesh;
+struct FDreamSpatialAnchorQuery;
 
 UENUM(BlueprintType)
 enum class EDreamSpatialAnchorMode : uint8
@@ -131,11 +130,7 @@ public:
 		FDreamSpatialAnchor& OutAnchor, FDreamSpatialHit& OutHit) const;
 
 private:
-	FDreamSurfacePicker Picker;
-	TArray<FVector> Positions;
-	TArray<uint32> VertexIndices;
-	TWeakObjectPtr<UStaticMesh> SourceMesh;
-	int32 SourceLOD = INDEX_NONE;
+	TSharedPtr<FDreamSpatialAnchorQuery> Query;
 };
 
 UCLASS()

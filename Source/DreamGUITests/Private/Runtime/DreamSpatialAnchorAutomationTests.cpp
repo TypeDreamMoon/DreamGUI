@@ -12,8 +12,11 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Extensions/DreamSpatialAnchor.h"
+#include "Extensions/DreamSpatialInteractionComponent.h"
+#include "Extensions/DreamSpatialLayout.h"
 #include "GameFramework/Actor.h"
 #include "Misc/ScopeExit.h"
+#include "UObject/UObjectIterator.h"
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSpatialAnchorRoundTripTest,
 	"DreamGUI.Spatial.Anchors.ComponentOffsetsRoundTripAndInvalidTargetsDoNotMoveThePanel",
@@ -157,6 +160,62 @@ bool FDreamSpatialAnchorStaticMeshTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("same normal"), (-World.GetUnitAxis(EAxis::X)).Equals(Hit.WorldNormal, 1.e-5));
 	Anchor.TriangleIndex = MAX_int32;
 	TestFalse(TEXT("reject overflow before multiplying"), Anchor.Resolve(Target, World));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSpatialAnchorQueryLifetimeTest,
+	"DreamGUI.Spatial.Anchors.OneShotPicksAndLayoutsLeaveOnlyTheBorrowedSnapshot",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamSpatialAnchorQueryLifetimeTest::RunTest(const FString& Parameters)
+{
+	auto* Mesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
+	if (!TestNotNull(TEXT("engine cube"), Mesh)) return false;
+	UObject* Assets[] = {Mesh};
+	FAssetCompilingManager::Get().FinishCompilationForObjects(Assets);
+	Mesh->WaitForPendingInitOrStreaming();
+	auto* Target = NewObject<UStaticMeshComponent>();
+	Target->SetStaticMesh(Mesh);
+	auto* Interaction = NewObject<UDreamSpatialInteractionComponent>();
+	Interaction->TargetComponent = Target;
+	Interaction->Zones.AddDefaulted_GetRef().Id = TEXT("Label");
+	auto* Borrowed = NewObject<UDreamSpatialSurfaceSnapshot>();
+	const TArray<FVector> Points{ FVector(15,-30,-30), FVector(15,30,-30), FVector(15,0,30) };
+	if (!TestTrue(TEXT("caller-owned geometry"), Borrowed->BuildTriangles(Points, {0,1,2}, {17}))) return false;
+
+	// No GC between queries. A temporary UObject would keep its mesh arrays alive until collection.
+	auto CountSnapshots = []()
+	{
+		int32 Count = 0;
+		for (TObjectIterator<UDreamSpatialSurfaceSnapshot> It; It; ++It) ++Count;
+		return Count;
+	};
+	const int32 Before = CountSnapshots();
+	FDreamSpatialLayoutSettings Settings;
+	Settings.Layout = EDreamSpatialLayout::MeshSurface;
+	FString Error;
+	TArray<FTransform> Preview;
+	FDreamSpatialAnchor Anchor;
+	FDreamSpatialHit Hit;
+	const FVector Eye(-200, 0, 0);
+	const FVector Ray = FVector::ForwardVector;
+	for (const bool bMiss : {false, true})
+	{
+		Settings.Center = FVector(0, bMiss ? 500. : 0., 0);
+		TestEqual(TEXT("one-off pick"), UDreamSpatialAnchorLibrary::TraceStaticMesh(
+			Target, 0, Eye + Settings.Center, Ray, 400., Anchor, Hit), !bMiss);
+		Settings.SurfaceSnapshot = nullptr;
+		TestEqual(TEXT("temporary projection"), UDreamSpatialLayoutLibrary::ComputeSpatialLayout(
+			Interaction, Settings, Preview, Error), !bMiss);
+		Settings.SurfaceSnapshot = Borrowed;
+		TestEqual(TEXT("borrowed projection"), UDreamSpatialLayoutLibrary::ComputeSpatialLayout(
+			Interaction, Settings, Preview, Error), !bMiss);
+		TestTrue(TEXT("projection uses the supplied surface and failed projection preserves it"),
+			Preview.Num() == 1 && FMath::IsNearlyEqual(Preview[0].GetLocation().X, 14., 1.e-5));
+		TestTrue(TEXT("caller can still pick"), Borrowed->Trace(Target, Eye, Ray, 400., Anchor, Hit));
+		TestEqual(TEXT("caller tag unchanged"), Hit.Tag, 17);
+		TestEqual(TEXT("no temporary snapshot awaiting collection"), CountSnapshots(), Before);
+	}
 	return true;
 }
 

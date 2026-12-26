@@ -1,4 +1,5 @@
 path,module,reason
+Source/DreamGUIExtensions/Private/Extensions/DreamSpatialAnchorQuery.h,DreamGUIExtensions,short-lived native mesh queries
 Source/DreamGUITests/Private/Runtime/DreamSpatialInteractionTestTypes.h,DreamGUITests,interaction lifetime test probe
 Source/DreamGUIEditor/Private/Profiler/DreamProfilerCaptureTest.cpp,DreamGUIEditor,offscreen Slate capture test
 Source/DreamGUIEditor/Private/Profiler/DreamProfilerPanel.cpp,DreamGUIEditor,profiler history and spatial heatmaps
