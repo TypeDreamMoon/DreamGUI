@@ -51,6 +51,9 @@ public:
 	 */
 	static bool GenerateMTSDF(FT_FaceRec_* Face, uint32 GlyphIndex, float PixelsPerEm, float SpreadPixels, float BoldPixels, FDreamGlyphSdfResult& Out);
 
+	/** A scalar field in the same BGRA cell as GenerateMTSDF, for the first draw while the worker runs. */
+	static bool GeneratePreview(FT_FaceRec_* Face, uint32 GlyphIndex, float PixelsPerEm, float SpreadPixels, float BoldPixels, FDreamGlyphSdfResult& Out);
+
 	/**
 	 * The same field from an outline already loaded, in font units (FT_LOAD_NO_SCALE): what GenerateMTSDF does once it has
 	 * loaded the glyph, for a caller -- a test, say -- that has an outline of its own. Emboldening modifies the outline in

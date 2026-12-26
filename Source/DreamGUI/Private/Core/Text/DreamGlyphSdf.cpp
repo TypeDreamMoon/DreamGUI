@@ -6,6 +6,7 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
+#include "Utils/sdf/sdf.h"
 
 // The plugin's own copy of msdfgen, as the single source file that is meant to be included into one
 // translation unit -- the same shape SlateCore and the engine's SVGDistanceField module compile. A
@@ -149,25 +150,155 @@ namespace DreamGlyphSdfLocal
 }
 #endif
 
+#if WITH_FREETYPE
+namespace DreamGlyphSdfLocal
+{
+	// The worker and the first draw must agree down to the last texel. Compute the
+	// outline bounds, advance and padding once per pass with identical rounding.
+	bool Prepare(FT_Outline* Outline, double Scale, float SpreadPixels, float BoldPixels,
+		DreamMsdfgen::msdfgen::Shape& Shape, FDreamGlyphSdfResult& Out, DreamMsdfgen::msdfgen::Vector2* Translation = nullptr)
+	{
+		using namespace DreamMsdfgen;
+		if (Outline == nullptr || !(Scale > 0.0) || !FMath::IsFinite(Scale) ||
+			!(SpreadPixels > 0.0f) || !FMath::IsFinite(SpreadPixels))
+		{
+			return false;
+		}
+		if (Outline->n_points <= 0)
+		{
+			// Space-like glyph: an advance and nothing to draw.
+			return true;
+		}
+		if (BoldPixels > 0.0f)
+		{
+			// The outline is unscaled, so its coordinates are plain font units and the strength is too:
+			// the 26.6 convention only applies to scaled outlines.
+			const double BoldUnits = BoldPixels / Scale;
+			FT_Outline_Embolden(Outline, (FT_Pos)FMath::RoundToInt(BoldUnits));
+		}
+
+		if (msdfgen::readFreetypeOutline(Shape, Outline, 1.0) != 0 || Shape.contours.empty())
+		{
+			return false;
+		}
+		Shape.normalize();
+		// The atlas row 0 is the top; msdfgen's bitmaps are bottom-up unless told otherwise.
+		Shape.inverseYAxis = true;
+
+		const msdfgen::Shape::Bounds Bounds = Shape.getBounds();
+		if (!(Bounds.r > Bounds.l && Bounds.t > Bounds.b))
+		{
+			return true;//degenerate outline: treat as empty
+		}
+
+		const double WidthPx = (Bounds.r - Bounds.l) * Scale + 2.0 * SpreadPixels;
+		const double HeightPx = (Bounds.t - Bounds.b) * Scale + 2.0 * SpreadPixels;
+		if (!(WidthPx > 0.0 && WidthPx <= MaxSide - 1 && HeightPx > 0.0 && HeightPx <= MaxSide - 1))
+		{
+			return false;
+		}
+		Out.Width = FMath::CeilToInt(WidthPx) + 1;
+		Out.Height = FMath::CeilToInt(HeightPx) + 1;
+		const double SpreadUnits = SpreadPixels / Scale;
+		const double PadX = (Out.Width - WidthPx) * 0.5 / Scale;
+		const double PadY = (Out.Height - HeightPx) * 0.5 / Scale;
+		if (Translation) *Translation = msdfgen::Vector2(-Bounds.l + SpreadUnits + PadX, -Bounds.b + SpreadUnits + PadY);
+		Out.Left = (float)((Bounds.l - SpreadUnits - PadX) * Scale);
+		Out.Top = (float)((Bounds.t + SpreadUnits + PadY) * Scale);
+		return true;
+	}
+
+	bool Load(FT_Face Face, uint32 Index, float Em, float Bold, double& Scale, float& Advance)
+	{
+		if (!Face || !Face->units_per_EM || !(Em > 0.0f) || !FMath::IsFinite(Em)
+			|| FT_Load_Glyph(Face, Index, FT_LOAD_NO_SCALE | FT_LOAD_IGNORE_TRANSFORM | FT_LOAD_NO_HINTING | FT_LOAD_NO_AUTOHINT | FT_LOAD_NO_BITMAP)
+			|| Face->glyph->format != FT_GLYPH_FORMAT_OUTLINE)
+		{
+			return false;
+		}
+		Scale = double(Em) / Face->units_per_EM;
+		Advance = float(Face->glyph->metrics.horiAdvance * Scale) + FMath::Max(0.f, Bold);
+		return true;
+	}
+}
+#endif
+
+bool FDreamGlyphSdf::GeneratePreview(FT_FaceRec_* Face, uint32 GlyphIndex, float PixelsPerEm, float SpreadPixels, float BoldPixels, FDreamGlyphSdfResult& Out)
+{
+	Out = FDreamGlyphSdfResult();
+#if !WITH_FREETYPE
+	return false;
+#else
+	double Scale;
+	float Advance;
+	if (!DreamGlyphSdfLocal::Load(Face, GlyphIndex, PixelsPerEm, BoldPixels, Scale, Advance))
+	{
+		return false;
+	}
+	DreamMsdfgen::msdfgen::Shape Shape;
+	FT_Outline Outline = Face->glyph->outline;
+	TArray<FT_Vector, TInlineAllocator<128>> Points;
+	if (Outline.n_points > 0)
+	{
+		Points.Append(Outline.points, Outline.n_points);
+		Outline.points = Points.GetData();
+	}
+	if (!DreamGlyphSdfLocal::Prepare(&Outline, Scale, SpreadPixels, BoldPixels, Shape, Out))
+	{
+		return false;
+	}
+	Out.Advance = Advance;
+	if (!Out.Width || !Out.Height) return true;
+
+	// FreeType takes bottom-up 26.6 positions in a top-down mask. Keep its
+	// original unscaled point data available to shaping and subsequent loads.
+	for (int32 Index = 0; Index < Outline.n_points; ++Index)
+	{
+		Points[Index].x = FMath::RoundToInt((Outline.points[Index].x * Scale - Out.Left) * 64.);
+		Points[Index].y = FMath::RoundToInt((Outline.points[Index].y * Scale + Out.Height - Out.Top) * 64.);
+	}
+	const int32 Count = Out.Width * Out.Height;
+	TArray<uint8> Mask;
+	Mask.SetNumZeroed(Count);
+	FT_Bitmap Bitmap{};
+	Bitmap.width = Out.Width;
+	Bitmap.rows = Out.Height;
+	Bitmap.pitch = Out.Width;
+	Bitmap.pixel_mode = FT_PIXEL_MODE_GRAY;
+	Bitmap.num_grays = 256;
+	Bitmap.buffer = Mask.GetData();
+	if (FT_Outline_Get_Bitmap(Face->glyph->library, &Outline, &Bitmap))
+	{
+		return false;
+	}
+
+	// The regular field shader reads median RGB for the face and A for
+	// effects. A scalar field in all four channels works for both paths.
+	TArray<uint8> Temp;
+	Temp.SetNumUninitialized(Count * sizeof(float) * 3);
+	sdfBuildDistanceFieldNoAlloc(Mask.GetData(), Out.Width, SpreadPixels, Mask.GetData(),
+		Out.Width, Out.Height, Out.Width, Temp.GetData());
+	Out.Pixels.SetNumUninitialized(Count * 4);
+	for (int32 I = 0; I < Count; ++I)
+	{
+		FMemory::Memset(Out.Pixels.GetData() + 4 * I, Mask[I], 4);
+	}
+	return true;
+#endif
+}
+
 bool FDreamGlyphSdf::GenerateMTSDF(FT_FaceRec_* Face, uint32 GlyphIndex, float PixelsPerEm, float SpreadPixels, float BoldPixels, FDreamGlyphSdfResult& Out)
 {
 #if !WITH_FREETYPE
 	return false;
 #else
 	Out = FDreamGlyphSdfResult();
-	if (Face == nullptr || PixelsPerEm <= 0.0f || Face->units_per_EM == 0)
+	double Scale;
+	float Advance;
+	if (!DreamGlyphSdfLocal::Load(Face, GlyphIndex, PixelsPerEm, BoldPixels, Scale, Advance))
 	{
 		return false;
 	}
-
-	// Unscaled, unhinted: the outline in font units, exactly as designed.
-	FT_Error Error = FT_Load_Glyph(Face, GlyphIndex, FT_LOAD_NO_SCALE | FT_LOAD_IGNORE_TRANSFORM | FT_LOAD_NO_HINTING | FT_LOAD_NO_AUTOHINT | FT_LOAD_NO_BITMAP);
-	if (Error != 0 || Face->glyph->format != FT_GLYPH_FORMAT_OUTLINE)
-	{
-		return false;
-	}
-	const double Scale = (double)PixelsPerEm / (double)Face->units_per_EM;//pixels per font unit
-	const float Advance = (float)(Face->glyph->metrics.horiAdvance * Scale) + (BoldPixels > 0.0f ? BoldPixels : 0.0f);
 	const bool bGenerated = GenerateMTSDFFromOutline(&Face->glyph->outline, Scale, SpreadPixels, BoldPixels, Out);
 	if (bGenerated)
 	{
@@ -185,38 +316,15 @@ bool FDreamGlyphSdf::GenerateMTSDFFromOutline(FT_Outline_* Outline, double Units
 	using namespace DreamMsdfgen;
 	using namespace DreamGlyphSdfLocal;
 	Out = FDreamGlyphSdfResult();
-	if (Outline == nullptr || UnitsToPixels <= 0.0)
-	{
-		return false;
-	}
-	const double Scale = UnitsToPixels;
-	if (Outline->n_points <= 0)
-	{
-		// Space-like glyph: an advance and nothing to draw.
-		return true;
-	}
-	if (BoldPixels > 0.0f)
-	{
-		// The outline is unscaled, so its coordinates are plain font units and the strength is too:
-		// the 26.6 convention only applies to scaled outlines.
-		const double BoldUnits = BoldPixels / Scale;
-		FT_Outline_Embolden(Outline, (FT_Pos)FMath::RoundToInt(BoldUnits));
-	}
-
 	msdfgen::Shape Shape;
-	if (msdfgen::readFreetypeOutline(Shape, Outline, 1.0) != 0 || Shape.contours.empty())
+	const double Scale = UnitsToPixels;
+	msdfgen::Vector2 Translate;
+	if (!Prepare(Outline, Scale, SpreadPixels, BoldPixels, Shape, Out, &Translate))
 	{
 		return false;
 	}
-	Shape.normalize();
-	// The atlas row 0 is the top; msdfgen's bitmaps are bottom-up unless told otherwise.
-	Shape.inverseYAxis = true;
-
+	if (!Out.Width || !Out.Height) return true;
 	const msdfgen::Shape::Bounds Bounds = Shape.getBounds();
-	if (!(Bounds.r > Bounds.l && Bounds.t > Bounds.b))
-	{
-		return true;//degenerate outline: treat as empty
-	}
 	// A glyph wound the other way round as a whole (PostScript outlines run counter-clockwise) would produce an inside-out
 	// field; checked from a point outside the glyph, as Slate does. Reversing every contour leaves the nonzero fill as it is.
 	{
@@ -240,22 +348,6 @@ bool FDreamGlyphSdf::GenerateMTSDFFromOutline(FT_Outline_* Outline, double Units
 	Out.OverlapPixels = (float)MeasureOverlapPixels(Shape, 1.0 / Scale);
 
 	const double SpreadUnits = SpreadPixels / Scale;
-	const double WidthPx = (Bounds.r - Bounds.l) * Scale + 2.0 * SpreadPixels;
-	const double HeightPx = (Bounds.t - Bounds.b) * Scale + 2.0 * SpreadPixels;
-	Out.Width = FMath::CeilToInt(WidthPx) + 1;
-	Out.Height = FMath::CeilToInt(HeightPx) + 1;
-	if (Out.Width <= 0 || Out.Height <= 0 || Out.Width > MaxSide || Out.Height > MaxSide)
-	{
-		Out = FDreamGlyphSdfResult();
-		return false;
-	}
-	// Bitmap pixel (0,0) is the top-left; the shape is moved so its bounds plus spread fill the
-	// bitmap. Half a pixel of slack from the ceil above keeps the outer spread inside.
-	const double PadX = (Out.Width - WidthPx) * 0.5 / Scale;
-	const double PadY = (Out.Height - HeightPx) * 0.5 / Scale;
-	const msdfgen::Vector2 Translate(-Bounds.l + SpreadUnits + PadX, -Bounds.b + SpreadUnits + PadY);
-	Out.Left = (float)((Bounds.l - SpreadUnits - PadX) * Scale);
-	Out.Top = (float)((Bounds.t + SpreadUnits + PadY) * Scale);
 
 	msdfgen::edgeColoringInkTrap(Shape, CornerAngleThreshold);
 
