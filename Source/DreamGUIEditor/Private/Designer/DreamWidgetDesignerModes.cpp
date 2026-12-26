@@ -7,6 +7,7 @@
 #include "Designer/SDreamWidgetDesignerDetails.h"
 #include "Designer/DreamWidgetEditorHierarchyView.h"
 #include "Designer/SDreamWidgetPalette.h"
+#include "Designer/SDreamVisualStates.h"
 #include "Animation/SDreamWidgetAnimationEditor.h"
 #include "DreamWidgetBlueprint.h"
 #include "Workflow/SDreamUIPresetLibrary.h"
@@ -179,6 +180,12 @@ FDreamWidgetDesignerApplicationMode::FDreamWidgetDesignerApplicationMode(TShared
 			TSharedPtr<SWidget> Widget = Editor.GetCompilerResultsWidget();
 			return Widget.IsValid() ? Widget.ToSharedRef() : SNullWidget::NullWidget;
 		});
+	AddPanel(FDreamWidgetDesignerTabs::VisualStatesID, LOCTEXT("VisualStatesTab", "Visual States"),
+		FSlateIcon(AppStyle, "Icons.Adjust"),
+		[](FDreamWidgetBlueprintEditor& Editor) -> TSharedRef<SWidget>
+		{
+			return SNew(SDreamVisualStates, StaticCastSharedRef<FDreamWidgetBlueprintEditor>(Editor.AsShared()));
+		});
 	// The project's gradients, layer styles and effect settings, applied by a double-click or a drop.
 	AddPanel(FDreamWidgetDesignerTabs::PresetsID, LOCTEXT("PresetsTab", "Presets"),
 		FSlateIcon(AppStyle, "Icons.Adjust"),
@@ -206,7 +213,8 @@ FDreamWidgetDesignerApplicationMode::FDreamWidgetDesignerApplicationMode(TShared
 	constexpr float BottomDrawerHeight = 0.3f;
 	// _v2: the Compiler Results tab joined the bottom stack, and a saved _v1 layout has no slot for it.
 	// _v3: the Presets tab joined the Palette's stack.
-	TabLayout = FTabManager::NewLayout("DreamWidgetBlueprintEditor_Designer_Layout_v3")
+	// _v4: the Visual States tab joins the animation stack.
+	TabLayout = FTabManager::NewLayout("DreamWidgetBlueprintEditor_Designer_Layout_v4")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -263,6 +271,7 @@ FDreamWidgetDesignerApplicationMode::FDreamWidgetDesignerApplicationMode(TShared
 					->SetSizeCoefficient(BottomDrawerHeight)
 					->SetForegroundTab(FDreamWidgetDesignerTabs::AnimationsID)
 					->AddTab(FDreamWidgetDesignerTabs::AnimationsID, ETabState::ClosedTab)
+					->AddTab(FDreamWidgetDesignerTabs::VisualStatesID, ETabState::ClosedTab)
 					->AddTab(FDreamWidgetDesignerTabs::SequencerCurvesID, ETabState::ClosedTab)
 					// The compiler results now have a factory of this mode's own (see the ctor), so
 					// naming the tab here reaches a spawner instead of the "no spawner is registered
