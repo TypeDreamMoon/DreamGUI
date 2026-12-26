@@ -1,4 +1,5 @@
 path,module,reason
+Source/DreamGUITests/Private/RHI/DreamVisualStatesPixelAutomationTests.cpp,DreamGUITests,visual state groups and source editing
 Source/DreamGUIPsd/Private/Import/DreamFigmaStyleSheet.cpp,DreamGUIPsd,offline design import
 Source/DreamGUIPsd/Private/Import/DreamFigmaStyleSheet.h,DreamGUIPsd,offline design import
 Source/DreamGUI/Private/Animation/DreamMotion.cpp,DreamGUI,widget motion and projection
