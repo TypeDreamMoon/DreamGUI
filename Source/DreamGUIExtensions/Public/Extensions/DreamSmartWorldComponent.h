@@ -212,7 +212,10 @@ public:
 	const UDreamWorldBatch* GetBatch() const { return Batch; }
 
 protected:
+	virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
 	virtual void OnUnregister() override;
+	virtual void OnVisibilityChanged() override;
+	virtual void OnHiddenInGameChanged() override;
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 
 private:
@@ -254,6 +257,7 @@ private:
 	bool bBusy = false;
 	void ReleaseHost(int32 Id, bool bRecycle);
 	void ReleaseRenderers();
+	void SuspendPresentation();
 	bool ApplyWidget(const FDreamSmartWorldItem& Item, FState& State);
 	bool EnsureBatch();
 	void EnsureInstances();

@@ -81,7 +81,8 @@ The default pool holds eight. Custom trees are destroyed on demotion and recreat
   translucent colours stay on a canvas. The stock instance mesh uses three fixed colours. Keep instances
   disabled if the precise tint matters. A missing instance stream falls back to the shared batch.
 - Apply edits on the game thread outside a refresh or teardown callback. Reentrant mutations are declined.
-  Unregistering releases rendering resources and keeps the records for the next refresh after registration.
+  Hiding the whole component, unregistering it or ending play releases all presenters, including the shared
+  batch tree. Records survive for the next visible refresh. Actor-level hiding is checked during refresh.
 
 ## Inspect the result
 

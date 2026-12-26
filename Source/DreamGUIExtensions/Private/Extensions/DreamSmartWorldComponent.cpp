@@ -228,15 +228,41 @@ void UDreamSmartWorldComponent::ClearItems()
 	States.Reset();
 }
 
-void UDreamSmartWorldComponent::OnUnregister()
+void UDreamSmartWorldComponent::SuspendPresentation()
 {
+	if (bBusy)return;
 	ReleaseRenderers();
 	for (auto& Pair : States)
 	{
 		Pair.Value.Active = EDreamSmartWorldPath::Hidden;
 		Pair.Value.bDirty = true;
 	}
+	Stats.Items = Stats.Hidden = Records.Num();
+}
+
+void UDreamSmartWorldComponent::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+	// Release the independently registered batch tree while the world's UI manager is still available.
+	SuspendPresentation();
+	Super::EndPlay(EndPlayReason);
+}
+
+void UDreamSmartWorldComponent::OnUnregister()
+{
+	SuspendPresentation();
 	Super::OnUnregister();
+}
+
+void UDreamSmartWorldComponent::OnVisibilityChanged()
+{
+	Super::OnVisibilityChanged();
+	if (!GetVisibleFlag())SuspendPresentation();
+}
+
+void UDreamSmartWorldComponent::OnHiddenInGameChanged()
+{
+	Super::OnHiddenInGameChanged();
+	if (bHiddenInGame)SuspendPresentation();
 }
 
 void UDreamSmartWorldComponent::TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction)
@@ -328,6 +354,13 @@ void UDreamSmartWorldComponent::RefreshForViews(const TArray<FVector>& Origins)
 	if (bBusy || !IsRegistered() || !IsValid(GetOwner()) || !GetWorld() || !GetWorld()->IsGameWorld()
 		|| GetWorld()->bIsTearingDown || GetWorld()->GetNetMode() == NM_DedicatedServer)return;
 
+	if (!GetVisibleFlag() || bHiddenInGame || GetOwner()->IsHidden() || GetOwner()->IsActorBeingDestroyed())
+	{
+		if (!Hosts.IsEmpty() || !Pool.IsEmpty() || BatchRoot || Instances)SuspendPresentation();
+		Stats.Items = Stats.Hidden = Records.Num();
+		return;
+	}
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_SmartWorld);
 	TGuardValue<bool> Guard(bBusy, true);
 	Stats = {};
@@ -396,7 +429,7 @@ void UDreamSmartWorldComponent::RefreshForViews(const TArray<FVector>& Origins)
 			const UClass* NewClass = Records.FindChecked(Id).WidgetClass.Get();
 			const bool bChangedClass = !IsValid(Host) || !Host->GetLoadedWidget()
 				|| State.bCustom != bool(NewClass) || (NewClass && Host->GetWidgetClass().Get() != NewClass);
-			if (State.Desired != EPath::Widget || (bChangedClass && !InteractionRoots.Contains(GetFullWidget(Id))))
+			if (State.Desired != EPath::Widget || (bChangedClass && !State.bLocked && !InteractionRoots.Contains(GetFullWidget(Id))))
 			{
 				ReleaseHost(Id, true);
 			}

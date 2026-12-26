@@ -142,6 +142,42 @@ bool FDreamSmartWorldPriorityTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSmartWorldVisibilityTest,
+	"DreamGUI.SmartWorld.HidingAndDestroyingOwnerRetireAllPresenters",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamSmartWorldVisibilityTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamSmartWorldTestLocal;
+	FSmartMarkerScene Scene;
+	auto* Smart = Scene.Smart;
+	Smart->SetItems({Bar(7, 10), Bar(8, 150), Bar(9, 250)});
+	Scene.Step();
+	if (!TestTrue(TEXT("Three real paths"), Smart->GetFullWidget(7) && Smart->GetBatch() && Smart->GetInstances()))return false;
+	TWeakObjectPtr<UDreamWidget> OldRoot = Smart->GetFullWidget(7);
+	TWeakObjectPtr<UDreamWidget> OldBatch = Smart->GetBatch()->GetWidget();
+	Smart->SetHiddenInGame(true);
+	TestTrue(TEXT("Both trees retired immediately"), !OldRoot.IsValid() && !OldBatch.IsValid()
+		&& !Smart->GetInstances() && Smart->GetLastStats().Hidden == 3);
+	Smart->SetProgress(9, .43f);
+	Smart->SetHiddenInGame(false);
+	Scene.Step();
+	FDreamWorldBatchItem Stored;
+	TestTrue(TEXT("Rebuild from current data"), Smart->GetInstances() && Smart->GetInstances()->GetItem(9, Stored)
+		&& Stored.Progress == .43f);
+	Scene.Actor->SetActorHiddenInGame(true);
+	Scene.Step();
+	TestTrue(TEXT("Actor hiding takes precedence"), Smart->GetLastStats().Hidden == 3 && !Smart->GetFullWidget(7));
+	Scene.Actor->SetActorHiddenInGame(false);
+	Scene.Step();
+	if (!TestTrue(TEXT("Actor shown again"), Smart->GetBatch() && Smart->GetFullWidget(7)))return false;
+	OldRoot = Smart->GetFullWidget(7);
+	OldBatch = Smart->GetBatch()->GetWidget();
+	Scene.Actor->Destroy();
+	TestTrue(TEXT("Actor destruction retires both trees"), !OldRoot.IsValid() && !OldBatch.IsValid());
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSmartWorldBulkTest,
 	"DreamGUI.SmartWorld.FiveThousandMarkersRetainSparseEdits",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
