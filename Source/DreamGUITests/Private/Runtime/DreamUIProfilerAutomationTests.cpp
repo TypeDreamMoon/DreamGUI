@@ -85,7 +85,7 @@ bool FDreamProfilerHistoryTest::RunTest(const FString& Parameters)
 		FStage Stage;
 		if (!TestNotNull(TEXT("Selected manager"), Stage.Manager)) return false;
 		TestFalse(TEXT("Reject an absent world"), FProfiler::Start(nullptr));
-		if (!TestTrue(TEXT("Attach"), FProfiler::Start(Stage.Scope.World, 2, 50.0))) return false;
+		if (!TestTrue(TEXT("Attach"), FProfiler::Start(Stage.Scope.World, 2, 40.0))) return false;
 		Other.Frame(0.100f);
 		TestTrue(TEXT("No frames from another world"), History.IsEmpty() && FProfiler::IsRecording());
 		Stage.Manager->Tick(0.010f);
@@ -95,9 +95,11 @@ bool FDreamProfilerHistoryTest::RunTest(const FString& Parameters)
 		if (!TestEqual(TEXT("Duplicate submit adds nothing"), History.Num(), 1)) return false;
 		const auto Pinned = History[0];
 		Stage.Frame(0.020f);
-		Stage.Frame(0.090f);
+		Stage.Manager->Tick(0.060f);
+		Stage.Frame(0.010f); // A short second tick must not hide the long one before this submission.
 		if (!TestEqual(TEXT("Bounded history"), History.Num(), 2)) return false;
 		TestTrue(TEXT("Oldest first"), History[0]->DeltaMs < History[1]->DeltaMs);
+		TestTrue(TEXT("Largest delta survived both ticks"), FMath::IsNearlyEqual(History[1]->DeltaMs, 60.0, 0.001));
 		TestTrue(TEXT("Pinned snapshot survives eviction"), FMath::IsNearlyEqual(Pinned->DeltaMs, 10.0, 0.001));
 		TestTrue(TEXT("Trigger frame retained"), FProfiler::IsFrozen() && FProfiler::IsPaused() && !FProfiler::IsRecording());
 		const auto Trigger = History.Last();
@@ -179,6 +181,9 @@ bool FDreamProfilerCanvasTest::RunTest(const FString& Parameters)
 	if (!TestTrue(TEXT("JSON parses"), FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Body), Json) && Json.IsValid())) return false;
 	const auto& Frames = Json->GetArrayField(TEXT("frames"));
 	if (!TestEqual(TEXT("Exactly the selected frame"), Frames.Num(), 1)) return false;
+	TestTrue(TEXT("Snapshot overhead exported separately"), FMath::IsNearlyEqual(
+		Frames[0]->AsObject()->GetNumberField(TEXT("captureMs")), Snapshot->CaptureMs, 1.e-6));
+	TestTrue(TEXT("Payload size exported"), Frames[0]->AsObject()->GetNumberField(TEXT("storageBytes")) == double(Snapshot->StorageBytes));
 	const auto& Process = Frames[0]->AsObject()->GetObjectField(TEXT("process"));
 	if (!TestTrue(TEXT("Process context exported"), Process.IsValid())) return false;
 	TestTrue(TEXT("Recorded uploads survive export"), Process->GetNumberField(TEXT("uploadedBytes")) == double(Snapshot->Process.UploadedBytes));
@@ -292,6 +297,68 @@ bool FDreamProfilerHitsTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Canvas and location"), Frame.Canvases.IsValidIndex(Hit.CanvasIndex) && Hit.Location.Equals(Hits[0].Location));
 	Stage.Frame();
 	TestTrue(TEXT("No stale hits"), History.Last()->Hits.IsEmpty() && !History.Last()->bTruncated);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamProfilerStorageTest,
+	"DreamGUI.Profiler.DeepDisplayPathsAndHistoryStorageAreBounded",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamProfilerStorageTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamProfilerTestLocal;
+	if (!TestNull(TEXT("No existing recording"), FProfiler::GetWorld())) return false;
+	FCapture Capture;
+	FStage Stage;
+	if (!TestNotNull(TEXT("Manager"), Stage.Manager)) return false;
+	auto* Root = Stage.Widget(TEXT("Root"));
+	auto* Canvas = Root->AddComponent<UDreamCanvas>();
+	if (!TestNotNull(TEXT("Canvas"), Canvas)) return false;
+	Canvas->SetRenderMode(EDreamRenderMode::WorldSpace);
+	auto* Short = Stage.Widget(TEXT("Short"), Root);
+	auto* Nested = NewObject<UDreamWidget>(Root, NAME_None, RF_Transient);
+	Nested->SetDisplayName(TEXT("Nested"));
+	Nested->OnRegister();
+	Nested->TrySetParent(Short, false);
+	auto* Parent = Root;
+	for (int32 Depth = 0; Depth < 16; ++Depth)
+	{
+		Parent = Stage.Widget(TEXT("A repeated hierarchy segment"), Parent);
+	}
+	const FString LongName = FString::ChrN(180, TCHAR('x')) + TEXT("_Leaf");
+	for (int32 Index = 0; Index < 256; ++Index)
+	{
+		Stage.Widget(*LongName, Parent);
+	}
+	if (!TestTrue(TEXT("Capture deep tree"), FProfiler::Start(Stage.Scope.World, 600))) return false;
+	Stage.Frame();
+	const auto& History = FProfiler::GetHistory();
+	if (!TestEqual(TEXT("Initial frame"), History.Num(), 1)) return false;
+	const auto First = History[0];
+	const auto* Child = First->Widgets.FindByPredicate([Nested](const auto& Row) { return Row.Widget.Get() == Nested; });
+	if (!TestNotNull(TEXT("Child under a different outer"), Child)) return false;
+	TestEqual(TEXT("Cached path retains child's own outer"), Child->Path, Nested->GetPathDisplayName());
+	TestTrue(TEXT("Truncation reported and leaf preserved"), First->bTruncated && First->Widgets.ContainsByPredicate([](const auto& Row)
+	{
+		return Row.Path.StartsWith(TEXT("...")) && Row.Path.EndsWith(TEXT("_Leaf")) && Row.Name.EndsWith(TEXT("_Leaf"));
+	}));
+	TestFalse(TEXT("String limits"), First->Widgets.ContainsByPredicate([](const auto& Row)
+	{
+		return Row.Path.Len() > 384 || Row.Name.Len() > 128;
+	}));
+	TestTrue(TEXT("Capture overhead is measured"), First->CaptureMs > 0 && FMath::IsFinite(First->CaptureMs));
+	TestTrue(TEXT("String storage counted"), First->StorageBytes > 256ull * (384 + 128) * sizeof(TCHAR));
+
+	// These frames exhaust the byte budget before either the row or the frame limit.
+	for (int32 Count = 1; Count < 300 && !History.IsEmpty() && History[0] == First; ++Count) Stage.Frame();
+	if (!TestTrue(TEXT("Evicted by storage"), !History.IsEmpty() && History[0] != First)) return false;
+	uint64 Bytes = 0;
+	for (const auto& Entry : History) Bytes += Entry->StorageBytes;
+	constexpr uint64 Budget = 48ull * 1024 * 1024;
+	TestTrue(TEXT("Storage fits, adding the evicted payload would exceed it"), Bytes <= Budget && Bytes + First->StorageBytes > Budget);
+	FProfiler::Clear();
+	Stage.Frame();
+	TestEqual(TEXT("Cleared history accepts a new sample"), History.Num(), 1);
 	return true;
 }
 

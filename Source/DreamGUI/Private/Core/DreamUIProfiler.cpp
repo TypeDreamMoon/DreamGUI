@@ -26,6 +26,9 @@ namespace DreamUIProfile
 	constexpr int32 MaxHits = 512;
 	constexpr int32 MaxLinks = 16384;
 	constexpr int32 HistoryRowBudget = 131072;
+	constexpr uint64 HistoryByteBudget = 48ull * 1024 * 1024;
+	constexpr int32 MaxPathChars = 384;
+	constexpr int32 MaxNameChars = 128;
 
 	struct FSample
 	{
@@ -58,6 +61,7 @@ namespace DreamUIProfile
 		uint64 PreviousResetFrame = 0;
 		TArray<TSharedPtr<const FDreamUIProfileFrame>> History;
 		int32 HistoryRows = 0;
+		uint64 HistoryBytes = 0;
 	};
 
 	static FSession Session;
@@ -112,7 +116,7 @@ namespace DreamUIProfile
 		Session.PreviousResetFrame = ResetFrame;
 	}
 
-	static bool Captures(const UObject* Object)
+	bool Captures(const UObject* Object)
 	{
 		return Active() && IsValid(Object) && Session.World.IsValid() && Object->GetWorld() == Session.World.Get();
 	}
@@ -164,6 +168,72 @@ namespace DreamUIProfile
 		else Session.Pending.Frame.bTruncated = true;
 	}
 
+	// Keep the leaf, including for an overlong display name. Avoid retaining the original allocation,
+	// and avoid starting the suffix on the second half of a UTF-16 surrogate pair.
+	static FString Limited(const FString& Text, bool& bTruncated, int32 Limit = MaxPathChars)
+	{
+		if (Text.Len() <= Limit) return Text;
+		bTruncated = true;
+		int32 Start = Text.Len() - Limit + 3;
+		const uint32 First = static_cast<uint32>(Text[Start]);
+		if (First >= 0xdc00 && First <= 0xdfff) ++Start;
+		return FString(TEXT("...")) + (*Text + Start);
+	}
+
+	// A display path starts with this widget's own outer, even if its parent has a different outer.
+	// Cache the two parts separately, and only while taking a single snapshot. Normal canvas traversal
+	// visits parents first, so each widget usually needs just one parent lookup.
+	struct FDisplayPaths
+	{
+		TMap<const UDreamWidget*, FString> Hierarchies;
+		TMap<const UObject*, FString> Outers;
+
+		static FString Resolve(const UDreamWidget& Widget, bool& bTruncated, FDisplayPaths* Cache = nullptr)
+		{
+			const UObject* Outer = Widget.GetOuter();
+			const FString* Prefix = Cache ? Cache->Outers.Find(Outer) : nullptr;
+			FString Uncached;
+			if (!Prefix)
+			{
+				Uncached = Limited(Outer->GetPathName(), bTruncated);
+				Prefix = Cache ? &Cache->Outers.Add(Outer, MoveTemp(Uncached)) : &Uncached;
+			}
+
+			TArray<const FString*, TInlineAllocator<8>> Parts;
+			int32 Chars = 0;
+			for (const UDreamWidget* It = &Widget; It; It = It->GetParent())
+			{
+				if (const FString* Known = Cache ? Cache->Hierarchies.Find(It) : nullptr)
+				{
+					Parts.Add(Known);
+					Chars += Known->Len();
+					break;
+				}
+				const FString& Name = It->GetDisplayName();
+				Parts.Add(&Name);
+				Chars += FMath::Min(Name.Len(), MaxPathChars) + 1;
+				if (Chars > MaxPathChars) break;
+			}
+			FString Path;
+			Path.Reserve(Prefix->Len() + 1 + Chars);
+			Path += *Prefix;
+			for (int32 Index = Parts.Num() - 1; Index >= 0; --Index)
+			{
+				Path += TEXT("/");
+				const FString& Part = *Parts[Index];
+				if (Part.Len() > MaxPathChars) Path += Limited(Part, bTruncated);
+				else Path += Part;
+			}
+			if (Cache && Widget.GetChildrenCount() > 0 && !Cache->Hierarchies.Contains(&Widget))
+			{
+				FString Hierarchy = Path.Mid(Prefix->Len() + 1);
+				if (Hierarchy.Len() > MaxPathChars) Hierarchy = Limited(Hierarchy, bTruncated);
+				Cache->Hierarchies.Add(&Widget, MoveTemp(Hierarchy));
+			}
+			return Path.Len() > MaxPathChars ? Limited(Path, bTruncated) : MoveTemp(Path);
+		}
+	};
+
 	void Hit(UDreamWidget* Widget, double Distance, const FVector& Location)
 	{
 		if (!Captures(Widget)) return;
@@ -175,7 +245,7 @@ namespace DreamUIProfile
 		}
 		Pending.HitWidgets.Add(Widget);
 		FDreamUIProfileHit& Record = Pending.Frame.Hits.AddDefaulted_GetRef();
-		Record.WidgetPath = Widget->GetPathDisplayName();
+		Record.WidgetPath = FDisplayPaths::Resolve(*Widget, Pending.Frame.bTruncated);
 		Record.Location = Location;
 		Record.Distance = Distance;
 	}
@@ -187,7 +257,7 @@ namespace DreamUIProfile
 		FPending& Pending = Session.Pending;
 		Pending.bTicked = true;
 		Pending.Frame.FrameNumber = GFrameCounter;
-		Pending.Frame.DeltaMs = FMath::Max(0.f, DeltaTime * 1000.f);
+		if (FMath::IsFinite(DeltaTime)) Pending.Frame.DeltaMs = FMath::Max(Pending.Frame.DeltaMs, double(DeltaTime * 1000.f));
 		Pending.Frame.TickMs += TickMs;
 		Pending.Frame.LayoutMs += LayoutMs;
 		Pending.Frame.CanvasMs += CanvasMs;
@@ -273,9 +343,10 @@ namespace DreamUIProfile
 		Row.Max = Box.Max;
 	}
 
-	static FString WidgetName(const UDreamWidget& Widget)
+	static FString WidgetName(const UDreamWidget& Widget, bool& bTruncated)
 	{
-		return Widget.GetDisplayName().IsEmpty() ? Widget.GetName() : Widget.GetDisplayName();
+		return Widget.GetDisplayName().IsEmpty() ? Limited(Widget.GetName(), bTruncated, MaxNameChars)
+			: Limited(Widget.GetDisplayName(), bTruncated, MaxNameChars);
 	}
 
 	struct FSnapshot
@@ -283,6 +354,7 @@ namespace DreamUIProfile
 		FPending& Pending;
 		FDreamUIProfileFrame& Frame;
 		TMap<UDreamWidget*, int32> Indices;
+		FDisplayPaths Paths;
 		int32 Links = 0;
 
 		explicit FSnapshot(FPending& InPending) : Pending(InPending), Frame(InPending.Frame) {}
@@ -292,8 +364,8 @@ namespace DreamUIProfile
 			Indices.Add(Widget, Frame.Widgets.Num());
 			auto& Row = Frame.Widgets.AddDefaulted_GetRef();
 			Row.Widget = Widget;
-			Row.Name = WidgetName(*Widget);
-			Row.Path = Widget->GetPathDisplayName();
+			Row.Name = WidgetName(*Widget, Frame.bTruncated);
+			Row.Path = FDisplayPaths::Resolve(*Widget, Frame.bTruncated, &Paths);
 			Row.CanvasIndex = CanvasIndex;
 			Row.bVisible = Widget->GetRenderVisibleInHierarchy();
 			if (const FSample* Sampled = Pending.Samples.Find(Widget))
@@ -365,6 +437,10 @@ namespace DreamUIProfile
 				else if (!Draw.Material.IsValid() && IsValid(Section->Material)) Batch.Material = Section->Material->GetPathName();
 			}
 
+			for (FString* Binding : {&Batch.Material, &Batch.Texture, &Batch.FontTexture, &Batch.Masks})
+			{
+				if (Binding->Len() > MaxPathChars) *Binding = Limited(*Binding, Frame.bTruncated);
+			}
 			auto& Canvas = Frame.Canvases[CanvasIndex];
 			++Canvas.BatchCount;
 			Canvas.Vertices += Batch.Vertices;
@@ -392,7 +468,7 @@ namespace DreamUIProfile
 
 		void Collect(const UDreamUIManagerWorldSubsystem& Manager)
 		{
-			Frame.WorldName = Manager.GetWorld()->GetPathName();
+			Frame.WorldName = Limited(Manager.GetWorld()->GetPathName(), Frame.bTruncated);
 			TArray<UDreamCanvas*> Sources;
 			for (const auto& WeakCanvas : Manager.GetAllCanvasArray())
 			{
@@ -406,9 +482,15 @@ namespace DreamUIProfile
 				const int32 CanvasIndex = Sources.Add(Canvas);
 				auto& Row = Frame.Canvases.AddDefaulted_GetRef();
 				const UDreamWidget* Root = Canvas->GetWidget();
-				Row.Name = WidgetName(*Root);
-				Row.Path = Root->GetPathDisplayName();
+				Row.Name = WidgetName(*Root, Frame.bTruncated);
+				Row.Path = FDisplayPaths::Resolve(*Root, Frame.bTruncated, &Paths);
 				Row.ObjectPath = Canvas->GetPathName();
+				if (Row.ObjectPath.Len() > MaxPathChars)
+				{
+					// The panel filters by object path. Preserve identity even when two suffixes coincide.
+					const FString Id = FString::Printf(TEXT("[%u] "), Canvas->GetUniqueID());
+					Row.ObjectPath = Id + Limited(Row.ObjectPath, Frame.bTruncated, MaxPathChars - Id.Len());
+				}
 				Row.Size = Root->GetSize();
 				Row.UpdateMs = Pending.UpdateTimes.FindRef(Canvas);
 				const EDreamRenderMode Mode = Canvas->GetActualRenderMode();
@@ -421,7 +503,7 @@ namespace DreamUIProfile
 						Row.bTargetRequested = Pending.RequestedTargets.Contains(Owner);
 						if (const auto* Target = Owner->GetRenderTarget(); IsValid(Target))
 						{
-							Row.Target = Target->GetPathName();
+							Row.Target = Limited(Target->GetPathName(), Frame.bTruncated);
 							Row.TargetSize = FIntPoint(Target->SizeX, Target->SizeY);
 						}
 					}
@@ -484,6 +566,30 @@ namespace DreamUIProfile
 		}
 	};
 
+	// Arrays include unused capacity. Rows live in those arrays, so only add their dynamic allocations.
+	static uint64 StorageBytes(const FDreamUIProfileFrame& Frame)
+	{
+		uint64 Bytes = sizeof(Frame) + Frame.WorldName.GetAllocatedSize() + Frame.Widgets.GetAllocatedSize()
+			+ Frame.Canvases.GetAllocatedSize() + Frame.Batches.GetAllocatedSize() + Frame.Hits.GetAllocatedSize();
+		for (const auto& Widget : Frame.Widgets)
+		{
+			Bytes += Widget.Name.GetAllocatedSize() + Widget.Path.GetAllocatedSize() + Widget.DirtyReasons.GetAllocatedSize();
+		}
+		for (const auto& Canvas : Frame.Canvases)
+		{
+			Bytes += Canvas.Name.GetAllocatedSize() + Canvas.Path.GetAllocatedSize() + Canvas.ObjectPath.GetAllocatedSize()
+				+ Canvas.Mode.GetAllocatedSize() + Canvas.Target.GetAllocatedSize();
+		}
+		for (const auto& Batch : Frame.Batches)
+		{
+			Bytes += Batch.Type.GetAllocatedSize() + Batch.Material.GetAllocatedSize() + Batch.Texture.GetAllocatedSize()
+				+ Batch.FontTexture.GetAllocatedSize() + Batch.Blend.GetAllocatedSize() + Batch.Masks.GetAllocatedSize()
+				+ Batch.BreakReason.GetAllocatedSize() + Batch.WidgetIndices.GetAllocatedSize();
+		}
+		for (const auto& HitRow : Frame.Hits) Bytes += HitRow.WidgetPath.GetAllocatedSize();
+		return Bytes;
+	}
+
 	static int32 Rows(const FDreamUIProfileFrame& Frame)
 	{
 		return Frame.Widgets.Num() + Frame.Canvases.Num() + Frame.Batches.Num() + Frame.Hits.Num();
@@ -492,21 +598,39 @@ namespace DreamUIProfile
 	void Submit(UDreamUIManagerWorldSubsystem* Manager, double SubmitMs)
 	{
 		if (!Captures(Manager) || !Session.Pending.bTicked) return;
+		const uint64 CaptureStart = FPlatformTime::Cycles64();
 		FPending& Pending = Session.Pending;
 		Pending.Frame.SubmitMs = SubmitMs;
 		SampleProcess(&Pending.Frame.Process);
 		Session.HistoryWorld = Manager->GetWorld();
 		FSnapshot(Pending).Collect(*Manager);
 		const bool bFreeze = Session.FreezeMs > 0.0 && Pending.Frame.DeltaMs >= Session.FreezeMs;
+		Pending.Frame.StorageBytes = StorageBytes(Pending.Frame);
+		if (Pending.Frame.StorageBytes > HistoryByteBudget)
+		{
+			// Keep the triggering frame's timings even if an unusual allocator or payload exceeds the
+			// entire budget. Never silently publish broken indices into partially removed arrays.
+			Pending.Frame.bTruncated = true;
+			Pending.Frame.Widgets.Empty();
+			Pending.Frame.Canvases.Empty();
+			Pending.Frame.Batches.Empty();
+			Pending.Frame.Hits.Empty();
+			Pending.Frame.StorageBytes = StorageBytes(Pending.Frame);
+		}
+		Session.HistoryBytes += Pending.Frame.StorageBytes;
 		Session.HistoryRows += Rows(Pending.Frame);
 		auto& History = Session.History;
-		while (!History.IsEmpty() && (History.Num() >= Session.MaxFrames || Session.HistoryRows > HistoryRowBudget))
+		while (!History.IsEmpty() && (History.Num() >= Session.MaxFrames || Session.HistoryRows > HistoryRowBudget
+			|| Session.HistoryBytes > HistoryByteBudget))
 		{
+			Session.HistoryBytes -= History[0]->StorageBytes;
 			Session.HistoryRows -= Rows(*History[0]);
 			History.RemoveAt(0, 1, EAllowShrinking::No);
 		}
-		History.Add(MakeShared<FDreamUIProfileFrame>(MoveTemp(Pending.Frame)));
+		auto Snapshot = MakeShared<FDreamUIProfileFrame>(MoveTemp(Pending.Frame));
 		Pending = FPending();
+		Snapshot->CaptureMs = FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - CaptureStart);
+		History.Add(MoveTemp(Snapshot));
 		if (bFreeze)
 		{
 			Session.bFrozen = true;
@@ -563,6 +687,7 @@ void FDreamUIProfiler::Clear()
 	State.History.Reset();
 	State.HistoryWorld.Reset();
 	State.HistoryRows = 0;
+	State.HistoryBytes = 0;
 	State.Pending = DreamUIProfile::FPending();
 	State.bFrozen = false;
 	if (IsRecording()) DreamUIProfile::SampleProcess();

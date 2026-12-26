@@ -26,6 +26,8 @@ namespace DreamUIProfile
 		Number(Json, TEXT("layoutMs"), Frame.LayoutMs);
 		Number(Json, TEXT("canvasMs"), Frame.CanvasMs);
 		Number(Json, TEXT("submitMs"), Frame.SubmitMs);
+		Number(Json, TEXT("captureMs"), Frame.CaptureMs);
+		Json.WriteValue(TEXT("storageBytes"), Frame.StorageBytes);
 		Json.WriteValue(TEXT("layoutPasses"), Frame.LayoutPasses);
 		Json.WriteValue(TEXT("truncated"), Frame.bTruncated);
 		const auto& Context = Frame.Process;

@@ -24,9 +24,13 @@ namespace DreamUIProfile
 #endif
 	}
 
+	bool Captures(const UObject* Object);
+
+	// Resolve the recording world at the manager or canvas boundary, outside per-widget loops.
 	struct FClock
 	{
-		const uint64 Start = Active() ? FPlatformTime::Cycles64() : 0;
+		const uint64 Start;
+		explicit FORCEINLINE FClock(bool bMeasure) : Start(bMeasure ? FPlatformTime::Cycles64() : 0) {}
 		FORCEINLINE double ElapsedMs() const
 		{
 			return Start ? FPlatformTime::ToMilliseconds64(FPlatformTime::Cycles64() - Start) : 0.0;
@@ -46,7 +50,8 @@ namespace DreamUIProfile
 		UDreamWidget* Widget;
 		bool bLayout;
 		FClock Clock;
-		FORCEINLINE FWidgetScope(UDreamWidget* InWidget, bool bInLayout) : Widget(InWidget), bLayout(bInLayout) {}
+		FORCEINLINE FWidgetScope(UDreamWidget* InWidget, bool bInLayout, bool bMeasure)
+			: Widget(InWidget), bLayout(bInLayout), Clock(bMeasure) {}
 		FORCEINLINE ~FWidgetScope()
 		{
 			if (Clock.Start) Timed(Widget, Clock.ElapsedMs(), bLayout);
@@ -57,7 +62,7 @@ namespace DreamUIProfile
 	{
 		UDreamCanvas* Canvas;
 		FClock Clock;
-		explicit FORCEINLINE FCanvasScope(UDreamCanvas* InCanvas) : Canvas(InCanvas) {}
+		FORCEINLINE FCanvasScope(UDreamCanvas* InCanvas, bool bMeasure) : Canvas(InCanvas), Clock(bMeasure) {}
 		FORCEINLINE ~FCanvasScope()
 		{
 			if (Clock.Start) Timed(Canvas, Clock.ElapsedMs());

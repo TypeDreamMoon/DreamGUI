@@ -102,11 +102,16 @@ struct FDreamUIProfileFrame
 {
 	uint64 FrameNumber = 0;
 	FString WorldName;
+	/** Longest manager delta since the last submission. */
 	double DeltaMs = 0;
 	double TickMs = 0;
 	double LayoutMs = 0;
 	double CanvasMs = 0;
 	double SubmitMs = 0;
+	/** Snapshot collection and retention on the game thread, separate from SubmitMs. */
+	double CaptureMs = 0;
+	/** Snapshot payload and allocated array/string storage, including container slack. */
+	uint64 StorageBytes = 0;
 	int32 LayoutPasses = 0;
 	bool bTruncated = false;
 	FDreamUIProfileProcess Process;

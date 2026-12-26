@@ -3166,7 +3166,8 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 		if (item->bForceRenderToTarget)continue;
 		item->UpdateCanvasDrawCall();
 	}
-	const DreamUIProfile::FCanvasScope ProfileCanvas(this);
+	const bool bProfileCanvas = DreamUIProfile::Active() && DreamUIProfile::Captures(this);
+	const DreamUIProfile::FCanvasScope ProfileCanvas(this, bProfileCanvas);
 
 	auto DreamWidget = GetCanvasWidget();
 	if (!DreamWidget)return;
@@ -3238,9 +3239,9 @@ void UDreamCanvas::UpdateCanvasDrawCall()
 			DREAMUI_DETAIL_SCOPE(DreamUI_UpdateClipAndGeometry);
 			// Resolved once for the loop rather than twice for every widget in it: the root is a weak pointer.
 			UDreamCanvas* const Root = RootCanvas.Get();
-			auto UpdateWidget = [this, Root](UDreamWidget* Widget)
+			auto UpdateWidget = [this, Root, bProfileCanvas](UDreamWidget* Widget)
 			{
-				const DreamUIProfile::FWidgetScope ProfileWidget(Widget, /*bLayout*/false);
+				const DreamUIProfile::FWidgetScope ProfileWidget(Widget, /*bLayout*/false, bProfileCanvas);
 				if (Root != nullptr)
 				{
 					DREAMUI_DETAIL_SCOPE(DreamUI_UpdateWidgetClip);
