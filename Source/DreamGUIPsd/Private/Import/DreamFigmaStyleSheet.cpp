@@ -26,7 +26,7 @@ namespace DreamFigmaStyleSheet
 
 	static FObject Child(const FObject& O, const TCHAR* Key)
 	{
-		const FObject* Value;
+		const FObject* Value = nullptr;
 		return O && O->TryGetObjectField(Key, Value) ? *Value : nullptr;
 	}
 
@@ -38,7 +38,7 @@ namespace DreamFigmaStyleSheet
 	static bool Solid(const FObject& Paint, FColor& Out)
 	{
 		const auto RGB = Child(Paint, TEXT("color"));
-		float R, G, B, A = 1, Opacity = 1;
+		float R = 0, G = 0, B = 0, A = 1, Opacity = 1;
 		if (Field(Paint, TEXT("type")) != TEXT("SOLID") || !Size(RGB, TEXT("r"), R) || !Size(RGB, TEXT("g"), G) || !Size(RGB, TEXT("b"), B)
 			|| R > 1 || G > 1 || B > 1 || (RGB->HasField(TEXT("a")) && (!Size(RGB, TEXT("a"), A) || A > 1))
 			|| (Paint->HasField(TEXT("opacity")) && (!Size(Paint, TEXT("opacity"), Opacity) || Opacity > 1))) { return false; }
@@ -105,7 +105,7 @@ namespace DreamFigmaStyleSheet
 			{
 				auto V = Inheriting<FDreamRichTextStyle>();
 				if (bSolid) { V.bOverride_TextColor = true; V.TextColor = Color; }
-				float FontSize;
+				float FontSize = 0;
 				if (Size(O, TEXT("fontSize"), FontSize) && FontSize > 0) { V.bOverride_FontSize = true; V.FontSize = FontSize; }
 				FString Label = Field(O, TEXT("textStyle"));
 				if (Label.IsEmpty()) { Label = Field(Child(O, TEXT("fontSizeVariable")), TEXT("name")); }
@@ -115,7 +115,7 @@ namespace DreamFigmaStyleSheet
 			{
 				auto V = Inheriting<FDreamButtonStyle>();
 				if (bSolid) { V.bOverride_Normal = true; V.Normal = Color; }
-				float Height, Radius, L, T, R, B;
+				float Height = 0, Radius = 0, L = 0, T = 0, R = 0, B = 0;
 				if (Size(O, TEXT("height"), Height) && Height > 0) { V.bOverride_Height = true; V.Height = Height; }
 				if (Size(O, TEXT("cornerRadius"), Radius)) { V.bOverride_CornerRadius = true; V.CornerRadius = Radius; }
 				if (Size(O, TEXT("paddingLeft"), L) && Size(O, TEXT("paddingTop"), T)
@@ -129,7 +129,7 @@ namespace DreamFigmaStyleSheet
 					Add(Buttons, SetName.IsEmpty() ? Name : SetName + TEXT("_") + Name, V);
 				}
 			}
-			const TArray<TSharedPtr<FJsonValue>>* Children;
+			const TArray<TSharedPtr<FJsonValue>>* Children = nullptr;
 			if (O->TryGetArrayField(TEXT("children"), Children))
 			{
 				const FString Scope = Type == TEXT("COMPONENT_SET") ? Name : FString();
@@ -166,7 +166,7 @@ namespace DreamFigmaStyleSheet
 		}
 		// Called only after the selection mapper validated the document and bounded the tree.
 		FObject Doc;
-		const TArray<TSharedPtr<FJsonValue>>* Frames;
+		const TArray<TSharedPtr<FJsonValue>>* Frames = nullptr;
 		if (!FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Json), Doc) || !Doc || !Doc->TryGetArrayField(TEXT("frames"), Frames))
 		{
 			Messages.Error(TEXT("could not read Figma style definitions"));
