@@ -18,6 +18,7 @@
 FDreamPsdImportManifest FDreamPsdImportManifest::FromTree(const FDreamPsdDuiNode& InRoot)
 {
 	FDreamPsdImportManifest M;
+	M.Declarations = InRoot.Declarations;
 	InRoot.ForEach([&M](const FDreamPsdDuiNode& Node, const FString&)
 	{
 		if (Node.LayerId < 0)
@@ -46,7 +47,10 @@ FDreamPsdImportManifest FDreamPsdImportManifest::FromTree(const FDreamPsdDuiNode
 FString FDreamPsdImportManifest::ToJson() const
 {
 	TSharedRef<FJsonObject> Root = MakeShared<FJsonObject>();
-	Root->SetNumberField(TEXT("version"), 1);
+	Root->SetNumberField(TEXT("version"), 2);
+	const TSharedRef<FJsonObject> Blocks = MakeShared<FJsonObject>();
+	for (const auto& Block : Declarations) { Blocks->SetStringField(Block.Key, Block.Value); }
+	Root->SetObjectField(TEXT("declarations"), Blocks);
 	Root->SetStringField(TEXT("source"), SourceFile);
 	Root->SetStringField(TEXT("textureFolder"), TextureFolder);
 	Root->SetStringField(TEXT("blueprint"), BlueprintPath);
@@ -101,6 +105,16 @@ bool FDreamPsdImportManifest::FromJson(const FString& InJson, FDreamPsdImportMan
 		return false;
 	}
 	Out = FDreamPsdImportManifest();
+	const TSharedPtr<FJsonObject>* Blocks;
+	if (Root->TryGetObjectField(TEXT("declarations"), Blocks))
+	{
+		for (const auto& Block : (*Blocks)->Values)
+		{
+			FString Value;
+			if (!Block.Value->TryGetString(Value)) { return false; }
+			Out.Declarations.Add(Block.Key, Value);
+		}
+	}
 	Out.SourceFile = Root->GetStringField(TEXT("source"));
 	Out.TextureFolder = Root->GetStringField(TEXT("textureFolder"));
 	Out.BlueprintPath = Root->GetStringField(TEXT("blueprint"));
@@ -229,6 +243,10 @@ namespace DreamPsdDuiMergeLocal
 
 	FString CurrentText(const FDreamUIProperty& InProperty)
 	{
+		if (InProperty.Value.Kind == EDreamUIValueKind::ResourceRef)
+		{
+			return TEXT("@") + InProperty.Value.Raw;
+		}
 		if (InProperty.Value.Kind == EDreamUIValueKind::Tuple)
 		{
 			return TEXT("(") + FString::Join(InProperty.Value.Elements, TEXT(",")) + TEXT(")");
@@ -254,6 +272,111 @@ namespace DreamPsdDuiMergeLocal
 
 		FMerger(FString& InText, const FDreamPsdImportManifest* InLast, const FDreamPsdDuiNode& InNewRoot, FDreamPsdMergeReport& InReport)
 			: Text(InText), Last(InLast), NewRoot(InNewRoot), Report(InReport) {}
+
+		bool bKeepLocal = false;
+		TSet<int32> Deleted;
+		TMap<int32, const FDreamPsdImportManifest::FNode*> Baseline;
+
+		bool Diff(const FString& Path, const FString* Base, const FString* Local, const FString* Incoming, bool bBound = false)
+		{
+			auto Same = [](const FString* A, const FString* B) { return A && B ? *A == *B : A == B; };
+			if (Same(Local, Incoming) && !bBound) { return false; }
+			const bool bEdited = bBound || !Same(Base, Local);
+			const bool bKeep = bBound || (bKeepLocal && bEdited);
+			const FString Row = FString::Printf(TEXT("%s | base=%s | local=%s | incoming=%s | %s"), *Path,
+				Base ? **Base : TEXT("<absent>"), bBound ? TEXT("<binding>") : Local ? **Local : TEXT("<absent>"),
+				Incoming ? **Incoming : TEXT("<removed>"), bKeep ? TEXT("keep local") : TEXT("take design"));
+			(bEdited ? Report.Conflicts : Report.Changes).Add(Row);
+			return !bKeep;
+		}
+
+		// Compare canonical literals, preserving spaces in quoted text and distinguishing resource references.
+		bool WriteValue(const FString& Path, const FString* Before, const FDreamUIProperty* Current, const FString* Incoming)
+		{
+			const FString B = Before ? Normalize(*Before) : FString();
+			const FString C = Current ? CurrentText(*Current) : FString();
+			const FString N = Incoming ? Normalize(*Incoming) : FString();
+			return Diff(Path, Before ? &B : nullptr, Current ? &C : nullptr, Incoming ? &N : nullptr,
+				Current && (Current->IsBinding() || Current->IsEventBinding()));
+		}
+
+		bool LocalLines(const TArray<FDreamUIProperty>& Lines, const TMap<FString, FString>* Previous, bool bSlots = false) const
+		{
+			for (const auto& P : Lines)
+			{
+				if (P.bSynthesized) { continue; }
+				const FString* Value = Previous ? Previous->Find(bSlots ? TEXT("@slot ") + P.Name : P.Name) : nullptr;
+				if (P.IsBinding() || P.IsEventBinding() || (bKeepLocal && (!Value || Normalize(*Value) != CurrentText(P)))) { return true; }
+			}
+			return false;
+		}
+
+		bool Protected(const FDreamUINode& Node, int32 Layer) const
+		{
+			const auto* Prev = Baseline.FindRef(Layer);
+			const auto* Values = Prev ? &Prev->Properties : nullptr;
+			if (LocalLines(Node.Properties, Values) || LocalLines(Node.SlotProperties, Values, true)) { return true; }
+			for (const auto& C : Node.Components)
+			{
+				const auto* Old = Prev ? Prev->Components.Find(C.ClassName) : nullptr;
+				if ((bKeepLocal && !Old) || LocalLines(C.Properties, Old)) { return true; }
+			}
+			return bKeepLocal && (!Prev || Node.TypeName != Prev->Type || !Node.StyleRefs.IsEmpty());
+		}
+
+		bool MergeDeclarations()
+		{
+			if (!Last && NewRoot.Declarations.Num() > 0)
+			{
+				Report.Errors.Add(TEXT("cannot identify generated declarations without the import manifest"));
+				return false;
+			}
+			if (!Last) { return true; }
+			FString Added;
+			for (const auto& Item : Last->Declarations)
+			{
+				const FString Start = TEXT("// import ") + Item.Key + TEXT("\n");
+				const FString End = TEXT("\n// end import ") + Item.Key + TEXT("\n");
+				const int32 At = Text.Find(Start, ESearchCase::CaseSensitive);
+				const FString* Incoming = NewRoot.Declarations.Find(Item.Key);
+				if (At == INDEX_NONE)
+				{
+					if (Diff(Item.Key, &Item.Value, nullptr, Incoming) && Incoming) { Added += DreamPsdDui::Declaration(Item.Key, *Incoming); }
+					continue;
+				}
+				const int32 Finish = Text.Find(End, ESearchCase::CaseSensitive, ESearchDir::FromStart, At + Start.Len());
+				if (Finish == INDEX_NONE)
+				{
+					Report.Errors.Add(TEXT("missing end marker for ") + Item.Key);
+					return false;
+				}
+				const FString Current = Text.Mid(At + Start.Len(), Finish - At - Start.Len());
+				if (Diff(Item.Key, &Item.Value, &Current, Incoming))
+				{
+					Text.RemoveAt(At, Finish + End.Len() - At);
+					if (Incoming) { Text.InsertAt(At, DreamPsdDui::Declaration(Item.Key, *Incoming)); }
+				}
+			}
+			for (const auto& Item : NewRoot.Declarations)
+			{
+				if (!Last->Declarations.Contains(Item.Key))
+				{
+					Added += DreamPsdDui::Declaration(Item.Key, Item.Value);
+					Report.Changes.Add(TEXT("added ") + Item.Key);
+				}
+			}
+			if (!Added.IsEmpty())
+			{
+				if (!Parse()) { return false; }
+				int32 At = 0;
+				for (int32 Line = 1; Line < Ast.Root.Location.Line; ++Line)
+				{
+					At = Text.Find(TEXT("\n"), ESearchCase::CaseSensitive, ESearchDir::FromStart, At) + 1;
+				}
+				Text.InsertAt(At, Added);
+			}
+			return true;
+		}
 
 		bool Parse()
 		{
@@ -284,7 +407,8 @@ namespace DreamPsdDuiMergeLocal
 			FDreamUIDiagnosticBag Diagnostics;
 			if (!FDreamUITextPatcher::ApplyStructuralEdits(Text, Ast, InEdits, Diagnostics))
 			{
-				Report.Conflicts.Add(FString::Printf(TEXT("a change to the file's structure was refused: %s"), *Diagnostics.ToString()));
+				Report.Errors.Add(FString::Printf(TEXT("a change to the file's structure was refused: %s"), *Diagnostics.ToString()));
+				return false;
 			}
 			return Parse();
 		}
@@ -298,18 +422,7 @@ namespace DreamPsdDuiMergeLocal
 		/** What the last import wrote on the node of a layer -- by its layer, since a renamed layer's node has a new id. */
 		const FDreamPsdImportManifest::FNode* FindLast(const FDreamPsdDuiNode& InNew) const
 		{
-			if (Last == nullptr || InNew.LayerId < 0)
-			{
-				return nullptr;
-			}
-			for (const TPair<FString, FDreamPsdImportManifest::FNode>& Entry : Last->Nodes)
-			{
-				if (Entry.Value.LayerId == InNew.LayerId)
-				{
-					return &Entry.Value;
-				}
-			}
-			return nullptr;
+			return Baseline.FindRef(InNew.LayerId);
 		}
 
 		bool Run()
@@ -318,6 +431,11 @@ namespace DreamPsdDuiMergeLocal
 			{
 				return false;
 			}
+			if (Last)
+			{
+				for (const auto& Entry : Last->Nodes) { Baseline.Add(Entry.Value.LayerId, &Entry.Value); }
+			}
+			if (!MergeDeclarations() || !Parse()) { return false; }
 			NewRoot.ForEach([this](const FDreamPsdDuiNode& Node, const FString& Parent)
 			{
 				if (Node.LayerId >= 0)
@@ -336,6 +454,12 @@ namespace DreamPsdDuiMergeLocal
 			{
 				if (!NewByLayer.Contains(Entry.Key))
 				{
+					const FIndex::FEntry* Old = Index.Find(Entry.Value);
+					if (Old && Protected(*Old->Node, Entry.Key))
+					{
+						Report.Conflicts.Add(Entry.Value + TEXT(" | incoming=<removed> | retained local edits or bindings"));
+						continue;
+					}
 					Gone.Add(Entry.Value);
 				}
 			}
@@ -463,12 +587,25 @@ namespace DreamPsdDuiMergeLocal
 			for (const FDreamPsdDuiNode* Parent : Parents)
 			{
 				const FString ParentId = FileId(Parent->Id);
+				if (Deleted.Contains(Parent->LayerId))
+				{
+					for (const auto& Child : Parent->Children) { Deleted.Add(Child.LayerId); }
+					continue;
+				}
+				FString Before;
 				const int32 Count = Parent->Children.Num();
 				// Last first: each child goes in front of the one after it, which is already where it belongs.
 				for (int32 i = Count - 1; i >= 0; --i)
 				{
 					const FDreamPsdDuiNode& Child = Parent->Children[i];
-					const FString NextId = i + 1 < Count ? Parent->Children[i + 1].Id : FString();
+					if (bKeepLocal && FindLast(Child) && !Index.Find(Child.Id))
+					{
+						Report.Conflicts.Add(Child.Id + TEXT(" | local=<deleted> | keep local"));
+						Deleted.Add(Child.LayerId);
+						continue;
+					}
+					const FString NextId = Before;
+					Before = Child.Id;
 					const FIndex::FEntry* Existing = Index.Find(Child.Id);
 					FDreamUIStructuralEdit Edit;
 					Edit.ParentId = ParentId == Index.RootId ? FString() : ParentId;
@@ -551,6 +688,11 @@ namespace DreamPsdDuiMergeLocal
 					const bool bMadeLastTime = LastNode != nullptr && LastNode->Components.Contains(Class);
 					if (bMadeLastTime)
 					{
+						if (LocalLines(Old->Node->Components[c].Properties, LastNode->Components.Find(Class)))
+						{
+							Report.Conflicts.Add(New->Id + TEXT(".") + Class + TEXT(" | incoming=<removed> | retained local edits or bindings"));
+							continue;
+						}
 						FDreamUIStructuralEdit Remove;
 						Remove.Kind = EDreamUIStructuralEditKind::RemoveComponent;
 						Remove.NodeId = Old->Node->Id;
@@ -564,6 +706,11 @@ namespace DreamPsdDuiMergeLocal
 					const bool bHas = Old->Node->Components.ContainsByPredicate([&C](const FDreamUIComponent& X) { return X.ClassName == C.ClassName; });
 					if (!bHas)
 					{
+						if (bKeepLocal && LastNode && LastNode->Components.Contains(C.ClassName))
+						{
+							Report.Conflicts.Add(New->Id + TEXT(".") + C.ClassName + TEXT(" | local=<deleted> | keep local"));
+							continue;
+						}
 						FDreamUIStructuralEdit Insert;
 						Insert.Kind = EDreamUIStructuralEditKind::InsertComponent;
 						Insert.NodeId = Old->Node->Id;
@@ -602,19 +749,26 @@ namespace DreamPsdDuiMergeLocal
 				{
 					continue;
 				}
-				for (const FDreamUIProperty& P : Old->Node->Properties)
+				auto RemoveLines = [&](const TArray<FDreamUIProperty>& Lines, bool bSlot)
 				{
-					if (P.bSynthesized || New->Find(P.Name) != nullptr || !LastNode->Properties.Contains(P.Name) || !DreamPsdDui::IsOwnedProperty(New->Type, P.Name))
+					for (const auto& P : Lines)
 					{
-						continue;
+						const FString Key = bSlot ? TEXT("@slot ") + P.Name : P.Name;
+						const FString* Previous = LastNode->Properties.Find(Key);
+						if (P.bSynthesized || New->Find(Key) || !Previous || !WriteValue(New->Id + TEXT(".") + Key, Previous, &P, nullptr))
+						{
+							continue;
+						}
+						FDreamUIStructuralEdit Remove;
+						Remove.Kind = EDreamUIStructuralEditKind::RemoveProperty;
+						Remove.NodeId = Old->Node->Id;
+						Remove.PropertyName = P.Name;
+						Remove.PropertyTarget = bSlot ? EDreamUIPatchTarget::Slot : EDreamUIPatchTarget::Node;
+						Removes.Add(Remove);
 					}
-					FDreamUIStructuralEdit Remove;
-					Remove.Kind = EDreamUIStructuralEditKind::RemoveProperty;
-					Remove.NodeId = Old->Node->Id;
-					Remove.PropertyName = P.Name;
-					Remove.PropertyTarget = EDreamUIPatchTarget::Node;
-					Removes.Add(Remove);
-				}
+				};
+				RemoveLines(Old->Node->Properties, false);
+				RemoveLines(Old->Node->SlotProperties, true);
 				for (int32 c = 0; c < Old->Node->Components.Num(); ++c)
 				{
 					const FDreamUIComponent& OldComponent = Old->Node->Components[c];
@@ -627,7 +781,8 @@ namespace DreamPsdDuiMergeLocal
 					for (const FDreamUIProperty& P : OldComponent.Properties)
 					{
 						const bool bStillWritten = NewComponent->Properties.ContainsByPredicate([&P](const FDreamPsdDuiProperty& X) { return X.Name == P.Name; });
-						if (bStillWritten || !LastValues->Contains(P.Name))
+						if (bStillWritten || !LastValues->Contains(P.Name)
+							|| !WriteValue(New->Id + TEXT(".") + OldComponent.ClassName + TEXT(".") + P.Name, LastValues->Find(P.Name), &P, nullptr))
 						{
 							continue;
 						}
@@ -661,40 +816,28 @@ namespace DreamPsdDuiMergeLocal
 				auto Plan = [&](const FDreamPsdDuiProperty& P, const TArray<FDreamUIProperty>& InOldLines, EDreamUIPatchTarget InTarget, int32 InComponent,
 					const TMap<FString, FString>* InLastValues)
 				{
-					const FDreamUIProperty* Current = InOldLines.FindByPredicate([&P](const FDreamUIProperty& X) { return X.Name == P.Name && !X.bSynthesized; });
-					if (Current != nullptr && P.bSeedOnly)
+					FString Key = P.Name;
+					Key.RemoveFromStart(TEXT("@slot "));
+					const auto* Current = InOldLines.FindByPredicate([&Key](const FDreamUIProperty& X) { return X.Name == Key; });
+					if ((Current && P.bSeedOnly) || (!Current && P.bSeedOnly && bKeepLocal)) { return; }
+					const FString Component = InComponent != INDEX_NONE ? Old->Node->Components[InComponent].ClassName + TEXT(".") : FString();
+					if (!WriteValue(New->Id + TEXT(".") + Component + P.Name, InLastValues ? InLastValues->Find(P.Name) : nullptr, Current, &P.Value))
 					{
 						return;
-					}
-					if (Current != nullptr && (Current->IsBinding() || Current->IsEventBinding()))
-					{
-						Report.Conflicts.Add(FString::Printf(TEXT("%s.%s is bound in the file; the binding is kept and the layer's value (%s) is not written"), *New->Id, *P.Name, *P.Value));
-						return;
-					}
-					if (Current != nullptr && Normalize(CurrentText(*Current)) == Normalize(P.Value))
-					{
-						return;
-					}
-					if (Current != nullptr && InLastValues != nullptr)
-					{
-						const FString* Before = InLastValues->Find(P.Name);
-						if (Before != nullptr && Normalize(*Before) != Normalize(CurrentText(*Current)))
-						{
-							Report.Conflicts.Add(FString::Printf(TEXT("%s.%s was changed in the file (to %s); the layer's value (%s) is written over it"),
-								*New->Id, *P.Name, *CurrentText(*Current), *P.Value));
-						}
 					}
 					FDreamUIPropertyEdit Edit;
 					Edit.NodeId = Old->Node->Id;
 					Edit.Target = InTarget;
 					Edit.ComponentIndex = InComponent;
-					Edit.PropertyName = P.Name;
+					Edit.PropertyName = Key;
 					Edit.NewValueText = P.Value;
 					Edits.Add(Edit);
 				};
 				for (const FDreamPsdDuiProperty& P : New->Properties)
 				{
-					Plan(P, Old->Node->Properties, EDreamUIPatchTarget::Node, INDEX_NONE, LastNode != nullptr ? &LastNode->Properties : nullptr);
+					const bool bSlot = P.Name.StartsWith(TEXT("@slot "));
+					Plan(P, bSlot ? Old->Node->SlotProperties : Old->Node->Properties,
+						bSlot ? EDreamUIPatchTarget::Slot : EDreamUIPatchTarget::Node, INDEX_NONE, LastNode ? &LastNode->Properties : nullptr);
 				}
 				for (const FDreamPsdDuiComponent& C : New->Components)
 				{
@@ -715,7 +858,8 @@ namespace DreamPsdDuiMergeLocal
 				FDreamUIDiagnosticBag Diagnostics;
 				if (!FDreamUITextPatcher::SetProperties(Text, Ast, Edits, Diagnostics))
 				{
-					Report.Conflicts.Add(FString::Printf(TEXT("some values were not written: %s"), *Diagnostics.ToString()));
+					Report.Errors.Add(FString::Printf(TEXT("some values were not written: %s"), *Diagnostics.ToString()));
+					return false;
 				}
 				Report.Changes.Add(FString::Printf(TEXT("%d values written"), Edits.Num()));
 			}
@@ -725,14 +869,17 @@ namespace DreamPsdDuiMergeLocal
 }
 
 bool DreamPsdDuiMerge::Merge(const FString& InOldText, const FDreamPsdImportManifest* InLastImport, const FDreamPsdDuiNode& InNewRoot,
-	FString& OutText, FDreamPsdMergeReport& OutReport)
+	FString& OutText, FDreamPsdMergeReport& OutReport, EDreamDesignMergePolicy InPolicy)
 {
-	OutText = InOldText;
+	const bool bCRLF = InOldText.Contains(TEXT("\r\n"));
+	OutText = InOldText.Replace(TEXT("\r\n"), TEXT("\n"));
 	DreamPsdDuiMergeLocal::FMerger Merger(OutText, InLastImport, InNewRoot, OutReport);
+	Merger.bKeepLocal = InPolicy == EDreamDesignMergePolicy::KeepLocal;
 	if (!Merger.Run())
 	{
 		OutText = InOldText;
 		return false;
 	}
+	if (bCRLF) { OutText.ReplaceInline(TEXT("\n"), TEXT("\r\n")); }
 	return true;
 }

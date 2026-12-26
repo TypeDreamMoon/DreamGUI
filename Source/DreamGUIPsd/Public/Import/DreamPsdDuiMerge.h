@@ -31,6 +31,7 @@ struct DREAMGUIPSD_API FDreamPsdImportManifest
 	TMap<FString, FNode> Nodes;
 	/** Every texture it made, by object path. */
 	TArray<FString> Textures;
+	TMap<FString, FString> Declarations;
 
 	static FDreamPsdImportManifest FromTree(const FDreamPsdDuiNode& InRoot);
 	FString ToJson() const;
@@ -38,6 +39,9 @@ struct DREAMGUIPSD_API FDreamPsdImportManifest
 	/** `<file>.psdimport.json`. */
 	static FString PathFor(const FString& InDuiFile);
 };
+
+/** Compatibility mode for existing scripts, or a three-way merge favouring local changes. */
+enum class EDreamDesignMergePolicy : uint8 { TakeDesign, KeepLocal };
 
 struct DREAMGUIPSD_API FDreamPsdMergeReport
 {
@@ -62,12 +66,12 @@ struct DREAMGUIPSD_API FDreamPsdMergeReport
  *   their places.
  * - On a generated node, the lines the importer owns (DreamPsdDui::IsOwnedProperty) are rewritten to the new values,
  *   and the ones it wrote last time and does not write now are removed. Every other line is the author's and is kept.
- *   An owned line the author changed since the last import is overwritten and listed; one they turned into a binding
- *   is kept and listed.
+ *   TakeDesign replaces edited literals as before. KeepLocal keeps them, and leaves local deletions alone.
+ *   Both retain bindings. The report lists the base, local and incoming values.
  * - A generated node the author deleted comes back, and is listed: leave a layer out with `!skip` in its name.
  */
 namespace DreamPsdDuiMerge
 {
 	DREAMGUIPSD_API bool Merge(const FString& InOldText, const FDreamPsdImportManifest* InLastImport, const FDreamPsdDuiNode& InNewRoot,
-		FString& OutText, FDreamPsdMergeReport& OutReport);
+		FString& OutText, FDreamPsdMergeReport& OutReport, EDreamDesignMergePolicy InPolicy = EDreamDesignMergePolicy::TakeDesign);
 }

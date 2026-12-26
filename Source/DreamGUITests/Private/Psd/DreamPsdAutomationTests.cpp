@@ -1290,6 +1290,51 @@ bool FDreamPsdReimportTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamDesignMergeTest,
+	"DreamGUI.Psd.ThreeWayPreviewKeepsLocalLiteralsBindingsAndEditedDeclarations",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamDesignMergeTest::RunTest(const FString& Parameters)
+{
+	FDreamPsdDuiNode Root;
+	Root.Type = TEXT("Widget");
+	Root.Id = TEXT("Root");
+	Root.Declarations.Add(TEXT("Ink"), TEXT("resources { Color Ink = #FFFFFF }"));
+	FDreamPsdDuiNode& Title = Root.Children.AddDefaulted_GetRef();
+	Title.Id = TEXT("Title_psd1");
+	Title.LayerId = 1;
+	Title.Type = TEXT("Text");
+	Title.Set(TEXT("Text"), TEXT("\"First\""));
+	Title.Set(TEXT("FontSize"), TEXT("16"));
+	Title.Set(TEXT("RenderOpacity"), TEXT("1"));
+	FDreamPsdImportManifest Base;
+	TestTrue(TEXT("declarations round trip"), FDreamPsdImportManifest::FromJson(FDreamPsdImportManifest::FromTree(Root).ToJson(), Base));
+	FString Local = DreamPsdDui::Print(Root, FString(), TEXT("Title.psd"));
+	Local.ReplaceInline(TEXT("First"), TEXT("Local title"));
+	Local.ReplaceInline(TEXT("FontSize = 16"), TEXT("FontSize <- GetSize()"));
+	Local.ReplaceInline(TEXT("#FFFFFF"), TEXT("#AAAAAA"));
+	Root.Declarations[TEXT("Ink")] = TEXT("resources { Color Ink = #333333 }");
+	Title.Set(TEXT("Text"), TEXT("\"Changed\""));
+	Title.Set(TEXT("RenderOpacity"), TEXT("0.5"));
+	Title.Properties.RemoveAll([](const auto& P) { return P.Name == TEXT("FontSize"); });
+	FString Merged;
+	FDreamPsdMergeReport Report;
+	TestTrue(TEXT("preview succeeds"), DreamPsdDuiMerge::Merge(Local, &Base, Root, Merged, Report, EDreamDesignMergePolicy::KeepLocal));
+	TestTrue(TEXT("three conflicts carry the base, local and incoming values"), Report.Conflicts.Num() == 3
+		&& Report.Conflicts.ContainsByPredicate([](const FString& Row) { return Row.Contains(TEXT("base=First | local=Local title | incoming=Changed")); }));
+	TestTrue(TEXT("local literal, variable and binding survive, untouched value updates"), Merged.Contains(TEXT("Local title"))
+		&& Merged.Contains(TEXT("#AAAAAA")) && Merged.Contains(TEXT("FontSize <- GetSize()")) && Merged.Contains(TEXT("RenderOpacity = 0.5")));
+	FDreamPsdMergeReport Take;
+	TestTrue(TEXT("taking design still protects bindings"), DreamPsdDuiMerge::Merge(Local, &Base, Root, Merged, Take)
+		&& Merged.Contains(TEXT("Changed")) && Merged.Contains(TEXT("#333333")) && Merged.Contains(TEXT("FontSize <- GetSize()")));
+	Root.Children.Reset();
+	FDreamPsdMergeReport Gone;
+	TestTrue(TEXT("a removed design node with a binding survives"), DreamPsdDuiMerge::Merge(Local, &Base, Root, Merged, Gone)
+		&& Merged.Contains(TEXT("FontSize <- GetSize()")));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamPsdPendingTest,
 	"DreamGUI.Psd.ShadowsBuildAndUnsupportedEffectsAdjustmentsAndWarpsStayPending",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

@@ -30,6 +30,8 @@ struct DREAMGUIPSD_API FDreamPsdImportRequest
 	bool bSave = true;
 	/** Leave the .dui and the manifest unwritten and the assets unmade: the report says what an import would do. */
 	bool bDryRun = false;
+	/** Defaults to TakeDesign for legacy PSD requests and KeepLocal for Figma. */
+	TOptional<EDreamDesignMergePolicy> MergePolicy;
 	/** Options in place of the project's settings (tests); unset reads UDreamPsdImportSettings. */
 	TOptional<FDreamPsdMapOptions> MapOptions;
 };
@@ -65,7 +67,8 @@ namespace DreamPsdImporter
 	DREAMGUIPSD_API bool Import(const FDreamPsdImportRequest& InRequest, FDreamPsdImportReport& OutReport);
 
 	/** Import again, from what the last import of the Blueprint's .dui wrote in its manifest. */
-	DREAMGUIPSD_API bool Reimport(UDreamWidgetBlueprint* InBlueprint, FDreamPsdImportReport& OutReport);
+	DREAMGUIPSD_API bool Reimport(UDreamWidgetBlueprint* InBlueprint, FDreamPsdImportReport& OutReport,
+		bool bDryRun = false, TOptional<EDreamDesignMergePolicy> InPolicy = {});
 
 	/** Whether a Blueprint's .dui has a manifest beside it -- it was imported, and can be reimported. */
 	DREAMGUIPSD_API bool CanReimport(const UDreamWidgetBlueprint* InBlueprint);

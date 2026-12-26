@@ -369,6 +369,8 @@ int32 UDreamPsdImportCommandlet::Main(const FString& InParams)
 	Request.bCreateBlueprint = !FParse::Param(*InParams, TEXT("NoBlueprint"));
 	Request.bSave = !FParse::Param(*InParams, TEXT("NoSave"));
 	Request.bDryRun = FParse::Param(*InParams, TEXT("DryRun"));
+	if (FParse::Param(*InParams, TEXT("KeepLocal"))) { Request.MergePolicy = EDreamDesignMergePolicy::KeepLocal; }
+	if (FParse::Param(*InParams, TEXT("TakeDesign"))) { Request.MergePolicy = EDreamDesignMergePolicy::TakeDesign; }
 	FDreamPsdImportReport Report;
 	const bool bOk = DreamPsdImporter::Import(Request, Report);
 	const FString Text = Report.ToString();

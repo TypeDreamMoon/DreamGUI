@@ -10,6 +10,7 @@
 #include "IDesktopPlatform.h"
 #include "Import/DreamPsdImporter.h"
 #include "Misc/Paths.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
 #include "Textures/SlateIcon.h"
 #include "ToolMenus.h"
@@ -39,6 +40,38 @@ namespace DreamGUIPsdModuleLocal
 		}
 	}
 
+	// Both folder import and reimport preview the complete merge before writing packages or source.
+	void Preview(TFunctionRef<bool(bool, EDreamDesignMergePolicy, FDreamPsdImportReport&)> Run)
+	{
+		FDreamPsdImportReport Report;
+		if (!Run(true, EDreamDesignMergePolicy::KeepLocal, Report))
+		{
+			Notify(Report);
+			return;
+		}
+		UE_LOG(LogDreamGUIPsd, Display, TEXT("Design import preview\n%s"), *Report.ToString());
+		EDreamDesignMergePolicy Policy = EDreamDesignMergePolicy::KeepLocal;
+		const FString Rows = FString::Join(Report.Merge.Conflicts, TEXT("\n")) + TEXT("\n") + FString::Join(Report.Merge.Changes, TEXT("\n"));
+		const FText Summary = FText::Format(LOCTEXT("DesignPreview",
+			"{0}\n{1}\n{2} changes, {3} conflicts. Full details in the Output Log.\n{4}"),
+			FText::FromString(Report.DuiFile), FText::FromString(Report.Map.Summarize()),
+			FText::AsNumber(Report.Merge.Changes.Num()), FText::AsNumber(Report.Merge.Conflicts.Num()), FText::FromString(Rows.Left(900)));
+		if (Report.Merge.Conflicts.IsEmpty())
+		{
+			if (FMessageDialog::Open(EAppMsgType::OkCancel, Summary) != EAppReturnType::Ok) { return; }
+		}
+		else
+		{
+			const EAppReturnType::Type Answer = FMessageDialog::Open(EAppMsgType::YesNoCancel,
+				FText::Format(LOCTEXT("ResolveDesignConflicts",
+					"{0}\n\nKeep local edits? Yes keeps them. No takes the incoming design. Both preserve bindings. Cancel writes nothing."), Summary));
+			if (Answer == EAppReturnType::Cancel) { return; }
+			if (Answer == EAppReturnType::No) { Policy = EDreamDesignMergePolicy::TakeDesign; }
+		}
+		Run(false, Policy, Report);
+		Notify(Report);
+	}
+
 	void ImportInto(const FString& InFolder)
 	{
 		IDesktopPlatform* Desktop = FDesktopPlatformModule::Get();
@@ -58,9 +91,12 @@ namespace DreamGUIPsdModuleLocal
 			FDreamPsdImportRequest Request;
 			Request.SourceFile = FPaths::ConvertRelativePathToFull(File);
 			Request.AssetFolder = InFolder;
-			FDreamPsdImportReport Report;
-			DreamPsdImporter::Import(Request, Report);
-			Notify(Report);
+			Preview([&Request](bool bDryRun, EDreamDesignMergePolicy Policy, FDreamPsdImportReport& Report)
+			{
+				Request.bDryRun = bDryRun;
+				Request.MergePolicy = Policy;
+				return DreamPsdImporter::Import(Request, Report);
+			});
 		}
 	}
 }
@@ -116,16 +152,17 @@ private:
 				const TArray<FAssetData> Selected = Context->SelectedAssets;
 				InSection.AddMenuEntry(TEXT("ReimportLayeredDocument"),
 					LOCTEXT("ReimportLayeredDocument", "Reimport Layered Document"),
-					LOCTEXT("ReimportLayeredDocumentTip", "Import the document again into the .dui it made: the importer's lines are rewritten, everything you added is kept. Only for a Blueprint a layered document import made."),
+					LOCTEXT("ReimportLayeredDocumentTip", "Preview changes and choose how to resolve conflicts before reimporting the design."),
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateLambda([Selected]()
 					{
 						for (const FAssetData& Asset : Selected)
 						{
 							UDreamWidgetBlueprint* Blueprint = Cast<UDreamWidgetBlueprint>(Asset.GetAsset());
-							FDreamPsdImportReport Report;
-							DreamPsdImporter::Reimport(Blueprint, Report);
-							DreamGUIPsdModuleLocal::Notify(Report);
+							DreamGUIPsdModuleLocal::Preview([Blueprint](bool bDryRun, EDreamDesignMergePolicy Policy, FDreamPsdImportReport& Report)
+							{
+								return DreamPsdImporter::Reimport(Blueprint, Report, bDryRun, Policy);
+							});
 						}
 					})));
 			}));

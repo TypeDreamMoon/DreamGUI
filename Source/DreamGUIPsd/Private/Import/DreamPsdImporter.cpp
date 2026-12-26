@@ -82,6 +82,10 @@ FString FDreamPsdImportReport::ToString() const
 			Lines.Add(M.ToString());
 		}
 	}
+	for (const FString& C : Merge.Changes)
+	{
+		Lines.Add(TEXT("change: ") + C);
+	}
 	for (const FString& C : Merge.Conflicts)
 	{
 		Lines.Add(TEXT("conflict: ") + C);
@@ -255,7 +259,8 @@ bool DreamPsdImporter::Import(const FDreamPsdImportRequest& InRequest, FDreamPsd
 	if (FFileHelper::LoadFileToString(OldText, *Out.DuiFile))
 	{
 		Out.bReimport = true;
-		if (!DreamPsdDuiMerge::Merge(OldText, bHasLast ? &Last : nullptr, Out.Map.Root, Out.DuiText, Out.Merge))
+		if (!DreamPsdDuiMerge::Merge(OldText, bHasLast ? &Last : nullptr, Out.Map.Root, Out.DuiText, Out.Merge,
+			InRequest.MergePolicy.Get(EDreamDesignMergePolicy::TakeDesign)))
 		{
 			Out.Messages.Error(TEXT("the existing .dui could not be merged into; nothing was written"));
 			return false;
@@ -353,7 +358,8 @@ bool DreamPsdImporter::CanReimport(const UDreamWidgetBlueprint* InBlueprint)
 	return FPaths::FileExists(FDreamPsdImportManifest::PathFor(File));
 }
 
-bool DreamPsdImporter::Reimport(UDreamWidgetBlueprint* InBlueprint, FDreamPsdImportReport& Out)
+bool DreamPsdImporter::Reimport(UDreamWidgetBlueprint* InBlueprint, FDreamPsdImportReport& Out,
+	bool bDryRun, TOptional<EDreamDesignMergePolicy> InPolicy)
 {
 	Out = FDreamPsdImportReport();
 	if (!CanReimport(InBlueprint))
@@ -375,6 +381,8 @@ bool DreamPsdImporter::Reimport(UDreamWidgetBlueprint* InBlueprint, FDreamPsdImp
 		return false;
 	}
 	FDreamPsdImportRequest Request;
+	Request.bDryRun = bDryRun;
+	Request.MergePolicy = InPolicy;
 	Request.SourceFile = Manifest.SourceFile;
 	Request.DuiFile = File;
 	Request.BlueprintPackage = InBlueprint->GetOutermost()->GetName();

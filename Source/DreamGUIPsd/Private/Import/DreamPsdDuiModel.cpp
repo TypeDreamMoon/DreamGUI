@@ -257,7 +257,7 @@ namespace DreamPsdDuiLocal
 
 bool DreamPsdDui::IsOwnedProperty(const FString& InType, const FString& InName)
 {
-	return DreamPsdDuiLocal::WidgetProperties().Contains(InName) || DreamPsdDuiLocal::VisualProperties(InType).Contains(InName);
+	return InName.StartsWith(TEXT("@slot ")) || DreamPsdDuiLocal::WidgetProperties().Contains(InName) || DreamPsdDuiLocal::VisualProperties(InType).Contains(InName);
 }
 
 bool DreamPsdDui::IsOwnedComponent(const FString& InClassName)
@@ -310,6 +310,11 @@ FString DreamPsdDui::PrintNode(const FDreamPsdDuiNode& InNode, int32 InDepth)
 	return Out;
 }
 
+FString DreamPsdDui::Declaration(const FString& InKey, const FString& InBody)
+{
+	return TEXT("// import ") + InKey + TEXT("\n") + InBody + TEXT("\n// end import ") + InKey + TEXT("\n");
+}
+
 FString DreamPsdDui::Print(const FDreamPsdDuiNode& InRoot, const FString& InClassPath, const FString& InSourceName)
 {
 	FString Out;
@@ -321,6 +326,10 @@ FString DreamPsdDui::Print(const FDreamPsdDuiNode& InRoot, const FString& InClas
 		Out += FString::Printf(TEXT("class %s\n"), *InClassPath);
 	}
 	Out += TEXT("\n");
+	for (const auto& Pair : InRoot.Declarations)
+	{
+		Out += Declaration(Pair.Key, Pair.Value);
+	}
 	Out += PrintNode(InRoot, 0);
 	return Out;
 }
