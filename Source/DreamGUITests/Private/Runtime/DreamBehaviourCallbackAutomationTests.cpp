@@ -4,7 +4,10 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Core/Components/DreamCanvas.h"
+#include "Core/Components/DreamVisual.h"
 #include "Core/Components/DreamWidget.h"
+#include "Interaction/UIButton.h"
 #include "Core/DreamUIManager.h"
 #include "Driver/DreamDriverRig.h"
 #include "DreamBehaviourCallbackTestTypes.h"
@@ -99,6 +102,85 @@ bool FDreamBehaviourCallbacksSubclassTest::RunTest(const FString& Parameters)
 	Rig.PumpFrames(1);
 	TestEqual(TEXT("A move of its widget reached it once"), Slot->TransformChangedCount, MovesBefore + 1);
 	TestEqual(TEXT("And it ticked again"), Slot->TickCount, 2);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamBehaviourOrderedRegistrationTest,
+	"DreamGUI.Behaviour.Registration.LargeCanvasKeepsVisualRowsAndSelectionOrder",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamBehaviourOrderedRegistrationTest::RunTest(const FString& Parameters)
+{
+	FDreamDriverRig Rig = FDreamDriverRig::Headless(DreamBehaviourCallbackTestLocal::ViewportSize);
+	Rig.BindTest(this);
+	if (!TestTrue(TEXT("The headless rig came up"), Rig.IsUsable())) return false;
+	auto* Manager = UDreamUIManagerWorldSubsystem::GetInstance(Rig.GetWorld());
+	if (!TestNotNull(TEXT("The manager exists"), Manager)) return false;
+	const int32 InitialButtons = Manager->GetAllSelectableArray().Num();
+	for (int32 Pass = 0; Pass < 2; ++Pass)
+	{
+		TArray<UDreamWidget*> Children;
+		TArray<UUIButton*> Buttons;
+		for (int32 I = 0; I < 96; ++I)
+		{
+			auto* Child = Rig.MakeWidget(TEXT("Entry"), nullptr, FVector2D(12, 12));
+			if (!Child || !Child->GetVisual() || !Child->GetRenderCanvas()) return false;
+			Children.Add(Child);
+			auto* Button = Child->AddComponent<UUIButton>();
+			if (!TestNotNull(TEXT("The button registered"), Button)) return false;
+			Buttons.Add(Button);
+		}
+		auto* Canvas = Children[0]->GetRenderCanvas();
+		const int32 Count = Canvas->GetVisualArray().Num();
+		auto* First = Children[0]->GetVisual();
+		auto* Picked = Children[41]->GetVisual();
+		auto* Last = Children.Last()->GetVisual();
+		const int32 FirstRow = First->GetWidgetPropertyDataStartPosition();
+		TestTrue(TEXT("The first visual has a row"), FirstRow >= 0);
+		Canvas->RegisterVisual(First);
+		Canvas->RegisterVisual(Last);
+		UDreamUIManagerWorldSubsystem::AddSelectable(Buttons[0]);
+		TestEqual(TEXT("The first row is still in use"), First->GetWidgetPropertyDataStartPosition(), FirstRow);
+		TestEqual(TEXT("Repeated registration does not append visuals"), Canvas->GetVisualArray().Num(), Count);
+		TestEqual(TEXT("Each button occurs once"), Manager->GetAllSelectableArray().Num(), InitialButtons + Buttons.Num());
+
+		Canvas->UnregisterVisual(Picked);
+		UDreamUIManagerWorldSubsystem::RemoveSelectable(Buttons[41]);
+		TestFalse(TEXT("A removed visual returns its row"), Picked->IsRegisteredToCanvas());
+		TestTrue(TEXT("Visuals keep their order"), Canvas->GetVisualArray().Last() == Last);
+		TestTrue(TEXT("Navigation keeps its order"), Manager->GetAllSelectableArray()[InitialButtons + 41].Get() == Buttons[42]);
+		Canvas->RegisterVisual(Picked);
+		UDreamUIManagerWorldSubsystem::AddSelectable(Buttons[41]);
+		TestTrue(TEXT("The visual can rejoin at the back"), Canvas->GetVisualArray().Last() == Picked && Picked->IsRegisteredToCanvas());
+		TestTrue(TEXT("The button can rejoin at the back"), Manager->GetAllSelectableArray().Last().Get() == Buttons[41]);
+		for (auto* Child : Children) Child->DestroyWidget();
+		TestEqual(TEXT("No orphaned visual"), Canvas->GetVisualArray().Num(), Count - Children.Num());
+		TestEqual(TEXT("No orphaned button"), Manager->GetAllSelectableArray().Num(), InitialButtons);
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamBehaviourRequeueBeforeStartTest,
+	"DreamGUI.Behaviour.Registration.ReenablingBeforeFirstFrameQueuesOneStart",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamBehaviourRequeueBeforeStartTest::RunTest(const FString& Parameters)
+{
+	FDreamDriverRig Rig = FDreamDriverRig::Headless(DreamBehaviourCallbackTestLocal::ViewportSize);
+	Rig.BindTest(this);
+	if (!TestTrue(TEXT("The headless rig came up"), Rig.IsUsable())) return false;
+	auto* Child = Rig.MakeWidget(TEXT("Fresh"), nullptr, FVector2D(40, 40));
+	if (!TestNotNull(TEXT("A live widget"), Child)) return false;
+	auto* Slot = Child->AddComponent<UDreamCountingNamedSlot>();
+	if (!TestNotNull(TEXT("A slot waiting for Start"), Slot)) return false;
+	Child->SetWidgetActive(false);
+	Child->SetWidgetActive(true);
+	Rig.PumpFrames(1);
+	TestEqual(TEXT("Requeued once"), Slot->TickCount, 1);
+	Rig.PumpFrames(1);
+	TestEqual(TEXT("Still only one tick per frame"), Slot->TickCount, 2);
 	return true;
 }
 
