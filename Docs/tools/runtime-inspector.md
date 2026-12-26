@@ -29,6 +29,14 @@ parent. It does not send a click, create a pointer, or redo a trace at a guessed
 When the game is paused the last processed hit can be older than the visible cursor. A missed ray clears it.
 The inspector works independently of recording. Shipping builds omit the command, shortcut and JSON writer. Calls to export a capture return false.
 
+## Follow a gamepad action
+
+On **Events**, look for `Action.<row name>` and pointer `-1`. The target is the winning scope's widget,
+or empty for a global binding. The handler is the callback receiver. An action can begin a hold and then
+be canceled on release without executing. The focused control receives a key before named actions.
+A consumed focus route explains why the action never ran. Key entries record only down or up.
+The trace does not store physical key names, typed characters or action display text.
+
 ## Find the source in PIE
 
 A pick opens **DreamUI Inspector** on the picked world and selects the widget in its hierarchy and details.

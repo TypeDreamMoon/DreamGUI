@@ -2,6 +2,7 @@
 
 #include "Interaction/DreamUIActionRouter.h"
 #include "Core/DreamUIManager.h"
+#include "Core/DreamUIProfiler.h"
 #include "Interaction/DreamUINavigationScope.h"
 #include "Interaction/DreamUINavigationStack.h"
 #include "Core/Components/DreamWidget.h"
@@ -113,6 +114,9 @@ FDreamUIActionHandle UDreamUIActionRouter::RegisterAction(UDreamUINavigationScop
 	// A copy of the row, not a pointer into the table: a binding outlives any particular lookup, and a
 	// table reloaded underneath a live screen would otherwise leave dangling rows.
 	Entry.Action = *Row;
+#if !UE_BUILD_SHIPPING
+	Entry.ActionRow = InAction.RowName;
+#endif
 	Entry.Callback = InCallback;
 	// And-ed, never or-ed: the action decides whether it is the sort of thing a player is told about,
 	// and one caller must not be able to advertise an action the designer marked hidden.
@@ -158,8 +162,23 @@ void UDreamUIActionRouter::UnregisterScope(UDreamUINavigationScope* InScope)
 	}
 }
 
+void UDreamUIActionRouter::TraceAction(const FBindingEntry& Entry, const TCHAR* Stage) const
+{
+#if !UE_BUILD_SHIPPING
+	if (!FDreamUIProfiler::IsRecording() || FDreamUIProfiler::GetWorld() != GetWorld()) return;
+	const auto* Scope = Entry.Scope.Get();
+	// Record a configured action identity only. A player may be typing in a
+	// different control, so never append the key, character or display text.
+	const FString Name = FString::Printf(TEXT("Action.%s"), *Entry.ActionRow.ToString());
+	FDreamUIProfiler::TraceInput(GetWorld(), Entry.UserIndex, INDEX_NONE, Stage, *Name,
+		Scope ? Scope->GetWidget() : nullptr, Entry.Callback.GetUObject());
+#endif
+}
+
 void UDreamUIActionRouter::Execute(FBindingEntry& InEntry)
 {
+	// A callback may withdraw the binding, change screens or start a new recording.
+	TraceAction(InEntry, InEntry.Callback.IsBound() ? TEXT("Executed") : TEXT("Unbound"));
 	InEntry.Callback.ExecuteIfBound();
 }
 
@@ -227,7 +246,11 @@ bool UDreamUIActionRouter::DispatchKeyToFocusedWidget(int32 InUserIndex, const F
 	EventData->bCtrlDown = bCtrlDown;
 	EventData->bAltDown = bAltDown;
 	EventData->bCmdDown = bCmdDown;
-	return DreamUIKeyDispatch::DispatchBubbling(Focused, EventData);
+	const uint64 Ticket = FDreamUIProfiler::TraceInput(GetWorld(), InUserIndex, INDEX_NONE,
+		TEXT("Focus route"), bPressed ? TEXT("KeyDown") : TEXT("KeyUp"), Focused);
+	const bool bHandled = DreamUIKeyDispatch::DispatchBubbling(Focused, EventData);
+	if (bHandled && Ticket) FDreamUIProfiler::MarkConsumed(Ticket);
+	return bHandled;
 }
 
 bool UDreamUIActionRouter::HandleKey(int32 InUserIndex, const FKey& InKey, bool bPressed)
@@ -351,6 +374,7 @@ bool UDreamUIActionRouter::HandleKeyWithModifiers(int32 InUserIndex, const FKey&
 		{
 			// Letting go before the threshold is a cancel, not a fire.
 			const bool bWasHolding = Entry->bHeld && Entry->Action.HoldTime > 0.0f;
+			if (bWasHolding && !Entry->bHoldFired) TraceAction(*Entry, TEXT("Hold canceled"));
 			Entry->bHeld = false;
 			Entry->HeldSeconds = 0.0f;
 			Entry->bHoldFired = false;
@@ -449,6 +473,7 @@ bool UDreamUIActionRouter::HandleKeyWithModifiers(int32 InUserIndex, const FKey&
 				Execute(Entry);
 				return true;
 			}
+			TraceAction(Entry, TEXT("Hold started"));
 			Entry.bHeld = true;
 			Entry.HeldSeconds = 0.0f;
 			Entry.bHoldFired = false;

@@ -166,6 +166,9 @@ private:
 		int32 UserIndex = 0;
 		TWeakObjectPtr<UDreamUINavigationScope> Scope;
 		FDreamUIInputActionData Action;
+#if !UE_BUILD_SHIPPING
+		FName ActionRow;
+#endif
 		FDreamUIActionExecutedDelegate Callback;
 		bool bDisplayInActionBar = true;
 
@@ -226,5 +229,6 @@ private:
 		bool bShiftDown, bool bCtrlDown, bool bAltDown, bool bCmdDown);
 	FBindingEntry* FindBinding(const FDreamUIActionHandle& InHandle);
 	const FBindingEntry* FindBinding(const FDreamUIActionHandle& InHandle)const;
-	static void Execute(FBindingEntry& InEntry);
+	void TraceAction(const FBindingEntry& Entry, const TCHAR* Stage) const;
+	void Execute(FBindingEntry& InEntry);
 };
