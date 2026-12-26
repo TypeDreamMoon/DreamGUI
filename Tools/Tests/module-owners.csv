@@ -1,4 +1,9 @@
 path,module,reason
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerPanel.cpp,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerPanel.h,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerCharts.cpp,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerCharts.h,DreamGUIEditor,profiler history and spatial heatmaps
+Source/DreamGUIEditor/Private/Profiler/DreamProfilerRows.h,DreamGUIEditor,profiler history and spatial heatmaps
 Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesignerAutomationTests.cpp,DreamGUIEditor,designer commands and viewport tests
 Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesigner.cpp,DreamGUIEditor,spatial arrangement controls
 Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesigner.h,DreamGUIEditor,spatial arrangement controls
