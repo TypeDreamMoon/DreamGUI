@@ -1,4 +1,33 @@
 path,module,reason
+Source/DreamGUI/Private/Animation/DreamMotion.cpp,DreamGUI,widget motion and projection
+Source/DreamGUI/Private/Core/DreamVisualState.cpp,DreamGUI,visual state groups and source editing
+Source/DreamGUI/Private/Core/Text/DreamGlyphPack.cpp,DreamGUI,offline glyph packs and text layout
+Source/DreamGUI/Public/Animation/DreamMotion.h,DreamGUI,widget motion and projection
+Source/DreamGUI/Public/Core/DreamVisualState.h,DreamGUI,visual state groups and source editing
+Source/DreamGUI/Public/Core/Text/DreamGlyphPack.h,DreamGUI,offline glyph packs and text layout
+Source/DreamGUIEditor/Private/Commandlets/DreamGlyphBakeCommandlet.cpp,DreamGUIEditor,offline glyph packs and text layout
+Source/DreamGUIEditor/Private/Commandlets/DreamGlyphBakeCommandlet.h,DreamGUIEditor,offline glyph packs and text layout
+Source/DreamGUIEditor/Private/Designer/SDreamVisualStates.cpp,DreamGUIEditor,visual state groups and source editing
+Source/DreamGUIEditor/Private/Designer/SDreamVisualStates.h,DreamGUIEditor,visual state groups and source editing
+Source/DreamGUIEditor/Private/Studio/DreamComponentStudio.cpp,DreamGUIEditor,component preview and visual comparisons
+Source/DreamGUIEditor/Private/Studio/DreamComponentStudio.h,DreamGUIEditor,component preview and visual comparisons
+Source/DreamGUIEditor/Private/Studio/DreamStudioPreview.cpp,DreamGUIEditor,component preview and visual comparisons
+Source/DreamGUIEditor/Private/Studio/DreamStudioSnapshots.cpp,DreamGUIEditor,component preview and visual comparisons
+Source/DreamGUIEditor/Private/Text/DreamUIVisualStateWriteBack.cpp,DreamGUIEditor,visual state groups and source editing
+Source/DreamGUIEditor/Public/Text/DreamUIVisualStateWriteBack.h,DreamGUIEditor,visual state groups and source editing
+Source/DreamGUIExtensions/Private/Extensions/DreamSmartWorldComponent.cpp,DreamGUIExtensions,adaptive world marker routing
+Source/DreamGUIExtensions/Public/Extensions/DreamSmartWorldComponent.h,DreamGUIExtensions,adaptive world marker routing
+Source/DreamGUIInput/Private/Event/DreamUIInspector.cpp,DreamGUIInput,runtime pointer picking
+Source/DreamGUIInput/Public/Event/DreamUIInspector.h,DreamGUIInput,runtime pointer picking
+Source/DreamGUIPsd/Private/Import/DreamFigmaMapper.cpp,DreamGUIPsd,offline design import
+Source/DreamGUIPsd/Public/Import/DreamFigmaMapper.h,DreamGUIPsd,offline design import
+Source/DreamGUITests/Private/Editor/DreamComponentStudioAutomationTests.cpp,DreamGUITests,component preview and visual comparisons
+Source/DreamGUITests/Private/Psd/DreamFigmaAutomationTests.cpp,DreamGUITests,offline design import
+Source/DreamGUITests/Private/Runtime/DreamGlyphPackAutomationTests.cpp,DreamGUITests,offline glyph packs and text layout
+Source/DreamGUITests/Private/Runtime/DreamMotionAutomationTests.cpp,DreamGUITests,widget motion and projection
+Source/DreamGUITests/Private/Runtime/DreamSmartWorldAutomationTests.cpp,DreamGUITests,adaptive world marker routing
+Source/DreamGUITests/Private/Runtime/DreamTextProductionAutomationTests.cpp,DreamGUITests,offline glyph packs and text layout
+Source/DreamGUITests/Private/Runtime/DreamVisualStateAutomationTests.cpp,DreamGUITests,visual state groups and source editing
 Source/DreamGUITests/Private/Runtime/DreamTextFirstFrameAutomationTests.cpp,DreamGUITests,first-draw font atlas and widget regression tests
 Source/DreamGUITests/Private/RHI/DreamTextFirstFramePixelTests.cpp,DreamGUITests,first submitted text frame on a render target
 Source/DreamGUIExtensions/Private/Extensions/DreamSpatialAnchorQuery.h,DreamGUIExtensions,short-lived native mesh queries
