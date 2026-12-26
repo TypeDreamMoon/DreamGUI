@@ -1,4 +1,9 @@
 path,module,reason
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesigner.cpp,DreamGUIEditor,spatial arrangement controls
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialDesigner.h,DreamGUIEditor,spatial arrangement controls
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialVisualizer.cpp,DreamGUIEditor,spatial viewport tools
+Source/DreamGUIEditor/Private/Spatial/DreamSpatialVisualizer.h,DreamGUIEditor,spatial viewport tools
+Source/DreamGUIEditor/Private/Spatial/SDreamSpatialDesigner.cpp,DreamGUIEditor,spatial arrangement controls
 Source/DreamGUITests/Private/Runtime/DreamUIProfilerAutomationTests.cpp,DreamGUITests,profile sessions and recorded metrics
 Source/DreamGUITests/Private/Runtime/DreamSpatialAnchorAutomationTests.cpp,DreamGUITests,surface hit and bone transform tests
 Source/DreamGUITests/Private/Runtime/DreamSpatialCalloutAutomationTests.cpp,DreamGUITests,label solver regression coverage
