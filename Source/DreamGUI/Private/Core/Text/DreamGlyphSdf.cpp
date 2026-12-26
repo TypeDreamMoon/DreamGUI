@@ -6,7 +6,6 @@
 #include <ft2build.h>
 #include FT_FREETYPE_H
 #include FT_OUTLINE_H
-#include "Utils/sdf/sdf.h"
 
 // The plugin's own copy of msdfgen, as the single source file that is meant to be included into one
 // translation unit -- the same shape SlateCore and the engine's SVGDistanceField module compile. A
@@ -208,6 +207,59 @@ namespace DreamGlyphSdfLocal
 		return true;
 	}
 
+	// The first pass only needs the signed distance near a stroke. Seed the
+	// antialiased contour from FreeType's coverage, then propagate its distance
+	// with two chamfer sweeps. Keep the outline's sign even where a stem is
+	// just one pixel wide. The worker supplies exact corner distances later.
+	void MakePreviewField(TArray<uint8>& Mask, int32 Width, int32 Height, float Spread)
+	{
+		const float Texel = 127.5f / Spread;
+		const int32 Axis = FMath::Clamp(FMath::RoundToInt(Texel), 1, 127);
+		const int32 Diagonal = FMath::Clamp(FMath::RoundToInt(Texel * 1.41421356f), 1, 180);
+		for (uint8& Sample : Mask)
+		{
+			if (Sample != 0 && Sample != 255)
+			{
+				const float Distance = (float(Sample) - 127.5f) / 255.f;
+				// Match the byte conversion of the bitmap-derived distance field.
+				Sample = uint8(FMath::Clamp(127.5f + Distance * Texel, 0.f, 255.f));
+			}
+		}
+		// Across a hard black/white boundary the edge is halfway between two
+		// pixel centres. Clamp the contribution from the opposite side there.
+		const auto Sweep = [Axis, Diagonal, Width, Height](uint8* Row, int32 Step)
+		{
+			const int32 Pitch = Width * Step;
+			for (int32 Y = 1; Y < Height - 1; ++Y, Row += Pitch)
+			{
+				uint8* P = Row;
+				for (int32 X = 1; X < Width - 1; ++X, P += Step)
+				{
+					const int32 Current = P[0];
+					const int32 A = P[-Step], B = P[-Pitch];
+					const int32 C = P[-Pitch - Step], D = P[-Pitch + Step];
+					if (Current < 128)
+					{
+						const int32 Nearest = FMath::Min(127 - Axis / 2, FMath::Max(A, B) - Axis);
+						const int32 Corner = FMath::Min(127 - Diagonal / 2, FMath::Max(C, D) - Diagonal);
+						P[0] = uint8(FMath::Max3(Current, Nearest, Corner));
+					}
+					else
+					{
+						const int32 Nearest = FMath::Max(128 + Axis / 2, FMath::Min(A, B) + Axis);
+						const int32 Corner = FMath::Max(128 + Diagonal / 2, FMath::Min(C, D) + Diagonal);
+						P[0] = uint8(FMath::Min3(Current, Nearest, Corner));
+					}
+				}
+			}
+		};
+		if (Width > 2 && Height > 2)
+		{
+			Sweep(Mask.GetData() + Width + 1, 1);
+			Sweep(Mask.GetData() + Mask.Num() - Width - 2, -1);
+		}
+	}
+
 	bool Load(FT_Face Face, uint32 Index, float Em, float Bold, double& Scale, float& Advance)
 	{
 		if (!Face || !Face->units_per_EM || !(Em > 0.0f) || !FMath::IsFinite(Em)
@@ -274,10 +326,7 @@ bool FDreamGlyphSdf::GeneratePreview(FT_FaceRec_* Face, uint32 GlyphIndex, float
 
 	// The regular field shader reads median RGB for the face and A for
 	// effects. A scalar field in all four channels works for both paths.
-	TArray<uint8> Temp;
-	Temp.SetNumUninitialized(Count * sizeof(float) * 3);
-	sdfBuildDistanceFieldNoAlloc(Mask.GetData(), Out.Width, SpreadPixels, Mask.GetData(),
-		Out.Width, Out.Height, Out.Width, Temp.GetData());
+	DreamGlyphSdfLocal::MakePreviewField(Mask, Out.Width, Out.Height, SpreadPixels);
 	Out.Pixels.SetNumUninitialized(Count * 4);
 	for (int32 I = 0; I < Count; ++I)
 	{

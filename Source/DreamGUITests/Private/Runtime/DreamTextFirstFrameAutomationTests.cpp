@@ -124,7 +124,7 @@ bool FDreamTextFirstFrameShapeTest::RunTest(const FString&)
 				UnionCount += A || B;
 			}
 			TestTrue(TEXT("all channels usable for both face and effects"), bScalar);
-			TestTrue(FString::Printf(TEXT("the same strokes face the right way (%d / %d)"), Intersection, UnionCount),
+			TestTrue(FString::Printf(TEXT("U+%04X, bold %.1f: matching ink (%d / %d)"), Code, Bold, Intersection, UnionCount),
 				UnionCount > 50 && Intersection >= UnionCount * .90);
 		}
 	}
