@@ -158,4 +158,25 @@ bool FDreamCanvasRendererFlagOnlyMaterialTest::RunTest(const FString& Parameters
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamResidentSettingTest,
+	"DreamGUI.Canvas.ResidentSettingsFollowTheConfiguredAsset",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamResidentSettingTest::RunTest(const FString& Parameters)
+{
+	auto* White = FDreamUIUtils::GetDefaultWhiteTexture();
+	if (!TestNotNull(TEXT("Loaded the configured white texture"), White))return false;
+	TSoftObjectPtr<UTexture2D> Setting(White);
+	const TCHAR* Name = TEXT("TestCanvasTexture");
+	TestTrue(TEXT("A resident asset is reused"), UDreamGUISettings::LoadSetting(Setting, Name) == White);
+	auto* Other = NewObject<UTexture2D>();
+	Setting = Other;
+	TestTrue(TEXT("Changing the setting selects another asset"), UDreamGUISettings::LoadSetting(Setting, Name) == Other);
+	Setting.Reset();
+	AddExpectedMessagePlain(TEXT("'TestCanvasTexture' is not set"), ELogVerbosity::Warning, EAutomationExpectedMessageFlags::Contains, 1);
+	TestNull(TEXT("Clearing the path leaves no prior choice"), UDreamGUISettings::LoadSetting(Setting, Name));
+	return true;
+}
+
 #endif

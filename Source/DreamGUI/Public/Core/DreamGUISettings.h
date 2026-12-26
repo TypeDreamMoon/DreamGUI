@@ -544,6 +544,19 @@ public:
 	template<typename T>
 	static T* LoadSetting(const TSoftObjectPtr<T>& Soft, const TCHAR* PropertyName)
 	{
+		// A large page asks for the same white texture and rectangle data per
+		// widget. Use the setting's own weak reference once loading is complete.
+		// A changed path, a collected asset or an unfinished load still goes
+		// through the loader and its diagnostics.
+		if (IsInGameThread())
+		{
+			T* Ready = Soft.Get();
+			if (IsValid(Ready) && !Ready->HasAnyFlags(RF_NeedLoad | RF_NeedPostLoad | RF_NeedPostLoadSubobjects | RF_WillBeLoaded)
+				&& !Ready->HasAnyInternalFlags(EInternalObjectFlags_AsyncLoading))
+			{
+				return Ready;
+			}
+		}
 		return Cast<T>(LoadSetting(Soft.ToSoftObjectPath(), PropertyName));
 	}
 
