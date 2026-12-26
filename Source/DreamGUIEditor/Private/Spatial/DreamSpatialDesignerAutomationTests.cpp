@@ -19,6 +19,8 @@
 #include "Engine/StaticMesh.h"
 #include "UObject/Package.h"
 #include "Editor.h"
+#include "EditorViewportClient.h"
+#include "PreviewScene.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Layout/Children.h"
 #include "Misc/Paths.h"
@@ -135,6 +137,17 @@ bool FDreamSpatialDesignerDragTest::RunTest(const FString&)
 	FVector Location;
 	if (!TestTrue(TEXT("selected zone has a widget"), Visualizer.GetWidgetLocation(nullptr, Location))) return false;
 	TestTrue(TEXT("widget begins at component"), Location.Equals(Start.GetLocation()));
+	{
+		FPreviewScene Preview(FPreviewScene::ConstructionValues().SetCreatePhysicsScene(false).ShouldSimulatePhysics(false));
+		FEditorViewportClient AssetClient(nullptr, &Preview);
+		FVector Delta(15, 0, 0), Scale = FVector::ZeroVector;
+		FRotator Rotation(0, 15, 0);
+		FMatrix CoordinateSystem = FMatrix::Identity;
+		TestFalse(TEXT("asset viewport keeps its own widget"), Visualizer.GetWidgetLocation(&AssetClient, Location));
+		TestFalse(TEXT("asset viewport keeps its own coordinates"), Visualizer.GetCustomInputCoordinateSystem(&AssetClient, CoordinateSystem));
+		TestFalse(TEXT("asset drag passes through"), Visualizer.HandleInputDelta(&AssetClient, nullptr, Delta, Rotation, Scale));
+		TestTrue(TEXT("asset drag leaves zone untouched"), Visualizer.GetWidgetLocation(nullptr, Location) && Location.Equals(Start.GetLocation()));
+	}
 	const int32 Before = GEditor->Trans->GetQueueLength() - GEditor->Trans->GetUndoCount();
 	{
 		const FScopedTransaction Transaction(NSLOCTEXT("DreamSpatialDesignerTest", "Drag", "Move test zone"));

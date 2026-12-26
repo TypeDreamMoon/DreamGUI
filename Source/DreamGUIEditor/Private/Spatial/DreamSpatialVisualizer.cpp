@@ -270,8 +270,12 @@ namespace DreamSpatialDesigner
 		GUnrealEd->ComponentVisManager.SetActiveComponentVis(GCurrentLevelEditingViewportClient, Self);
 	}
 
-	bool FSpatialVisualizer::VisProxyHandleClick(FEditorViewportClient*, HComponentVisProxy* Proxy, const FViewportClick& Click)
+	// The component visualizer manager also forwards input from asset editor viewports.
+	// A selection in the level must never borrow an asset designer's camera or drag.
+	bool FSpatialVisualizer::VisProxyHandleClick(FEditorViewportClient* Client, HComponentVisProxy* Proxy, const FViewportClick& Click)
 	{
+		if (Client && !Client->IsLevelEditorClient()) return false;
+		if (!Proxy) return false;
 		if (!Proxy->IsA(HSpatialPanelProxy::StaticGetType()) || Click.GetKey() != EKeys::LeftMouseButton)
 		{
 			return false;
@@ -286,8 +290,9 @@ namespace DreamSpatialDesigner
 		return true;
 	}
 
-	bool FSpatialVisualizer::GetWidgetLocation(const FEditorViewportClient*, FVector& OutLocation) const
+	bool FSpatialVisualizer::GetWidgetLocation(const FEditorViewportClient* Client, FVector& OutLocation) const
 	{
+		if (Client && !Client->IsLevelEditorClient()) return false;
 		FPanelFrame Frame;
 		if (!SelectedFrame(Frame))
 		{
@@ -297,8 +302,9 @@ namespace DreamSpatialDesigner
 		return true;
 	}
 
-	bool FSpatialVisualizer::GetCustomInputCoordinateSystem(const FEditorViewportClient*, FMatrix& OutMatrix) const
+	bool FSpatialVisualizer::GetCustomInputCoordinateSystem(const FEditorViewportClient* Client, FMatrix& OutMatrix) const
 	{
+		if (Client && !Client->IsLevelEditorClient()) return false;
 		FPanelFrame Frame;
 		if (!SelectedFrame(Frame))
 		{
@@ -327,8 +333,9 @@ namespace DreamSpatialDesigner
 		return true;
 	}
 
-	bool FSpatialVisualizer::HandleInputDelta(FEditorViewportClient*, FViewport*, FVector& Drag, FRotator& Rotation, FVector& Scale)
+	bool FSpatialVisualizer::HandleInputDelta(FEditorViewportClient* Client, FViewport*, FVector& Drag, FRotator& Rotation, FVector& Scale)
 	{
+		if (Client && !Client->IsLevelEditorClient()) return false;
 		auto* Component = Spatial();
 		if (!Component || Selection.Index == INDEX_NONE)
 		{
@@ -358,8 +365,9 @@ namespace DreamSpatialDesigner
 		return true;
 	}
 
-	void FSpatialVisualizer::TrackingStopped(FEditorViewportClient*, bool)
+	void FSpatialVisualizer::TrackingStopped(FEditorViewportClient* Client, bool)
 	{
+		if (Client && !Client->IsLevelEditorClient()) return;
 		if (bDragging)
 		{
 			bDragging = false;
@@ -370,8 +378,9 @@ namespace DreamSpatialDesigner
 		}
 	}
 
-	bool FSpatialVisualizer::HandleModifiedClick(FEditorViewportClient*, HHitProxy*, const FViewportClick& Click)
+	bool FSpatialVisualizer::HandleModifiedClick(FEditorViewportClient* Client, HHitProxy*, const FViewportClick& Click)
 	{
+		if (Client && !Client->IsLevelEditorClient()) return false;
 		return Click.GetKey() == EKeys::LeftMouseButton && Click.IsControlDown() && !Click.IsAltDown()
 			&& SnapToSurface(Click.GetOrigin(), Click.GetDirection(), Click.IsShiftDown());
 	}
