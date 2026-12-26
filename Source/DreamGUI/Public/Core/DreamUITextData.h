@@ -734,6 +734,10 @@ public:
 private:
 	/** The state the next layout goes through, made or let go of as the opt-in says; null for a layout that keeps nothing. */
 	FDreamTextLayoutState* PrepareIncrementalState();
+	void LayoutDigitEdit();
+	/** Allocated only once a short, plain label changes digits. MarkDirty can release it during a glyph fetch. */
+	TSharedPtr<struct FDreamTextDigitLayout> DigitLayout;
+	bool bDigitEdit = false;
 
 	TUniquePtr<FDreamTextLayoutInput> Input;
 	TUniquePtr<FDreamTextDisplayList> DisplayList;

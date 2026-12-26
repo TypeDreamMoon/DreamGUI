@@ -284,10 +284,34 @@ FDreamUITextGeometryCache::FDreamUITextGeometryCache()
 
 FDreamUITextGeometryCache::~FDreamUITextGeometryCache() = default;
 
+// Only decimal replacements, including those in formatted labels. The layout still
+// shapes the whole string, since even ASCII digits can kern or form ligatures.
+static bool IsDreamTextDigitEdit(const FDreamTextLayoutInput& Previous, const FDreamTextLayoutInput& Next)
+{
+	const int32 Length = Next.Content.Len();
+	if (Length == 0 || Length > 128 || Length != Previous.Content.Len() || Next.bRichText || Next.bVerticalText
+		|| Next.bUnderline || Next.bStrikethrough || Next.FontStyle != EDreamUITextFontStyle::None
+		|| Next.FontSpace.X != 0.0f || Next.FlowDirection == EDreamTextFlowDirection::RightToLeft
+		|| Next.ParagraphHAlign == EDreamUITextParagraphHorizontalAlign::Justify
+		|| (Next.OverflowType != EDreamUITextOverflowType::HorizontalOverflow && Next.OverflowType != EDreamUITextOverflowType::VerticalOverflow))
+	{
+		return false;
+	}
+	for (int32 i = 0; i < Length; ++i)
+	{
+		const TCHAR A = Previous.Content[i];
+		const TCHAR B = Next.Content[i];
+		if (B < ' ' || B > '~' || (A != B && (A < '0' || A > '9' || B < '0' || B > '9')))return false;
+	}
+	return Previous.HasSameLayoutSettings(Next);
+}
+
 bool FDreamUITextGeometryCache::SetLayoutInput(const FDreamTextLayoutInput& InInput)
 {
 	if (*Input != InInput)
 	{
+		bDigitEdit = !bIsDirty && !bIncrementalLayoutRequested && !DisplayList->bHasPendingGlyphs
+			&& IsDreamTextDigitEdit(*Input, InInput);
 		*Input = InInput;
 		bIsDirty = true;
 	}
@@ -309,6 +333,8 @@ const FDreamTextLayoutInput& FDreamUITextGeometryCache::GetLayoutInput() const
 void FDreamUITextGeometryCache::MarkDirty()
 {
 	bIsDirty = true;
+	bDigitEdit = false;
+	DigitLayout.Reset();
 	BestFitKey.Reset();
 	// What changed underneath an unchanged input -- glyphs that landed, an atlas refilled, a style asset edited in place --
 	// may be in what the last layout kept: it goes, and the next layout starts from nothing.
@@ -345,7 +371,17 @@ bool FDreamUITextGeometryCache::EnsureLayout()
 	bIsDirty = false;
 	LayoutRunCount++;
 	TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_TextLayout);
-	FDreamTextLayoutEngine::Layout(*Input, *DisplayList, PrepareIncrementalState());
+	FDreamTextLayoutState* State = PrepareIncrementalState();
+	if (bDigitEdit && !State && FDreamTextLayoutEngine::IsIncrementalLayoutEnabled())
+	{
+		LayoutDigitEdit();
+	}
+	else
+	{
+		DigitLayout.Reset();
+		FDreamTextLayoutEngine::Layout(*Input, *DisplayList, State);
+	}
+	bDigitEdit = false;
 	LastElementCount = DisplayList->ElementCount;
 	return true;
 }

@@ -94,8 +94,12 @@ bool FDreamTextLayoutInput::operator==(const FDreamTextLayoutInput& Other) const
 	// quad is written. Nothing the layout emits depends on either. Comparing them here meant every fade
 	// -- GetFinalColor() folds the whole hierarchy's render opacity into the alpha -- re-ran rich-text
 	// parsing, shaping and line breaking on every frame of the fade.
-	return Content.Equals(Other.Content)
-		&& Width == Other.Width
+	return Content.Equals(Other.Content) && HasSameLayoutSettings(Other);
+}
+
+bool FDreamTextLayoutInput::HasSameLayoutSettings(const FDreamTextLayoutInput& Other) const
+{
+	return Width == Other.Width
 		&& Height == Other.Height
 		&& Pivot == Other.Pivot
 		&& FontSpace == Other.FontSpace
@@ -623,6 +627,14 @@ namespace DreamTextLayoutLocal
 	};
 }
 
+/** No second display list. A generation identifies the one this label still owns. */
+struct FDreamTextDigitLayout
+{
+	DreamTextLayoutLocal::FMeasureKey Key;
+	FDreamUIFontFaceIdentity Face;
+	uint64 Generation = 0;
+};
+
 /**
  * The layout a FDreamTextLayoutState keeps: the arrays of its last run, moved in whole when it ended, and what they were
  * made under. An edit seen from the content moves them out again, splices the edit's window into them and moves them back.
@@ -745,7 +757,8 @@ namespace DreamTextLayoutLocal
 		{
 		}
 
-		void Run();
+		void Run(FDreamTextDigitLayout* Digits = nullptr);
+		bool PatchedDigits() const { return bPatchedDigits; }
 		/** Allocated by column layout only. Restores the orientation of each shaped cluster. */
 		TArray<FVector2f> UprightOffsets;
 
@@ -1035,6 +1048,9 @@ namespace DreamTextLayoutLocal
 		/** The measure key, and whether the kept layout was made under it: what may be taken from it at all. */
 		void PrepareKept();
 		FMeasureKey MakeMeasureKey() const;
+		bool bPatchedDigits = false;
+		bool TryPatchDigits(FDreamTextDigitLayout& Kept);
+		void RememberDigitLayout(FDreamTextDigitLayout& Kept);
 		void Preprocess();
 		void BuildPlainText();
 		/** Sorts every element into its kind -- newline, space, tab, image, emoji, glyph -- and the text into paragraphs. */
@@ -6905,7 +6921,102 @@ namespace DreamTextLayoutLocal
 		}
 	}
 
-	void FLayoutRun::Run()
+	// At this point both inputs are printable ASCII and differ only at decimal digits.
+	// Keep the shaper in the loop. A font may change a neighbour, combine two digits,
+	// choose a fallback face or change the advance of a single "1".
+	bool FLayoutRun::TryPatchDigits(FDreamTextDigitLayout& Kept)
+	{
+		if (Kept.Generation == 0 || Kept.Generation != Out.Generation || !(Kept.Key == MeasureKey)
+			|| !(Kept.Face == Font->GetFaceIdentity(0)) || Out.Items.Num() != In.Content.Len())return false;
+
+		TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_TextLayout_Digits);
+		FStageTimer Timer(EDreamTextLayoutStage::Patch);
+		TArray<FDreamShapeElement> Elements;
+		Elements.Reserve(In.Content.Len());
+		for (int32 i = 0; i < In.Content.Len(); ++i)
+		{
+			FDreamShapeElement& E = Elements.AddDefaulted_GetRef();
+			E.Codepoint = In.Content[i];
+			E.Size = FontSize;
+		}
+		TArray<FDreamShapedRun> Runs;
+		bool bRtl = false;
+		if (!FDreamTextShaper::ShapeParagraph(Elements, MakeShapeParams({}), Runs, bRtl) || bRtl)return false;
+
+		// Do not change the live list until every glyph has passed, including quads
+		// whose fetch can request an atlas expansion or defer rasterization.
+		struct FReplacement { int32 Index; FDreamUICharData Quad; };
+		TArray<FReplacement, TInlineAllocator<8>> Replacements;
+		int32 Index = 0;
+		for (const FDreamShapedRun& Run : Runs)
+		{
+			if (Run.bRightToLeft || Run.BidiLevel != 0 || Run.FaceIndex != 0 || Run.bColorFace || Run.bSyntheticBold
+				|| Run.Size != FontSize || Run.FaceScale != 1.0f)return false;
+			for (const FDreamShapedGlyph& G : Run.Glyphs)
+			{
+				if (G.ElementIndex != Index || G.FaceIndex != 0 || G.XOffset != 0.0f || G.YOffset != 0.0f
+					|| !Out.Items.IsValidIndex(Index))return false;
+				const FDreamTextGlyphItem& Item = Out.Items[Index];
+				if (G.XAdvance != Item.AdvanceWithSpace)return false;
+				if (Item.Codepoint != Elements[Index].Codepoint)
+				{
+					if (G.GlyphIndex == 0 || Item.Kind != EDreamTextItemKind::Glyph)return false;
+					const FDreamUICharData Quad = FetchGlyphQuad(0, G.GlyphIndex, FontSize, false, false);
+					if (Quad.bPending || Quad.bColor || Quad.FaceIndex != 0 || Quad.GlyphIndex != G.GlyphIndex)return false;
+					Replacements.Add({Index, Quad});
+				}
+				else if (G.GlyphIndex != Item.Glyph.GlyphIndex)return false;
+				++Index;
+			}
+		}
+		if (Index != Out.Items.Num() || Replacements.IsEmpty() || FObjectKey(Font->GetFontTexture()) != MeasureKey.Atlas
+			|| Font->GetLayoutEpoch() != MeasureKey.LayoutEpoch || !(Kept.Face == Font->GetFaceIdentity(0)))return false;
+
+		// Colour can change without a layout. If it changed alongside a counter,
+		// mirror the base style that a fresh plain-text layout would store.
+		if (Out.Items[0].Style.Color != In.Color)
+		{
+			for (FDreamTextGlyphItem& Item : Out.Items)Item.Style.Color = In.Color;
+		}
+		for (const FReplacement& Replacement : Replacements)
+		{
+			FDreamTextGlyphItem& Item = Out.Items[Replacement.Index];
+			Item.Codepoint = Elements[Replacement.Index].Codepoint;
+			Item.Glyph = Replacement.Quad;
+		}
+		Out.LineStamps[0] = DreamTextLayoutGlobals::NextLineStamp();
+		Out.Generation = Kept.Generation = DreamTextLayoutGlobals::NextGeneration();
+		++Stats.DigitEditsReused;
+		return true;
+	}
+
+	void FLayoutRun::RememberDigitLayout(FDreamTextDigitLayout& Kept)
+	{
+		Kept.Generation = 0;
+		const int32 N = In.Content.Len();
+		if (!bCanShape || Out.bHasPendingGlyphs || Out.bTruncated || Out.Lines.Num() != 1 || Out.LineStamps.Num() != 1
+			|| Out.Items.Num() != N || Measured.Num() != N || Glyphs.Num() != N
+			|| FObjectKey(Font->GetFontTexture()) != MeasureKey.Atlas || Font->GetLayoutEpoch() != MeasureKey.LayoutEpoch)return;
+		const auto Face = Font->GetFaceIdentity(0);
+		if (!Face.IsValid())return;
+		for (int32 i = 0; i < N; ++i)
+		{
+			const FMeasured& M = Measured[i];
+			const FGlyphSource& G = Glyphs[i];
+			const FDreamTextGlyphItem& Item = Out.Items[i];
+			if (M.GlyphCount != 1 || M.GlyphStart != i || !M.bClusterStart || M.BidiLevel != 0
+				|| M.bBaseRightToLeft || M.RunIndex < 0 || M.bEmoji || M.bImageSpace
+				|| G.RasterFace != 0 || G.bRasterColorFace || G.bRasterBold || G.GlyphSize != FontSize
+				|| G.XOffset != 0.0f || G.YOffset != 0.0f || G.XAdvance != Item.AdvanceWithSpace
+				|| Item.ElementIndex != i || Item.SourceIndex != i || Item.Codepoint != uint32(In.Content[i])
+				|| Item.Glyph.GlyphIndex != G.RasterGlyph)return;
+		}
+		Kept.Face = Face;
+		Kept.Key = MoveTemp(MeasureKey);
+		Kept.Generation = Out.Generation;
+	}
+
+	void FLayoutRun::Run(FDreamTextDigitLayout* Digits)
 	{
 		Stats.Layouts++;
 		// A scope a step, so that Insights says which of them a slow layout spent its time in. The display list is reset only
@@ -6914,6 +7025,12 @@ namespace DreamTextLayoutLocal
 			TRACE_CPUPROFILER_EVENT_SCOPE(DreamUI_TextLayout_Prepare);
 			FStageTimer Timer(EDreamTextLayoutStage::Prepare);
 			Prepare();
+		}
+		if (Digits)
+		{
+			MeasureKey = MakeMeasureKey();
+			bPatchedDigits = TryPatchDigits(*Digits);
+			if (bPatchedDigits)return;
 		}
 		TryParseInPlace();
 		if (!bInPlaceParse)
@@ -6969,6 +7086,7 @@ namespace DreamTextLayoutLocal
 				Finish();
 			}
 			KeepState();
+			if (Digits)RememberDigitLayout(*Digits);
 		}
 	}
 
@@ -7723,6 +7841,33 @@ namespace DreamTextColumns
 			Out.Items.Add(MoveTemp(Item));
 		}
 	}
+}
+
+void FDreamUITextGeometryCache::LayoutDigitEdit()
+{
+	// Hold a local reference. A synchronous atlas notification can invalidate the cache.
+	if (!DigitLayout)DigitLayout = MakeShared<FDreamTextDigitLayout>();
+	const auto Kept = DigitLayout;
+	DreamTextLayoutLocal::FLayoutRun Run(*Input, *DisplayList, nullptr);
+	Run.Run(Kept.Get());
+#if !UE_BUILD_SHIPPING
+	if (GDreamTextVerifyIncremental != 0 && Run.PatchedDigits())
+	{
+		const FDreamTextLayoutStats Before = DreamTextLayoutLocal::Stats;
+		FDreamTextDisplayList Fresh;
+		FDreamTextLayoutEngine::Layout(*Input, Fresh);
+		DreamTextLayoutLocal::Stats = Before;
+		++DreamTextLayoutLocal::Stats.VerifiedLayouts;
+		FString Difference;
+		if (!FDreamTextLayoutEngine::DebugCompareDisplayLists(*DisplayList, Fresh, Difference))
+		{
+			++DreamTextLayoutLocal::Stats.VerifyMismatches;
+			UE_LOG(DreamGUI, Warning, TEXT("DreamGUI.Text.VerifyIncremental: digit layout differs in %s"), *Difference);
+			*DisplayList = MoveTemp(Fresh);
+			DigitLayout.Reset();
+		}
+	}
+#endif
 }
 
 void FDreamTextLayoutEngine::Layout(const FDreamTextLayoutInput& Input, FDreamTextDisplayList& Out)

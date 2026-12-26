@@ -109,6 +109,8 @@ struct DREAMGUI_API FDreamTextLayoutInput
 	TWeakObjectPtr<UDreamUIRichTextCustomStyleData> RichTextCustomStyleData;
 
 	/** Every field but Color takes part, Language, TabSize, TextJustify, LastLineAlign and bAllowColorFaces included. */
+	/** All layout inputs except the text itself. Colour remains a paint input. */
+	bool HasSameLayoutSettings(const FDreamTextLayoutInput& Other) const;
 	bool operator==(const FDreamTextLayoutInput& Other) const;
 	bool operator!=(const FDreamTextLayoutInput& Other) const { return !(*this == Other); }
 };
@@ -189,6 +191,8 @@ struct DREAMGUI_API FDreamTextLayoutStats
 	int64 Layouts = 0;
 	/** Layouts that built on a layout their state had kept. */
 	int64 IncrementalLayouts = 0;
+	/** Short labels whose new shaped digits fitted the existing line and caret positions exactly. */
+	int64 DigitEditsReused = 0;
 	/**
 	 * Paragraphs found in a kept layout by their content and taken as they were (those taken where they stood count in
 	 * ParagraphsPositional), and paragraphs measured (shaped, or measured per code point).
