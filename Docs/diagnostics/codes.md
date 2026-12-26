@@ -37,6 +37,7 @@ refused: 1 lexer, 2 parser, 3 meaning, 4 values, 5 building the tree, 6 compilin
 | DUI2022 | MalformedTextAnnotation | `@note(…)` not holding one string, `@max(…)` not one whole number of at least 1, either after a value that is not a string, an annotation written twice, or `@noloc` with `@key`, `@note` or `@max`. |
 | DUI2023 | MalformedContainer | A list (`[a, b]`) or a map (`{ key: value }`) that does not read: a bracket never closed, two elements with no comma between them, or a map entry that is not `key: value`. A struct's first entry may go without a key. |
 | DUI2024 | MalformedTag | A `@tag` line that does not read: nothing after `@tag`, a number or a string, two names with no comma between them, a trailing comma. Also a `@tag` line in a `style`, or directly in a `for` / `each` body. |
+| DUI2025 | MalformedVisualState | A `states` declaration, override, transition or event trigger is incomplete. |
 | DUI3001 | DuplicateNodeId | Two nodes share an id. |
 | DUI3002 | InvalidNodeId | An id that is not an identifier, starts with a digit, or is a keyword. |
 | DUI3003 | UnknownNodeType | A type that is no tag, container, alias, registered widget or path. |
@@ -96,6 +97,8 @@ refused: 1 lexer, 2 parser, 3 meaning, 4 values, 5 building the tree, 6 compilin
 | DUI5023 | MemberPathNotFound | A member path segment its class does not have, or does not show to Blueprint (an UnrealSharp property needs `BlueprintReadOnly` or `BlueprintReadWrite`). |
 | DUI5024 | MemberPathThroughNonObject | A member path that goes on past a value that is not an object. |
 | DUI5025 | RouteOperatorMismatch | `+=` on a single-cast delegate, or `=` on a multicast event. |
+| DUI5026 | InvalidVisualState | A visual state group has an invalid target, binding, transition or event, or two writers claim the same property. |
+| DUI5027 | VisualStateTimelineOverlap | A timeline and a visual state can write the same widget property. Play them separately or use different targets. A warning. |
 | DUI6001 | SourceFileUnreadable | The Blueprint's Source File does not exist or cannot be read. |
 | DUI6002 | EmptyTree | The file parsed and produced no tree, and no other error says why. It is not reported beside another error: a node naming a type nothing resolves fails with its own code, and that is the whole report. |
 | DUI6003 | ClassPathMismatch | The `class` line names another Blueprint than the one compiling (a warning). |

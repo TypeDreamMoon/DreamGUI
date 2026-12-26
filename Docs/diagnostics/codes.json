@@ -366,6 +366,16 @@
       "doc": "https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx#dui2024"
     },
     {
+      "code": "DUI2025",
+      "name": "MalformedVisualState",
+      "severity": "error",
+      "stage": "Parser",
+      "title": "A `states` declaration, override, transition or event trigger is incomplete.",
+      "meaning": "A `states` declaration, override, transition or event trigger is incomplete.",
+      "fix": null,
+      "doc": "https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx#dui2025"
+    },
+    {
       "code": "DUI3001",
       "name": "DuplicateNodeId",
       "severity": "error",
@@ -944,6 +954,26 @@
       "meaning": "`+=` on a single-cast delegate, or `=` on a multicast event.",
       "fix": null,
       "doc": "https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx#dui5025"
+    },
+    {
+      "code": "DUI5026",
+      "name": "InvalidVisualState",
+      "severity": "error",
+      "stage": "Building the tree",
+      "title": "A visual state group has an invalid target, binding, transition or event, or two writers claim the same property.",
+      "meaning": "A visual state group has an invalid target, binding, transition or event, or two writers claim the same property.",
+      "fix": null,
+      "doc": "https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx#dui5026"
+    },
+    {
+      "code": "DUI5027",
+      "name": "VisualStateTimelineOverlap",
+      "severity": "warning",
+      "stage": "Building the tree",
+      "title": "A timeline and a visual state can write the same widget property.",
+      "meaning": "A timeline and a visual state can write the same widget property. Play them separately or use different targets.",
+      "fix": null,
+      "doc": "https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx#dui5027"
     },
     {
       "code": "DUI6001",

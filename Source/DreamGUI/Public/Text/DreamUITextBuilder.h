@@ -9,6 +9,7 @@
 #include "Text/DreamUIDiagnostics.h"
 
 class UDreamWidgetTree;
+struct FDreamVisualStateSet;
 
 /** One localizable text a build produced: what a localization tool lists for translators. */
 struct FDreamUILocalizableText
@@ -62,6 +63,10 @@ struct FDreamUILocalization
  */
 struct DREAMGUI_API FDreamUITextBuilder
 {
+	/** Resolves only the states declarations against an already built tree. Also checks Designer write-back. */
+	static bool BuildVisualStates(const FDreamUIAst& Ast, const UDreamWidgetTree& Tree,
+		TConstArrayView<FDreamWidgetPropertyBinding> Bindings, FDreamVisualStateSet& Out, FDreamUIDiagnosticBag& Diagnostics);
+
 	/**
 	 * What Build makes of a given text, as a number. A widget Blueprint remembers the fingerprint of the text its saved
 	 * tree was built from, with this number in it, and the compile that runs as the Blueprint loads keeps that tree

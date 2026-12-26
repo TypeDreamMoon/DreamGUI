@@ -12,10 +12,10 @@ Severity is decided where a diagnostic is raised, not by its range. Most codes a
 | | Stage | Meaning | Codes |
 | --- | --- | --- | --- |
 | [DUI1xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui1xxx) | Lexer | A character sequence that is not a token. | 7 |
-| [DUI2xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx) | Parser | Tokens that do not form the grammar. | 24 |
+| [DUI2xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx) | Parser | Tokens that do not form the grammar. | 25 |
 | [DUI3xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui3xxx) | Meaning | Grammatical, but the tree does not hold together: a duplicate id, an unknown type. | 25 |
 | [DUI4xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui4xxx) | Values | A value that does not fit the property it is written on. | 9 |
-| [DUI5xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx) | Building the tree | Reflection refused the write, or the target object does not exist. | 25 |
+| [DUI5xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx) | Building the tree | Reflection refused the write, or the target object does not exist. | 27 |
 | [DUI6xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui6xxx) | Compiling | The .dui could not be attached to its Blueprint. | 25 |
 | [DUI7xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx) | Write-back | The designer's edit could not be put into the text. | 5 |
 | [DUI8xxx](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui8xxx) | Layout | A compiled screen, laid out at a viewport size, shows a problem. From DreamMCP's `layout` and `preview` only. | 10 |
@@ -55,6 +55,7 @@ Severity is decided where a diagnostic is raised, not by its range. Most codes a
 | [DUI2022](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx#dui2022) | `MalformedTextAnnotation` | error | `@note(…)` not holding one string, `@max(…)` not one whole number of at least 1, either after a value that is not a string, an annotation written twice, or `@noloc` with `@key`, `@note` or `@max`. |
 | [DUI2023](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx#dui2023) | `MalformedContainer` | error | A list (`[a, b]`) or a map (`{ key: value }`) that does not read: a bracket never closed, two elements with no comma between them, or a map entry that is not `key: value`. A struct's first entry may go without a key. |
 | [DUI2024](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx#dui2024) | `MalformedTag` | error | A `@tag` line that does not read: nothing after `@tag`, a number or a string, two names with no comma between them, a trailing comma. Also a `@tag` line in a `style`, or directly in a `for` / `each` body. |
+| [DUI2025](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx#dui2025) | `MalformedVisualState` | error | A `states` declaration, override, transition or event trigger is incomplete. |
 | [DUI3001](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui3xxx#dui3001) | `DuplicateNodeId` | error | Two nodes share an id. |
 | [DUI3002](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui3xxx#dui3002) | `InvalidNodeId` | error | An id that is not an identifier, starts with a digit, or is a keyword. |
 | [DUI3003](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui3xxx#dui3003) | `UnknownNodeType` | error | A type that is no tag, container, alias, registered widget or path. |
@@ -114,6 +115,8 @@ Severity is decided where a diagnostic is raised, not by its range. Most codes a
 | [DUI5023](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx#dui5023) | `MemberPathNotFound` | error | A member path segment its class does not have, or does not show to Blueprint (an UnrealSharp property needs `BlueprintReadOnly` or `BlueprintReadWrite`). |
 | [DUI5024](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx#dui5024) | `MemberPathThroughNonObject` | error | A member path that goes on past a value that is not an object. |
 | [DUI5025](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx#dui5025) | `RouteOperatorMismatch` | error | `+=` on a single-cast delegate, or `=` on a multicast event. |
+| [DUI5026](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx#dui5026) | `InvalidVisualState` | error | A visual state group has an invalid target, binding, transition or event, or two writers claim the same property. |
+| [DUI5027](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui5xxx#dui5027) | `VisualStateTimelineOverlap` | warning | A timeline and a visual state can write the same widget property. Play them separately or use different targets. |
 | [DUI6001](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui6xxx#dui6001) | `SourceFileUnreadable` | error | The Blueprint's Source File does not exist or cannot be read. |
 | [DUI6002](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui6xxx#dui6002) | `EmptyTree` | error | The file parsed and produced no tree, and no other error says why. It is not reported beside another error: a node naming a type nothing resolves fails with its own code, and that is the whole report. |
 | [DUI6003](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui6xxx#dui6003) | `ClassPathMismatch` | warning | The `class` line names another Blueprint than the one compiling (a warning). |

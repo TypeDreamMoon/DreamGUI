@@ -4171,5 +4171,136 @@ UDreamWidgetTree* FDreamUITextBuilder::Build(const FDreamUIAst& InAst, UObject* 
 	// animate a node declared below the block that names it, exactly as a node reference may.
 	BuildTimelines(Context);
 
+	BuildVisualStates(InAst, *Context.Tree, OutBindings, Context.Tree->VisualStates, OutDiagnostics);
 	return OutDiagnostics.NumErrors() > ErrorsBefore ? nullptr : Context.Tree;
+}
+
+bool FDreamUITextBuilder::BuildVisualStates(const FDreamUIAst& Ast, const UDreamWidgetTree& Tree,
+	TConstArrayView<FDreamWidgetPropertyBinding> Bindings, FDreamVisualStateSet& Out, FDreamUIDiagnosticBag& Diagnostics)
+{
+	using EProp = EDreamVisualStateProperty;
+	Out.Groups.Reset();
+	for (const FDreamUIVisualGroup& Parsed : Ast.VisualGroups)
+	{
+		auto& Group = Out.Groups.AddDefaulted_GetRef();
+		Group.Name = FName(*Parsed.Name);
+		Group.Binding = Parsed.Binding;
+#if WITH_EDITORONLY_DATA
+		Group.SourceLine = Parsed.Location.Line;
+#endif
+		for (const auto& ParsedState : Parsed.States)
+		{
+			auto& State = Group.States.AddDefaulted_GetRef();
+			State.Name = FName(*ParsedState.Name);
+			for (const auto& Entry : ParsedState.Overrides)
+			{
+				const FDreamUIValue& Literal = Entry.Value;
+				auto& Item = State.Overrides.AddDefaulted_GetRef();
+				Item.Target = FName(*Entry.Target);
+				const int64 Prop = StaticEnum<EProp>()->GetValueByNameString(Entry.Property);
+				if (Prop == INDEX_NONE || Prop > static_cast<int64>(EProp::Shown))
+				{
+					Diagnostics.AddError(EDreamUIDiagnosticCode::InvalidVisualState, Entry.Location,
+						FString::Printf(TEXT("'%s' is not a visual state property"), *Entry.Property));
+					return false;
+				}
+				Item.Property = static_cast<EProp>(Prop);
+				bool bParsed = false;
+				if (Item.Property == EProp::RenderOpacity)
+				{
+					bParsed = Literal.Kind == EDreamUIValueKind::Number && LexTryParseString(Item.Opacity, *Literal.Raw);
+				}
+				else if (Item.Property == EProp::Shown)
+				{
+					bParsed = Literal.Kind == EDreamUIValueKind::Identifier && (Literal.Raw == TEXT("true") || Literal.Raw == TEXT("false"));
+					Item.bShown = Literal.Raw == TEXT("true");
+				}
+				else
+				{
+					const FProperty* Field = Item.ValueField();
+					bParsed = Field && DreamUIValueFormat::Parse(Field, Literal, Field->ContainerPtrToValuePtr<void>(&Item));
+				}
+				if (!bParsed)
+				{
+					Diagnostics.AddError(EDreamUIDiagnosticCode::ValueTypeMismatch, Entry.Location,
+						FString::Printf(TEXT("'%s' cannot drive %s.%s"), *Literal.Raw, *Entry.Target, *Entry.Property));
+					return false;
+				}
+				for (const FDreamWidgetPropertyBinding& Binding : Bindings)
+				{
+					if (Binding.WidgetName == Item.Target && (Binding.PropertyName == FName(*Entry.Property)
+						|| (Item.Property == EProp::Shown && Binding.PropertyName == TEXT("Visibility"))))
+					{
+						Diagnostics.AddError(EDreamUIDiagnosticCode::InvalidVisualState, Entry.Location,
+							FString::Printf(TEXT("%s.%s already has a binding and cannot also be driven by states %s"),
+								*Entry.Target, *Entry.Property, *Parsed.Name));
+						return false;
+					}
+				}
+			}
+		}
+		for (const auto& ParsedEdge : Parsed.Transitions)
+		{
+			auto& Edge = Group.Transitions.AddDefaulted_GetRef();
+			Edge.From = FName(*ParsedEdge.From);
+			Edge.To = FName(*ParsedEdge.To);
+			Edge.Duration = ParsedEdge.Duration;
+			const int64 Ease = StaticEnum<EDreamTweenEase>()->GetValueByNameString(ParsedEdge.Ease);
+			if (Ease < 0 || Ease >= static_cast<int64>(EDreamTweenEase::CurveFloat))
+			{
+				Diagnostics.AddError(EDreamUIDiagnosticCode::UnknownEaseName, Parsed.Location,
+					FString::Printf(TEXT("'%s' is not a named transition ease"), *ParsedEdge.Ease));
+				return false;
+			}
+			Edge.Ease = static_cast<EDreamTweenEase>(Ease);
+		}
+		for (const auto& ParsedTrigger : Parsed.Triggers)
+		{
+			auto& Trigger = Group.Triggers.AddDefaulted_GetRef();
+			Trigger.Target = FName(*ParsedTrigger.Target);
+			Trigger.Event = FName(*ParsedTrigger.Event);
+			Trigger.To = FName(*ParsedTrigger.To);
+		}
+	}
+	FString Error;
+	int32 BadGroup;
+	if (!Out.Groups.IsEmpty() && !Ast.Timelines.IsEmpty())
+	{
+		// Unlike independent groups, timelines need not play concurrently with a state change.
+		TMap<TPair<FName, FName>, FName> Owners;
+		for (const auto& Group : Ast.VisualGroups)
+		{
+			for (const auto& State : Group.States)
+			{
+				for (const auto& Item : State.Overrides)
+				{
+					Owners.Add(TPair<FName, FName>(FName(*Item.Target), FName(*Item.Property)), FName(*Group.Name));
+				}
+			}
+		}
+		for (const auto& Timeline : Ast.Timelines)
+		{
+			for (const auto& Track : Timeline.Tracks)
+			{
+				if (Track.bIsEvent)
+				{
+					continue;
+				}
+				const auto* Target = DreamUITextBuilderLocal::FindWidgetByNodePath(Tree.RootWidget, Track.NodePath);
+				const FName TargetName = UDreamWidgetTree::MakeWidgetVariableName(Target);
+				if (const FName* Group = Owners.Find(TPair<FName, FName>(TargetName, FName(*Track.PropertyName))))
+				{
+					Diagnostics.AddWarning(EDreamUIDiagnosticCode::VisualStateTimelineOverlap, Track.Location,
+						FString::Printf(TEXT("timeline %s and states %s both drive %s.%s. Play them separately or use different targets."),
+							*Timeline.Name, *Group->ToString(), *TargetName.ToString(), *Track.PropertyName));
+				}
+			}
+		}
+	}
+	if (!Out.Groups.IsEmpty() && !Out.Validate(Tree, nullptr, Error, BadGroup))
+	{
+		Diagnostics.AddError(EDreamUIDiagnosticCode::InvalidVisualState, Ast.VisualGroups[BadGroup].Location, Error);
+		return false;
+	}
+	return true;
 }

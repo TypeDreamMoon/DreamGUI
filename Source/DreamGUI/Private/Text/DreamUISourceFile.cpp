@@ -1197,6 +1197,10 @@ namespace DreamUIText
 					// convention for readers, not a rule for the parser.
 					ParseStyleDeclaration(OutAst);
 				}
+				else if (CheckKeyword(TEXT("states")))
+				{
+					ParseVisualGroup(OutAst);
+				}
 				else if (CheckKeyword(TEXT("timeline")))
 				{
 					// File scope, level with `style`, and that is the proposal's ruling ⑤: a track
@@ -2497,6 +2501,138 @@ namespace DreamUIText
 				FString::Printf(TEXT("'%s =' is followed by where the view model comes from -- 'new', 'global', 'global \"Name\"', 'parent' or 'parent \"Name\"' -- or the '=' is left out for one the host gives; found '%s'"),
 					*InOutViewModel.Name, *DescribeCurrent()));
 			return false;
+		}
+
+		// --- visual states ------------------------------------------------------------------------
+
+		void ParseVisualGroup(FDreamUIAst& OutAst)
+		{
+			FDreamUIVisualGroup Group;
+			Group.Location = Current().Location;
+			Group.Start = Current().Start;
+			Advance();
+			auto Fail = [&](const TCHAR* Expected)
+			{
+				Diagnostics.AddError(EDreamUIDiagnosticCode::MalformedVisualState, Current().Location,
+					FString::Printf(TEXT("states %s: expected %s, found '%s'"), *Group.Name, Expected, *DescribeCurrent()));
+				RecoverToStatementBoundary();
+			};
+			auto Take = [&](ETokenKind Kind, FString* Word = nullptr)
+			{
+				if (!Check(Kind))
+				{
+					return false;
+				}
+				if (Word)
+				{
+					*Word = Current().Text;
+				}
+				Advance();
+				return true;
+			};
+			auto Name = [&](FString& Word) { return Take(ETokenKind::Identifier, &Word); };
+			if (!Name(Group.Name))
+			{
+				return Fail(TEXT("a group name"));
+			}
+			if (Take(ETokenKind::Arrow))
+			{
+				do
+				{
+					FString Member;
+					if (!Name(Member))
+					{
+						return Fail(TEXT("a property path after '<-'"));
+					}
+					if (!Group.Binding.IsEmpty())
+					{
+						Group.Binding += TEXT(".");
+					}
+					Group.Binding += Member;
+				} while (Take(ETokenKind::Dot));
+			}
+			if (!Take(ETokenKind::OpenBrace))
+			{
+				return Fail(TEXT("'{'"));
+			}
+			SkipSeparators();
+			while (!Check(ETokenKind::CloseBrace))
+			{
+				const int32 Start = Current().Start;
+				if (CheckKeyword(TEXT("state")))
+				{
+					Advance();
+					FDreamUIVisualGroup::FState& State = Group.States.AddDefaulted_GetRef();
+					State.Start = Start;
+					if (!Name(State.Name) || !Take(ETokenKind::OpenBrace))
+					{
+						return Fail(TEXT("state Name { ... }"));
+					}
+					SkipSeparators();
+					while (!Check(ETokenKind::CloseBrace))
+					{
+						auto& Value = State.Overrides.AddDefaulted_GetRef();
+						Value.Location = Current().Location;
+						Value.Start = Current().Start;
+						if (!Name(Value.Target) || !Take(ETokenKind::Dot) || !Name(Value.Property)
+							|| !Take(ETokenKind::Equals) || !ParseValue(Value.Value))
+						{
+							return Fail(TEXT("Widget.Property = value"));
+						}
+						Value.End = Tokens[Index - 1].End;
+						SkipSeparators();
+					}
+					State.End = Current().End;
+					Advance();
+				}
+				else if (CheckKeyword(TEXT("transition")))
+				{
+					Advance();
+					auto& Edge = Group.Transitions.AddDefaulted_GetRef();
+					Edge.Start = Start;
+					FString Time;
+					if (!Name(Edge.From) || !Take(ETokenKind::EventArrow) || !Name(Edge.To)
+						|| !Take(ETokenKind::Equals) || !Take(ETokenKind::Number, &Time))
+					{
+						return Fail(TEXT("transition From -> To = seconds [ease Name]"));
+					}
+					if (Tokens[Index - 1].bDigitLeadingWord)
+					{
+						Diagnostics.AddError(EDreamUIDiagnosticCode::MalformedNumber, Tokens[Index - 1].Location,
+							TEXT("a transition duration is a number in seconds"));
+					}
+					Edge.Duration = FCString::Atof(*Time);
+					if (CheckKeyword(TEXT("ease")))
+					{
+						Advance();
+						if (!Name(Edge.Ease))
+						{
+							return Fail(TEXT("a tween ease name"));
+						}
+					}
+					Edge.End = Tokens[Index - 1].End;
+				}
+				else if (CheckKeyword(TEXT("on")))
+				{
+					Advance();
+					auto& Trigger = Group.Triggers.AddDefaulted_GetRef();
+					Trigger.Start = Start;
+					if (!Name(Trigger.Target) || !Take(ETokenKind::Dot) || !Name(Trigger.Event)
+						|| !Take(ETokenKind::EventArrow) || !Name(Trigger.To))
+					{
+						return Fail(TEXT("on Widget.Event -> State"));
+					}
+					Trigger.End = Tokens[Index - 1].End;
+				}
+				else
+				{
+					return Fail(TEXT("state, transition, on or '}'"));
+				}
+				SkipSeparators();
+			}
+			Group.End = Current().End;
+			Advance();
+			OutAst.VisualGroups.Add(MoveTemp(Group));
 		}
 
 		// --- timelines ----------------------------------------------------------------------------

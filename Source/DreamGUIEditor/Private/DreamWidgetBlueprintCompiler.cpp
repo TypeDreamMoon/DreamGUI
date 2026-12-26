@@ -3259,6 +3259,17 @@ void FDreamWidgetBlueprintCompilerContext::CompilePropertyBindings(UClass* InCla
 	// binding a logic-only subclass inherited as "this hierarchy has none", against a placeholder
 	// tree that is not a hierarchy at all.
 	UDreamWidgetTree* Archetype = DreamWidgetAuthoredHierarchy::ResolveAuthoringArchetype(DreamBlueprint, InClass);
+	if (Archetype && !Archetype->VisualStates.Groups.IsEmpty())
+	{
+		int32 BadGroup = INDEX_NONE;
+		FString Reason;
+		if (!Archetype->VisualStates.Validate(*Archetype, InClass, Reason, BadGroup))
+		{
+			const int32 Line = Archetype->VisualStates.Groups[BadGroup].SourceLine;
+			TextDiagnostics.AddError(EDreamUIDiagnosticCode::InvalidVisualState, FDreamUISourceLocation(Line, 1), Reason);
+			MessageLog.Error(*TextDiagnostics.Diagnostics.Last().ToString());
+		}
+	}
 	TArray<FDreamWidgetPropertyBinding> Resolved;
 	for (const FDreamWidgetPropertyBinding& Authored : DreamBlueprint->PropertyBindings)
 	{

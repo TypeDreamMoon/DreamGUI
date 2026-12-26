@@ -696,8 +696,58 @@ struct DREAMGUI_API FDreamUIStyleChainProblem
 	FString Through;
 };
 
+struct DREAMGUI_API FDreamUIVisualGroup
+{
+	struct FOverride
+	{
+		FString Target;
+		FString Property;
+		FDreamUIValue Value;
+		FDreamUISourceLocation Location;
+		int32 Start = 0;
+		int32 End = 0;
+	};
+	struct FState
+	{
+		FString Name;
+		TArray<FOverride> Overrides;
+		int32 Start = 0;
+		int32 End = 0;
+	};
+	struct FTransition
+	{
+		FString From;
+		FString To;
+		FString Ease = TEXT("Linear");
+		float Duration = 0;
+		int32 Start = 0;
+		int32 End = 0;
+	};
+	struct FTrigger
+	{
+		FString Target;
+		FString Event;
+		FString To;
+		int32 Start = 0;
+		int32 End = 0;
+	};
+
+	FString Name;
+	FString Binding;
+	TArray<FState> States;
+	TArray<FTransition> Transitions;
+	TArray<FTrigger> Triggers;
+	FDreamUISourceLocation Location;
+	/** Half-open token spans in the original source for Designer write-back. */
+	int32 Start = 0;
+	int32 End = 0;
+};
+
 struct DREAMGUI_API FDreamUIAst
 {
+	/** Local to this component, just like timelines. */
+	TArray<FDreamUIVisualGroup> VisualGroups;
+
 	/** `class /Game/UI/WBP_SavePanel` -- which blueprint this tree compiles into. */
 	FString ClassPath;
 	FDreamUISourceLocation ClassPathLocation;

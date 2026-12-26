@@ -160,6 +160,8 @@ enum class EDreamUIDiagnosticCode : int32
 	 * a name belongs, two names with no comma between them, or a comma with no name after it.
 	 */
 	MalformedTag = 2024,
+	/** A states block, state override, transition or event trigger that does not parse. */
+	MalformedVisualState = 2025,
 
 	// --- 3xxx semantic ---
 	/**
@@ -418,6 +420,10 @@ enum class EDreamUIDiagnosticCode : int32
 	 * added. `->` takes either kind and is never this.
 	 */
 	RouteOperatorMismatch = 5025,
+	/** A visual state, target, member path, transition, trigger or property owner is invalid. */
+	InvalidVisualState = 5026,
+	/** A timeline and a visual state share a property. Only a conflict if played together. */
+	VisualStateTimelineOverlap = 5027,
 
 	// --- 6xxx compile ---
 	/** The class's Source File names a file that does not exist or cannot be read. */
