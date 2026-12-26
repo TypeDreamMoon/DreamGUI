@@ -17,13 +17,13 @@
 
 namespace DreamSmartWorldTestLocal
 {
-	struct FScene
+	struct FSmartMarkerScene
 	{
 		DreamTests::Lifecycle::FScopedWorld World{ EWorldType::Game };
 		AActor* Actor = World.World->SpawnActor<AActor>();
 		UDreamSmartWorldComponent* Smart = NewObject<UDreamSmartWorldComponent>(Actor, NAME_None, RF_Transient);
 
-		FScene()
+		FSmartMarkerScene()
 		{
 			Actor->SetRootComponent(Smart);
 			Actor->AddInstanceComponent(Smart);
@@ -54,7 +54,7 @@ bool FDreamSmartWorldMigrationTest::RunTest(const FString& Parameters)
 {
 	using namespace DreamSmartWorldTestLocal;
 	using EPath = EDreamSmartWorldPath;
-	FScene Scene;
+	FSmartMarkerScene Scene;
 	auto* Smart = Scene.Smart;
 	auto Item = Bar(42, 250);
 	TestTrue(TEXT("Accepted marker"), Smart->SetItem(Item));
@@ -100,7 +100,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSmartWorldPriorityTest,
 bool FDreamSmartWorldPriorityTest::RunTest(const FString& Parameters)
 {
 	using namespace DreamSmartWorldTestLocal;
-	FScene Scene;
+	FSmartMarkerScene Scene;
 	auto* Smart = Scene.Smart;
 	Smart->Settings.FullBudget = 1;
 	Smart->SetItems({Bar(12, 50), Bar(8, 50)});
@@ -149,7 +149,7 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamSmartWorldBulkTest,
 bool FDreamSmartWorldBulkTest::RunTest(const FString& Parameters)
 {
 	using namespace DreamSmartWorldTestLocal;
-	FScene Scene;
+	FSmartMarkerScene Scene;
 	auto* Smart = Scene.Smart;
 	TArray<FDreamSmartWorldItem> Items;
 	for (int32 Id = 0; Id < 5000; ++Id)
