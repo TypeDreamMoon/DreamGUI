@@ -4283,8 +4283,9 @@ bool FDreamWidgetDesignerViewportClient::Internal_InputAxis(FViewport* InViewpor
 		}
 	}
 
-	// If we are using a drag tool, paint the viewport so we can see it update.
-	if (MouseDeltaTracker->UsingDragTool())
+	// The engine applies accumulated gizmo deltas in UpdateMouseDelta on the next tick.
+	// A throttled editor skips that tick unless the viewport has requested a redraw.
+	if (MouseDeltaTracker->UsingDragTool() || (bIsTracking && GetCurrentWidgetAxis() != EAxisList::None))
 	{
 		Invalidate(false, false);
 	}
@@ -4542,8 +4543,7 @@ void FDreamWidgetDesignerViewportClient::KeepTickingThroughGesture()
 	// back expensive work -- a notification fading in at a low frame rate does, the editor's Undo toast among them
 	// (SNotificationList) -- the editor ticks only the viewports that asked to be redrawn (UEditorEngine::Tick), so a
 	// drag begun then stood still under the pointer until the toast was in, and one let go meanwhile had never begun.
-	// The engine's own viewport drags are applied on the input event and never wait for that. Asking for the redraw a
-	// moving gesture needs anyway keeps this one's tick coming.
+	// The engine's transform gizmo requests its redraw where InputAxis queues the delta.
 	if (bDesignerDragPending || bDesignerDragging || bDesignerMarqueePending)
 	{
 		Invalidate(false, false);

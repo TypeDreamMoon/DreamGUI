@@ -18,6 +18,9 @@ It edits the zone transform on the actor and can open this widget designer to ch
 
 ## Gestures on the canvas
 
+In the perspective view, drag the rotation ring to turn the selected widget in its local plane. Each completed
+transform is a single undo step, including when the editor is throttling redraws during a notification.
+
 The designer was reviewed against UMG's widget designer. Added since upstream:
 
 - **Picking by rect.** A click hits a widget's *rect*, not its rendered triangles. Layout-only panels have no mesh,
