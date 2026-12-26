@@ -89,13 +89,13 @@ Defined in `presets.json` (the runner owns this list; nothing depends on the eng
 | `Designer` | `DreamGUI.Designer.*` and `DreamGUI.SpatialDesigner.*` | `-nullrhi` | 156 | 20 min |
 | `Spatial` | spatial runtime tests and the 3D Designer | `-RenderOffScreen` | 30 | 20 min |
 | `Profiler` | recording, export, session changes and panel readback | `-RenderOffScreen` | 10 | 20 min |
-| `Rhi` | every test flagged `NonNullRHI`, except the PIE layer's and the benchmark | `-RenderOffScreen` | 262 | 45 min |
-| `Validate` | the same, under the RHI validation layer | `-RenderOffScreen -rhivalidation` | 262 | 60 min |
+| `Rhi` | every test flagged `NonNullRHI`, except the PIE layer's and the benchmark | `-RenderOffScreen` | 263 | 45 min |
+| `Validate` | the same, under the RHI validation layer | `-RenderOffScreen -rhivalidation` | 263 | 60 min |
 | `Pie` | `DreamGUI.Pie.*` (its `NonNullRHI` tests are dropped here and run in `PieRhi`) | `-nullrhi` | 34 | 30 min |
 | `PieRhi` | the `NonNullRHI` tests of `DreamGUI.Pie.*`, on a real RHI | `-RenderOffScreen` | 13 | 20 min |
 | `Exit` | `DreamGUI.Lifecycle.Smoke.*`, then the editor's own exit, its log searched afterwards | `-nullrhi` | 1 | 20 min |
 | `Perf` | the benchmark, `DreamGUI.Performance.*`, alone in its editor | `-RenderOffScreen` | 2 | 30 min |
-| `All` | everything, in one editor on a real RHI | `-RenderOffScreen -dpcvars=r.GPUScene.UseReservedResources=0,r.GPUScene.InstanceDataTileSizeLog2=-1` | 3260 | 90 min |
+| `All` | everything, in one editor on a real RHI | `-RenderOffScreen -dpcvars=r.GPUScene.UseReservedResources=0,r.GPUScene.InstanceDataTileSizeLog2=-1` | 3261 | 90 min |
 
 Under `-nullrhi` the engine itself drops every test flagged `NonNullRHI` before any filter applies
 (`FAutomationTestFramework::GetValidTestNames`), so the headless presets need not exclude the pixel
