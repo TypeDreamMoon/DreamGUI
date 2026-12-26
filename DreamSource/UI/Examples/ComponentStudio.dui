@@ -1,0 +1,86 @@
+// Open from DreamGUI Component Studio with Demo. No class line, so this stays a temporary draft.
+use "Plugin.DreamGUI:Presets/Default.dui" as ui
+use "Plugin.DreamGUI:Presets/Paper.dui" as paper
+
+states Interaction {
+    state Normal {}
+    state Focused { Card.RenderScale = (1, 1.06, 1.06) }
+    state Disabled { Card.RenderOpacity = 0.35 }
+    transition Any -> Any = 0.25 ease OutCubic
+}
+
+states Theme {
+    state Dark {}
+    state Light {
+        Day.Shown = true
+        Title.Shown = false
+        DayTitle.Shown = true
+    }
+}
+
+states Data {
+    state Sample {}
+    state Empty { Available.Shown = false; EmptyText.Shown = true }
+    state Loading { Available.Shown = false; Waiting.Shown = true }
+    state Error { Available.Shown = false; Offline.Shown = true }
+}
+
+states Input {
+    state Keyboard {}
+    state Touch { Keys.Shown = false; Tap.Shown = true }
+    state Gamepad { Keys.Shown = false; Pad.Shown = true }
+}
+
+timeline Pulse {
+    duration = 1.2
+    Card/SignalBar.RenderScale : 0.0 = (1, 1, 1), 0.6 = (1, 0.36, 1) ease InOutQuad, 1.2 = (1, 1, 1)
+}
+
+style StatusLine : ui.Label {
+    AnchorData.SizeDelta = (390, 38)
+    AnchorData.AnchoredPosition = (0, -4)
+}
+
+style Prompt : ui.LabelOnAccent {
+    AnchorData.SizeDelta = (344, 46)
+    AnchorData.AnchoredPosition = (0, -74)
+}
+
+Widget Root {
+    AnchorData.AnchorMin = (0, 0)
+    AnchorData.AnchorMax = (1, 1)
+    AnchorData.SizeDelta = (0, 0)
+    Widget Card {
+        AnchorData.SizeDelta = (416, 248)
+        RectBlock Night : ui.Panel { AnchorData.SizeDelta = (416, 248) }
+        RectBlock Day : paper.Panel { AnchorData.SizeDelta = (416, 248); Shown = false }
+        RectBlock SignalBar : ui.AccentBar {
+            AnchorData.SizeDelta = (96, 4)
+            AnchorData.AnchoredPosition = (0, 96)
+        }
+        Text Title : ui.Label {
+            FontSize = @ui.SizeTitle
+            AnchorData.SizeDelta = (390, 52)
+            AnchorData.AnchoredPosition = (0, 52)
+            Text = "Night relay"
+        }
+        Text DayTitle : paper.Label {
+            FontSize = @paper.SizeTitle
+            AnchorData.SizeDelta = (390, 52)
+            AnchorData.AnchoredPosition = (0, 52)
+            Text = "Day relay"
+            Shown = false
+        }
+        Text Available : StatusLine { Color = @ui.Good; Text = "12 signals found" }
+        Text EmptyText : StatusLine { Color = @ui.InkFaint; Text = "No signals yet"; Shown = false }
+        Text Waiting : StatusLine { Color = @ui.Warn; Text = "Scanning..."; Shown = false }
+        Text Offline : StatusLine { Color = @ui.Bad; Text = "Receiver offline"; Shown = false }
+        RectBlock ActionFace : ui.AccentBar {
+            AnchorData.SizeDelta = (344, 46)
+            AnchorData.AnchoredPosition = (0, -74)
+        }
+        Text Keys : Prompt { Text = "[Enter]   Scan" }
+        Text Tap : Prompt { Text = "Tap to scan"; Shown = false }
+        Text Pad : Prompt { Text = "[A]   Scan"; Shown = false }
+    }
+}
