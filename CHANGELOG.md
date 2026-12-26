@@ -497,6 +497,13 @@ after 3 for 2.1.0 -- so the engine never takes 1.0.0 for the older of the two.
 
 ### Changed
 
+- [Virtual lists](Docs/controls/index.md) keep the current row bindings for small scroll offsets. On long jumps,
+  fixed-size recycling views skip intermediate assignments. Set `DreamGUI.Scroll.SkipUnseenLines 0` to request
+  callbacks for every line crossed. Scrolling to a grid cell targets its line on either axis.
+- [Changing numbers](Docs/concepts/text.md#incremental-layout) can reuse the previous line and its caret positions
+  after shaping verifies that all advances and offsets still match.
+- Building a large page reuses fully loaded settings assets and resolves individual canvas entries during
+  hit index creation in the editor.
 - Opening a page with many buttons uses indexed membership for visual registration, selection and the first
   Start callback. The canvas and navigation system still visit controls in registration order.
 - [Rectangle updates](Docs/concepts/rendering.md#updating-rectangles-without-rebuilding-the-tree) separate

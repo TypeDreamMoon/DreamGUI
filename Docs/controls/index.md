@@ -72,6 +72,16 @@ All three lists derive from [`UDreamListViewBase`](../Reference/DreamListViewBas
 viewport, the bar, the row template, the row pool and the selection — "a tree is a list that indents"
 is literally true of the class structure.
 
+A virtualized list reuses its rows while the bound items remain in the same display slots. Subscribing to
+`OnItemScrolledIntoView` after a scroll gives you the next arrivals. To inspect a row already on screen,
+call `GetRowWidget` with its item index. A source refresh can change the object at an existing index.
+
+For fixed-size cells, `UUIRecyclableScrollView` and its list and tile subclasses skip intermediate assignments
+when a single scroll step crosses more than a whole pool. Bind the data needed to show the destination cell in
+`SetCell`. If your data source uses those calls to visit every intermediate item, set
+`DreamGUI.Scroll.SkipUnseenLines 0`. Looping views keep their original per-line traversal. A jump to a
+grid index uses its column for horizontal scrolling and its row for vertical scrolling.
+
 ### Containers, popups and navigation
 
 | Control | `.dui` tag | What it is |

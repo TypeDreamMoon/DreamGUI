@@ -246,6 +246,20 @@ An incremental layout and a fresh one of the same text are the same, element for
 time. An edit near the start of a long paragraph that opens with punctuation, a digit or an emoji, or one just after an
 inline image, is shaped as the whole paragraph would shape it.
 
+Short counters and rows with changing numbers can also keep the positions of a single line. After consecutive
+digit edits, the geometry cache shapes the new string with the current font and language. It replaces the changed
+glyphs only when the spacing, glyph clusters and positions still agree. The painter gets a new line stamp so
+selection, tint, coverage and per-character effects use the current digits.
+
+This applies to plain, printable ASCII labels up to 128 characters long, with the same number of characters and
+only decimal digits changing. The line must use one regular primary face with zero letter spacing. A change
+to font metrics, atlas, width or wrapping, a pending glyph or a different advance sends the label through
+normal layout. Explicitly incremental edit fields retain their own layout state.
+
+To compare the two paths, set `DreamGUI.Text.IncrementalLayout` to 0 before running the same updates.
+In a development build, `DreamGUI.Text.VerifyIncremental 1` compares reused lines with fresh layout.
+`FDreamTextLayoutEngine::GetStats().DigitEditsReused` counts the successful replacements.
+
 ## Console variables
 
 | Variable | Default | Does |
