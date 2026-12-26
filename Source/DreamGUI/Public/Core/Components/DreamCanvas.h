@@ -11,6 +11,7 @@
 #include "Core/DreamUIDrawCall.h"
 #include "DreamUIRender/IDreamUIRendererViewSource.h"
 #include "Math/TransformCalculus2D.h"
+#include "UObject/ObjectKey.h"
 #include "DreamCanvas.generated.h"
 
 class FDreamUIClipData;
@@ -984,7 +985,10 @@ private:
 	TUniquePtr<FDreamCanvasDrawCallProcessingRunnable> DrawCallProcessingRunnable;
 	TUniquePtr<FDreamCanvasAsyncFunctionRunnable> TransformVerticesAsyncFunctionRunnable;
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<UDreamVisual>> VisualList;//Use DreamWidget instead of DreamVisual, because we need DreamWidget to get sub-canvas.
+	TArray<TObjectPtr<UDreamVisual>> VisualList;
+	/** Large canvases check membership here. Only VisualList determines raycast order. */
+	static constexpr int32 VisualIndexThreshold = 32;
+	TUniquePtr<TSet<FObjectKey>> VisualKeys;
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UDreamWidget>> WidgetList;//All DreamWidget that belongs to this canvas
 	friend struct FDreamCanvasRayIndex;

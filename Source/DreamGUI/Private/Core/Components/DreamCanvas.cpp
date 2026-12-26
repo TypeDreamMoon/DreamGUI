@@ -2300,10 +2300,28 @@ void UDreamCanvas::RegisterVisual(UDreamVisual* InVisual)
 	 * redundant registration. Moving a visual to another canvas always goes through UnregisterVisual first,
 	 * which clears the position, so this only short-circuits the genuinely redundant case.
 	 */
-	const bool bAlreadyRegisteredHere = InVisual->IsRegisteredToCanvas() && VisualList.Contains(InVisual);
-	VisualList.AddUnique(InVisual);
+	// Avoid allocating an index for the common case of one visual per world canvas.
+	if (!VisualKeys && VisualList.Num() >= VisualIndexThreshold)
+	{
+		VisualKeys = MakeUnique<TSet<FObjectKey>>();
+		VisualKeys->Reserve(VisualList.Num());
+		for (const auto& Existing : VisualList)
+		{
+			VisualKeys->Add(FObjectKey(Existing.Get()));
+		}
+	}
+	bool bListed = false;
+	if (VisualKeys)
+	{
+		VisualKeys->Add(FObjectKey(InVisual), &bListed);
+	}
+	else
+	{
+		bListed = VisualList.Contains(InVisual);
+	}
+	if (!bListed)VisualList.Add(InVisual);
 	CheckWidgetPropertyData();
-	if (bAlreadyRegisteredHere)return;
+	if (bListed && InVisual->IsRegisteredToCanvas())return;
 	RayIndex.Reset();
 	BumpHitTestGeneration();
 	//a visual arriving needs a draw-call of its own (or a place in someone else's), which only the
@@ -2316,8 +2334,15 @@ void UDreamCanvas::RegisterVisual(UDreamVisual* InVisual)
 
 void UDreamCanvas::UnregisterVisual(UDreamVisual* InVisual)
 {
-	if (VisualList.Remove(InVisual) != 0)
+	// There is at most one entry. Stop at it instead of scanning the rest of a wide
+	// canvas on every removal. RemoveSingle preserves the order of all survivors.
+	if (VisualList.RemoveSingle(InVisual) != 0)
 	{
+		if (VisualKeys)
+		{
+			VisualKeys->Remove(FObjectKey(InVisual));
+			if (VisualList.Num() < VisualIndexThreshold / 2)VisualKeys.Reset();
+		}
 		RayIndex.Reset();
 		BumpHitTestGeneration();
 	}
