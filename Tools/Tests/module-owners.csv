@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUITests/Private/Runtime/DreamTextFirstFrameAutomationTests.cpp,DreamGUITests,first-draw font atlas and widget regression tests
+Source/DreamGUITests/Private/RHI/DreamTextFirstFramePixelTests.cpp,DreamGUITests,first submitted text frame on a render target
 Source/DreamGUIExtensions/Private/Extensions/DreamSpatialAnchorQuery.h,DreamGUIExtensions,short-lived native mesh queries
 Source/DreamGUITests/Private/Runtime/DreamSpatialInteractionTestTypes.h,DreamGUITests,interaction lifetime test probe
 Source/DreamGUIEditor/Private/Profiler/DreamProfilerCaptureTest.cpp,DreamGUIEditor,offscreen Slate capture test
