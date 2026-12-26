@@ -1,4 +1,6 @@
 path,module,reason
+Source/DreamGUIPsd/Private/Import/DreamFigmaStyleSheet.cpp,DreamGUIPsd,offline design import
+Source/DreamGUIPsd/Private/Import/DreamFigmaStyleSheet.h,DreamGUIPsd,offline design import
 Source/DreamGUI/Private/Animation/DreamMotion.cpp,DreamGUI,widget motion and projection
 Source/DreamGUI/Private/Core/DreamVisualState.cpp,DreamGUI,visual state groups and source editing
 Source/DreamGUI/Private/Core/Text/DreamGlyphPack.cpp,DreamGUI,offline glyph packs and text layout
