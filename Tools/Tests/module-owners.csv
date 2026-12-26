@@ -1,4 +1,8 @@
 path,module,reason
+Source/DreamGUITests/Private/Runtime/DreamSpatialAnchorAutomationTests.cpp,DreamGUITests,surface hit and bone transform tests
+Source/DreamGUITests/Private/Runtime/DreamSpatialCalloutAutomationTests.cpp,DreamGUITests,label solver regression coverage
+Source/DreamGUITests/Private/Runtime/DreamSpatialInteractionAutomationTests.cpp,DreamGUITests,spatial actions and teardown
+Source/DreamGUITests/Private/Runtime/DreamSpatialLayoutAutomationTests.cpp,DreamGUITests,procedural placement tests
 Source/DreamGUI/Public/Core/DreamUIProfiler.h,DreamGUI,world profiler sessions and snapshots
 Source/DreamGUI/Private/Core/DreamUIProfilerInternal.h,DreamGUI,low overhead capture hooks
 Source/DreamGUI/Private/Core/DreamUIProfiler.cpp,DreamGUI,bounded frame capture and trigger control
