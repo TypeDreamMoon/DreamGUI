@@ -14,13 +14,14 @@
 | 语言 | [.dui 参考](language/index.md)、[绑定](language/bindings.md)、[设计器写回](language/write-back.md) |
 | 控件 | [控件目录](controls/index.md)、[样式](controls/styles.md)、[与 UMG 对照](controls/umg-parity.md) |
 | 指南 | [字体与打包](guides/fonts-and-packaging.md)、[迁移](guides/migration.md)、[升级](guides/upgrading.md)、[平台](guides/platforms.md)、[常见陷阱](guides/pitfalls.md) |
-| 空间 UI | [交互区域](guides/spatial-interaction.md)、[锚点与拾取](guides/spatial-anchors.md)、[布局](guides/spatial-layouts.md)、[标注](guides/spatial-callouts.md)、[3D Designer](tools/spatial-designer.md) |
-| 性能分析 | [录制与导出](tools/profiler.md)、[Profiler 面板](tools/profiler-panel.md) |
+| 组件 | [视觉状态](language/visual-states.md)、[动效](concepts/motion.md)、[Component Studio](tools/component-studio.md)、[设计导入](tools/design-import.md)、[多语言文本](guides/text-production.md) |
+| 空间 UI | [Smart World](guides/smart-world.md)、[XR 面板](guides/xr-panels.md)、[交互区域](guides/spatial-interaction.md)、[锚点与拾取](guides/spatial-anchors.md)、[布局](guides/spatial-layouts.md)、[标注](guides/spatial-callouts.md)、[3D Designer](tools/spatial-designer.md) |
+| 性能分析 | [录制与导出](tools/profiler.md)、[Profiler 面板](tools/profiler-panel.md)、[Runtime Inspector](tools/runtime-inspector.md) |
 | 工具 | [设计器](tools/designer.md)、[调试](tools/debugging.md)、[测试](tools/tests.md)、[脚本](tools/scripting.md)、[AI 代理](tools/ai-agents.md)、[DreamMCP 端点](tools/dreammcp.md) |
 | 贡献 | [报告问题、构建、测试门禁](contributing/index.md) |
 | 参考 | [生成的类参考](Reference/index.md) |
 | 诊断 | [概览](diagnostics/index.md)、[诊断目录](diagnostics/codes.md) |
-| 变更 | [版本历史](changelog/index.md) |
+| 变更 | [DreamGUI 1.1.0 发行说明](changelog/1.1.0.md)、[版本历史](changelog/index.md)、[升级指南](guides/upgrading.md) |
 
 <a id="maintaining-these-documents"></a>
 

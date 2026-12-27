@@ -1,167 +1,162 @@
 ---
 title: 更新日志
-description: DreamGUI 每个版本改了什么——main 上有什么、尚未发布的内容，1.0.0 首个公开版本，以及往前一直到 2.1.0 和 2.0.0 两个开发版。
+description: DreamGUI 1.1.0 的新功能、性能工作、行为变更和修复，其后是更早的版本以及最初的开发构建。
 ---
 
-DreamGUI 每个版本改了什么，按它对一个项目带来的变化来分组。把项目从一个版本搬到下一个版本——哪些东西加载起来不一样了、哪些默认值变了、自己的 C++ 要改什么——见[升级](../guides/upgrading.md)；从 LGUI、LexUI 或早期 1.x 构建过来的项目，从[迁移](../guides/migration.md)开始。本页与仓库的 `CHANGELOG.md` 同源： https://github.com/TypeDreamMoon/DreamGUI/blob/main/CHANGELOG.md
+[1.1.0 发布说明](1.1.0.md) · [从 1.0.0 升级](../guides/upgrading.md) · [迁移旧资源](../guides/migration.md)
 
-**注意：**
-
-**1.0.0 是首个公开发布版本。** 在它之前的构建是这个分支的开发线：先是单模块的 1.x 构建，然后是 2.0.0 和 2.1.0（`main` 上的提交 `2416e3f8` 和 `3049561a`）。公开版本号从 1.0.0 重新开始，所以下面的 2.0 或 2.1 都是开发版，比 1.0.0 更旧。插件描述文件里的整数 `Version` 一直在涨——1.0.0 是 100，2.1.0 之后是 3——所以引擎永远不会把 1.0.0 当成两者中较旧的那个。
+DreamGUI 1.0.0 是首个公开版本。更早的 2.0.0 和 2.1.0 开发构建早于它。本次发布中插件描述符中的整数版本号从 100 变为 110。
 
 <a id="unreleased"></a>
 
 ## 未发布
 
-1.0.0 之后 `main` 上的内容，会随下一个版本发布。
+自 1.1.0 以来没有记录任何变更。
+
+<a id="110"></a>
+
+## 1.1.0
+
+2026 年 12 月 27 日发布，适用于 Unreal Engine 5.8。[开发日志](https://github.com/TypeDreamMoon/DreamGUI/blob/696d8de685d35fe5afd204e361bcea7af3fddcee/CHANGELOG.md#unreleased) 保留了最初的工程笔记和 issue 链接。
 
 <a id="new"></a>
 
 ### 新增
 
-- [Visual states](../language/visual-states.md) 组合相互独立的组、过渡、事件触发器和视图模型字段。在 Designer 中预览它们，并将更改保存到蓝图或其源。
-- [Motion](../concepts/motion.md) 新增可重定向的弹簧、按项索引的布局过渡、错开的入场、显现以及投影的共享元素。
-- [Component Studio](../tools/component-studio.md) 可使用独立的示例数据预览两个实例，并导出图像对比。
-- [Smart World](../guides/smart-world.md) 在交互式控件、批处理形状和硬件实例之间切换符合条件的标记。
-- [Runtime Inspector](../tools/runtime-inspector.md) 追踪指针路由，检查实时命中并定位其来源。Profiler 报告绑定轮询以及批处理决策的原因。
-- [Multilingual text](../guides/text-production.md) 新增可选的离线字形包、布局报告、ruby、直立列、内联控件和显式显现。
-- [Design import](../tools/design-import.md) 读取本地 Figma 导出文件，将受支持的 PSD 效果映射为可编辑的图层样式，并在重新导入时预览冲突。
-- **Android arm64 可在一台手机上构建、cook 并运行。** 一个用 Android clang 构建的 UE 5.8.4 Development 游戏，其内容以 ETC2 cook，用于 OpenGL ES 3.1 和 Vulkan ES 3.1，无错误和警告，签名的 gallery 在一台手机上运行。并非 Shipping、Meta Quest 或全套测试运行；参见 [Platforms](../guides/platforms.md)。
+<a id="building-screens-and-components"></a>
 
-- **大页面可以跨多帧打开。** 屏幕 UI 子系统上的 `OpenScreenBudgeted` 会异步加载页面的类，并在游戏线程上逐片构建页面，每帧最多填充到 `CreationFrameTargetMs`（33.3 ms）；该请求只有在页面挂载并开启后才会交付页面，在此之前都可以取消。同步创建、`AddToViewport` 和 `PushPageAsync` 保持不变。参见 [跨多帧打开大页面](../concepts/canvas.md#opening-a-large-screen-over-several-frames)。
+#### 构建界面与组件
 
-- **DreamGUI 自己的管线会在首次使用它们绘制的那一帧之前完成编译。** DreamGUI 首次绘制到具有给定格式和采样数的目标时，会收集其自身着色器能够用来绘制到该目标的所有图形管线——批次、合成器、后处理、背景效果、背景模糊、像素排序、图层样式，以及输出为 HDR 时的 HDR 编码——并将它们交给引擎的 PSO 预缓存，由其工作线程编译它们。之后打开的屏幕会发现它们已经编译完成，而不必因驱动程序而卡住一帧。引擎在 Android 或 iOS 上从不会调用已注册的全局着色器收集器（`BaseEngine.ini` 中的 `GlobalShaderMode=0`），因此 DreamGUI 在所有平台上都请求使用自己的收集器。它需要支持 PSO 预缓存并开启 `r.PSOPrecaching` 的 RHI；`dreamgui.PSOPrecache` 会将其关闭（`0`），或者还会记录目标（`2`）。在一台 Android 手机（Vulkan，4 采样）上，这是 169 条管线，在渲染线程上收集约需 25 ms；一次热启动打开了演示的每个屏幕，且没有一帧发生管线编译，而首次启动曾耗时 3.2 s。参见 [管线编译](../guides/platforms.md#pipeline-compiles)。
+- [视觉状态](../language/visual-states.md) 让控件可以组合相互独立的组，例如焦点、装备和画质。将一个组绑定到视图模型，中断过渡，并在写回 `.dui` 之前在 Designer 中预览结果。
+- [Component Studio](../tools/component-studio.md) 并排运行同一组件的两个实例。为每个实例指定视口、语言、输入设备和示例数据，单步推进动画，并将捕获结果与基线进行对比。
+- 在 `viewmodels` 块中声明[视图模型](../language/viewmodels.md)。FieldNotify 绑定会订阅它们所读取的字段，包括 C++ 用户控件上的成员。发生变更的列表项可以更新自己所在的行，而复用的行会将事件路由到其当前项。
+- 使用 `@tag` 查找控件，使用 `@slot Size` 设置两个期望尺寸限制，并使用命名字段表示结构体值。[样式](../language/styles-and-resources.md) 从左到右组合。事件路由除了 `->` 之外，还接受用于多播委托的 `+=` 和用于单播委托的 `=`。
+- **Create Dream Widget** 公开生成属性，包括 `.dui` 属性。将控件添加到视口或玩家的屏幕，然后直接从控件引脚调用部件的函数。编译时会检查该部件是否仍然存在。
+- [导入 Figma 选区以及分层 PSD 或 PSB 文件](../tools/design-import.md) 为可编辑的控件源、纹理和蓝图。提取可复用的 Figma 样式，映射受支持的图层效果，并预览在重新导入时会产生冲突的本地编辑。
+- 可以从四种可互换的[预设](../language/presets.md)、用于平面和倾斜布局的[构建模块](../language/building-blocks.md)或完整的[入门界面](../language/starter-screens.md)开始。[故障排查指南](../guides/pitfalls.md) 将常见症状与修复方法关联起来。
 
-- **源码可在 Unreal Engine 5.5 和 5.6 以及 5.8 上构建。** 每个引擎一个分支：描述符不再指定 `EngineVersion`，各引擎之间的差异统一在一个头文件 `DreamGUIEngineCompat.h` 中处理。编辑器目标和 Development 游戏可在 5.5 和 5.6 上编译；5.7 仅对照其源码阅读，未进行编译。**尚未在这些引擎上运行过任何内容，且插件的内容仍由 5.8 保存，这些引擎无法加载** —— 因此这只是支持它们的代码部分。各引擎的差异见 [Platforms](../guides/platforms.md#engine-versions)。测试宿主的模板使用各引擎最新的构建设置构建（模板版本 6）。
+<a id="spatial-ui-and-xr"></a>
 
-- **裁剪蒙版。** 裁剪到自身边界的控件可在其裁剪上使用蒙版（`ClipMask`）：贴合裁剪矩形的椭圆、多边形、星形或环形，羽化边缘，叠加其上的纹理通道（拉伸、适配、填充或平铺），或程序化图案（线性、径向、角度、菱形、百叶窗、棋盘、噪点），并通过阈值与柔和度实现擦除和溶解效果，还可按需反转——聚光灯。它在每条绘制路径上裁剪整个子树，并可通过蒙版进行命中测试。没有蒙版的裁剪链的开销与上传与原来完全一致。参见[裁剪蒙版与裁剪到下方图层](../concepts/clip-masks.md)。
-- **裁剪到下方图层。** `bClipToBelow` 仅在先于它绘制的同级项被绘制的位置、并以该同级项的不透明度显示控件及其下方的一切：即裁剪蒙版。下方图层可以是简单或九宫格图像、纹理或精灵，或矩形块；其他任何类型都不会被裁剪到，并给出警告。
-- **混合模式。** `EDreamUIBlendMode` 从三种模式增加到 27 种：溶解、变暗、颜色加深、线性加深、较暗颜色、变亮、滤色、颜色减淡、较浅颜色、叠加、柔光、强光、亮光、线性光、点光、硬混合、差值、排除、减去、划分、色相、饱和度、颜色和明度，按 W3C 的合成公式在编码值上计算。滤色、排除和溶解由混合硬件完成并像以前一样合批；其余模式在后方内容的副本上混合，副本每次绘制时生成，同一模式的元素在不重叠时共享一次绘制。通过带这些新模式之一的材质绘制的元素经由仅含一个元素的组绘制。参见[混合模式与图层组](../concepts/blend-modes-and-groups.md)。
-- **图层组。** 容器上的 `UDreamLayerGroup` 会将其子树绘制到自己的纹理中，并作为一个整体绘制：`GroupOpacity` 淡出它时子级不会互相透出，`GroupBlendMode` 将其作为整体混合，`GroupMask` 对合成结果应用蒙版。在隔离的组内，子级的模式仅与组混合。组可以嵌套；其纹理来自帧的池。裁剪到没有裁剪层级跟随的下方图层——文本、平铺图像、容器、组——通过这样的组完成，`UDreamRetainerBox` 通过相同的合成绘制其保留的纹理（新增 `GroupBlendMode`）。在 DreamGUI 自己的渲染器绘制的每块画布上——包括 World Space - DreamUI Renderer 中的世界空间画布以及设计器和关卡编辑器的预览——组的纹理会像其元素一样被场景遮挡；由引擎渲染器绘制的画布会将其直接透传，并给出警告。
+#### 空间 UI 与 XR
 
-- **视图模型。** 一个 `.dui` 文件在 `viewmodels { … }` 块中声明它的类持有的视图模型——按类声明，并写明每个从哪来：宿主（创建引脚、`SetViewModel`、宿主的 `.dui` 行）、`= new`、从新的 `UDreamViewModelSubsystem` 来的 `= global` / `= global "Name"`，或者从最近的外层控件来的 `= parent`。绑定、路由和循环通过成员路径到达它们：`Text <- Player.Name`、`Value <-> Settings.MasterVolume`、 `OnClicked += Settings.Apply()`、`OnValueChanged += Settings.SetVolume(Value)`、`for Item in Inventory.Items`。任何 UObject 类都可以是视图模型；`UDreamViewModel` 是方便的基类（C++ setter 使用 `DREAM_VM_SET`），任何实现了 `INotifyFieldValueChanged` 的东西——包括 UE 的 `UMVVMViewModelBase`——都会被订阅，不依赖 ModelViewViewModel 插件。路径上的对象没有全部设置好时不求值，属性保留原来的值。见[视图模型](../language/viewmodels.md)。
-- **绑定在它读取的内容变化时更新。** 编译器记录 `<-` 表达式读取的每个变量和成员；当它们全部宣布自己的变化（FieldNotify）时，绑定就被订阅，两次变化之间不花任何代价。FieldNotify 变量上的 `Text <- Title` 和 `Shown <- Count > 0` 以前每帧都会读取。 `DreamUI.Binding.Dump` 列出哪些绑定每帧读取以及为什么；`DreamUI.Binding.ForcePoll 1` 让它们重新全部每帧读取。见[绑定什么时候更新](../language/bindings.md#bindings-and-routes)。
-- **行各自更新。** 在 `for` 或 `each` 中，副本所显示的成员宣布变化时，该副本会更新，而不用刷新整个列表；`Event -> Item.Func()` 把每个副本的事件路由到它自己那一项——列表视图回收单元格时跟着挪过去。源是有类型的（`TArray<UItemVM*>`）时，编译器检查 `Item.Member`（DUI6021）和 `Item.Func`（DUI6022）。
-- **C++ 的 `UDreamUserWidget` 子类可以声明 FieldNotify 成员。** `DreamUserWidget.h` 现在包含 `FieldNotificationDeclaration.h`，UHT 为它们生成的代码需要它，就像 UMG 的 `Widget.h` 那样；这样的类以前编译不过。绑定到该成员的 `.dui` 通过它的描述符订阅，`DREAM_VM_SET` 就是它的 setter。
-- **事件上的 `+=` 和 `=`**，与 `->` 并列：`+=` 添加一个监听者，只接受多播事件，`=` 是单播委托唯一的监听者——路由现在终于能指向它了——并且只接受它；用错是 DUI5025。 `->` 两种都接受。
-- **Create Dream Widget、Add to Viewport 和 Add to Player Screen**，即 UMG 的 Create Widget 节点以及与之配套的两个 user widget 调用。在节点上选一个类，它就为每个 Expose on Spawn 属性开一个引脚——.dui 文件的每个 `props` 条目都是一个——外加一个 Owning Player 引脚，并把结果类型设成那个类。引脚在控件初始化之前赋值，所以 Pre Construct、On Initialized、On Construct 和每个绑定的第一次取值都已经能看到它们；UMG 在 Create 之后才赋值，对 On Initialized 来说太晚了。Add to Viewport 把控件放上它拥有者玩家的屏幕，并且和 UMG 一样，拒绝已经有父节点的控件；Add to Player Screen 还会拒绝没有拥有者玩家的控件。Remove from Parent 本来就有。C++ 拿到节点的两半： `BeginCreateDreamWidget` 和 `FinishCreateDreamWidget`。
-- **Add Component 只列出选中控件支持的组件**（`FDreamUIComponentSupport`）。网格修饰器要一个会建网格的视觉，精灵播放器要 Sprite，精灵图集播放器要 Texture，超链接和文字动画要 Text，UMG 交互要 UMG Widget 视觉；Retainer Box 或 Invalidation Box 要控件先有画布；画布、导航、动画组件、具名槽位和内容控件每个控件一个，一个控件只能是一种可选择对象和一种滚动视图，有多个子节点的控件不提供内容控件。这些以前哪里都能加，加了之后什么都不做。粘贴、复制和拖到面板上的组件资产遵守同样的规则；被拒绝的拖放会说明原因。项目在自己的编辑器模块里为自己的组件加规则。见[组件](../tools/designer.md#components)。
-- **调整图层。** `UDreamAdjustmentLayer` 作用于其后方的内容，范围以其矩形、裁剪和蒙版为限：按顺序最多八项操作——亮度和对比度、色阶、曲线、曝光、色相和饱和度（或着色）、自然饱和度、色彩平衡、黑白、照片滤镜、通道混合器、反相、色调分离、阈值、渐变映射和查找表——通过 27 种混合模式中的任意一种与不透明度与原始内容混合。当 `Target` 设为 `Children` 时，它改为作用于自身控件的子树，并作为组绘制。参见[作用于后方内容的效果](../concepts/backdrop-effects.md)。
-- **渐进模糊。** `UDreamBackgroundBlur` 接受一个 `StrengthMap`——纹理的通道、线性或径向渐变，或裁剪蒙版的图案——并按照该图在此处指定的强度模糊每个像素，基于后方内容的模糊金字塔。没有图时，它就是原来的均匀模糊。
-- **玻璃。** `UDreamGlass` 是一块圆角矩形玻璃，其边缘会折射后方的内容，红色和蓝色略微分离，可选磨砂、着色并沿边缘打光；其圆角与矩形块的圆角一致，点击圆角之外不会命中它。
-- **风格化效果。** `UDreamStylizeEffect` 在后方内容或其自身子级之上叠加最多八层：CRT 屏幕、故障（`TriggerBurst` 会使其闪光）、色差、单色或四色半调网点、有序抖动、胶片颗粒、暗角、色调分离。
-- **图层样式。** `UDreamLayerStyle` 给任何控件加图像编辑器式的图层样式（`FDreamLayerEffects`）：投影、外发光、内阴影、内发光、斜面和浮雕（内斜面、外斜面、浮雕、枕状浮雕、描边浮雕；平滑或雕刻）、光泽、颜色/渐变/图案叠加和描边（外部、内部、居中；颜色、渐变或图案），各有自己的混合模式、不透明度和对话框里的那些设置——等高线、杂色、扩展与阻塞、范围与抖动、全局光。 `UDreamLayerStylePreset` 存一份共用。RectBlock 在自己的像素里画样式，照旧合批；其它的——文字、图片、容器的子树、图层组—— 单独绘制，按 alpha 做跳跃泛洪量距离，再逐层放下，每个外部效果按自己的模式。RectBlock 自己的阴影、描边和渐变可以按图层样式读写（`GetEffectsAsLayerStyle`、`SetEffectsFromLayerStyle`）。见[图层样式、形状融合与光](../concepts/layer-styles.md)。
-- **形状融合。** `UDreamShapeBlendGroup` 用平滑最小值把容器子项里的 RectBlock 融成一个形状——各按 `ShapeBlendOperation` 并集、相减或相交——由第一个成员用一个四边形画出，颜色按成员混合，组上的图层样式围绕它绘制；点击按同一公式落在最近的成员上。
-- **指针光、倾斜卡和全息箔。** `UDreamPointerLight` 跟随指针，照亮它下面图层样式的斜面和 RectBlock 的描边（Reveal 高光）； `UDreamTiltCard` 让控件带弹簧地朝指针倾斜；`UDreamHoloFoil` 给图片或 RectBlock 画上闪卡的全息箔，视角取指针或倾斜卡。
-- **融合形状里的玻璃。** `UDreamGlass` 的 `Shape` 设为 `ShapeBlend` 时取形状融合组把 RectBlock 融成的形状——`ShapeBlendGroup` 指定的控件上的，或它自己控件上的——画满整个形状，成员伸到哪里画到哪里，边缘沿融合后的轮廓折射背后画面；点击落在形状上即命中。见[作用于背后画面的效果](../concepts/backdrop-effects.md)。
-- **网格变形。** `UDreamMeshModifierWarp` 可按图像编辑器文本变形中的十五种样式之一（弧形、下弧和上弧、拱形、凸起、贝壳下和上、旗帜、波浪、鱼形、上升、鱼眼、膨胀、挤压、扭转）对任何批量网格视觉绘制的内容——图像、矩形块、逐字形的文本——进行弯曲，并带有弯曲度以及水平和垂直扭曲，或通过每个方向 2 到 5 个点的贝塞尔格架，在设计器视口中拖动。网格会先沿整个网格共享的一套网格线细分得更细，每个属性都进行插值，因此圆角、字形距离场和像素会随之弯曲；静止时没有任何开销。参见[变形、果冻与路径文本](../concepts/warp-and-text-on-path.md)。
-- **果冻。** `UDreamMeshModifierJelly` 将网格固定在一组阻尼弹簧构成的格架上，这些弹簧会滞后于控件的移动，在按下时压扁、松开时弹回、拖动后拉伸，并以固定步长推进，使相同的帧产生相同的晃动；按压和拖动会传递给控件的按钮或滚动视图。
-- **路径文本。** `UDreamMeshModifierTextOnPath` 将文本的字形沿圆周、弧线或 `UDreamPath` 控件绘制的路径（一种新的线条视觉，经过可编辑的点，直线或平滑、开放或闭合、绘制或不绘制）排布：对齐到其起点、中点或终点，设置间距，抬离路径，翻转到另一侧，沿路径滚动，每个字形整体旋转或弯曲；文本动画的位移会保留。
-- **修改器阶段。** 网格修改器按阶段运行（`GetStage`）：作用于字符的、路径文本、切割网格的变形，然后是副本（阴影、描边、长阴影）——现在无论先添加哪个组件，都会复制弯曲后的网格。
-- **蒙版过渡。** `UDreamMaskTransition` 通过移动的裁剪蒙版显示或隐藏控件的子树——擦除、时钟、光圈、菱形、百叶窗、棋盘、溶解、墨水、碎裂或纹理的顺序——并带有柔和度、反向、反转和中心；其 `Progress` 支持补间和属性轨道。`CrossFade` 通过一个形状交换两个控件，每个像素由其中之一显示，`PlayScreenTransition` 覆盖和揭开屏幕。墨水、碎裂和棋盘读取代码中生成的纹理。它驱动控件的裁剪（`UDreamWidget::SetDrivenClipMask`，新增）而不触及它的 `ClipMask`，完全显示时没有任何开销。参见[蒙版过渡](../concepts/mask-transitions.md)。
-- **反转的裁剪蒙版。** `FDreamClipMask::bReverse` 在阈值之前以相反方向读取纹理或图案的值：渐变从右到左，径向渐变从边缘向内。
-- **Niagara 粒子。** 新模块 `DreamGUINiagara` 把 Niagara 系统画进 DreamGUI 画布：`NiagaraSystem` 视觉用一个不渲染、不受可伸缩性管理的组件模拟系统，tick 之后读取每个 CPU 发射器的 Sprite 和 Ribbon 渲染器，写成自己的网格段——各一个绘制调用——像任何元素一样被裁剪、遮罩、混合和编组。Sprite 保留图集帧和帧间混合、轴心、旋转、对齐和排序；Ribbon 保留 id、link order、两套 UV 和穿过各点的曲线。一个单位是控件平面（XZ 或 XY）上的一个像素；时间可以暂停、缩放、游戏暂停时照跑、固定步长推进和快进。内置着色器用粒子材质的贴图和混合方式画，或者用转换出的 UI 材质画：**Convert Particle Materials** 把粒子材质复制成 UI 材质，粒子输入改读顶点，不透明度经过 DreamGUI 的裁剪。系统里声明了 `User.DreamUI_WidgetSize`、`User.DreamUI_PointerPosition`、`User.DreamUI_PointerInside` 或 `User.DreamUI_TargetPosition` 的会被写入。`BurstAt` 在一点再生成一次系统，`BurstTo` 让飞行粒子（默认用插件的飞行模板）飞向另一个控件，`Niagara Trigger` 组件在点击、指针进出和进度填满时播放系统。GPU 发射器和 Mesh 渲染器会被报告，暂不绘制。插件现在依赖 Niagara。见 [Niagara 粒子](../concepts/niagara.md)。
-- **直绘网格段。** `UDreamVisualDirectMesh` 可以分多个网格段画、每段一个绘制调用，可以把着色交给画布——内置着色器或材质，像批处理元素一样拿到裁剪数据、遮罩纹理和混合模式——也可以在画布每帧发送网格段时写自己的顶点。
-- **导入分层文档。** `.psd` 或 `.psb` 导入为 DreamUI 控件：一个把图层排成控件的 `.dui`、它们的贴图，以及以这个 `.dui` 为源文件的控件蓝图——从文件夹的 DreamGUI 菜单、commandlet（`-run=DreamPsdImport`），或打开设置后从内容浏览器的 Import 导入。像素图层变成裁过边的贴图图片，组变成容器（混合或淡出时挂图层组），实时矩形和圆变成 RectBlock，填充变成 body，文字经字体映射变成文字；蒙版变成裁剪遮罩，剪贴变成 `bClipToBelow`，混合模式对应 27 种。图层名可写 `!skip`、`@Button`、`#9(l,t,r,b)`。再次导入会编辑上次写的 `.dui`，保留作者加的每个节点和每一行，并列出被覆盖的内容。图层样式、调整图层和文字变形已读出并列出，暂未导入。新编辑器模块为 `DreamGUIPsd`。见[导入分层文档](../guides/layered-document-import.md)。
-- **RectBlock 的多色标渐变。** RectBlock 的主体和描边改用 `BodyGradient`、`BorderGradient`，都是最多 16 个色标的 `FDreamGradient`—— 线性、径向、角度（Conic）、菱形、对称或四角，和文字涂色是同一种渐变，从世界的同一组渐变行里画——代替原来的两色径向渐变，内置着色器和 RectBlock 材质都支持。细节面板里显示成带类型和预设的色带；`.dui` 里写它的 CSS。以前的两色渐变自动迁移：渐变没有色标时画成两个色标（每通道最多差一级），`.dui` 里的旧行在渐变被改动前原样保留，改动后由渐变的一行替换；旧 setter 仍可用。见[渐变与视口手柄](../concepts/gradients.md)。
-- **设计器里的渐变手柄。** 选中的 RectBlock 的渐变像图像编辑器的渐变工具那样画在上面：可拖的端点和中心，连线旁的色标（沿线拖动、拖离删除），双击连线加色标。Shift 让旋转按 15° 一档，Esc 还原；一次拖动一步撤销，松开鼠标时写回 `.dui`。
-- **通用视口手柄。** 用 `FDreamDesignerHandles::Register` 注册的 `IDreamDesignerHandleProvider` 给选中的控件提供可在设计器视口里拖的点；命中、绘制、撤销、Esc、双击和写回 `.dui` 由视口统一处理。变形晶格点和路径点也改走这套。
-- **属性用标签要手柄。** 控件、视觉或行为的属性标上 `meta=(DreamGUI_Handle="Kind")`（或 `"Kind:Args"`），视口就为它画这种手柄，提供者由该种类的工厂为它造（`FDreamDesignerHandles::RegisterKind`）。RectBlock 的 `BodyGradient`、`BorderGradient` 标的是 `Gradient`。见[属性 meta 标签](../guides/property-meta.md#viewport-handles)。
-- **对称渐变。** `EDreamPaintType::Reflected`（`reflected-gradient(…)`）从过渐变中心的一条线向两边对称展开，文字和 RectBlock 都能用。
-- **遮罩、玻璃、阴影和光的视口手柄。** 设计器视口给裁剪 widget 的裁剪区和遮罩画手柄——裁剪矩形的四条边（它的边距）、矩形遮罩的圆角、多边形的圆角、星形或圆环的内径和羽化，轮廓按遮罩自己的距离函数描出；玻璃的圆角、边缘宽度和光；图层样式和 RectBlock 的每个阴影，拖到它落下的位置就同时改角度和距离（用全局光的样式阴影转的是全局光，用它的效果一起转）；指针光的位置和照射范围，以及画成圆盘的图层样式全局光。都随属性标签挂上（`DreamGUI_Handle`：`MaskShape`、`GlassShape`、`Shadow`、`Light`）。圆角和羽化默认一起动，Alt 只动一个；Shift 让角度按 15° 一档。见[视口手柄](../tools/designer.md#viewport-handles)。
-- **效果的光在一处读写。** `DreamLayerStyleLight`（`Core/DreamLayerStyleTypes.h`）在效果的角度和高度实际存放的地方读写它们——用全局光的效果是样式的全局光——并在阴影的角度、距离和偏移之间换算；渲染器打包阴影偏移也走它。
-- **复制和粘贴图层样式。** 设计器的 widget 菜单复制选中 widget 的图层样式（*Copy Includes* 勾上时连同混合模式、不透明度、裁剪和遮罩），粘贴到每个选中的 widget 上，一步撤销，并写进 `.dui`。剪贴板里是 `.dui` 的几行，所以能贴到别的 Blueprint、贴进文本编辑器，手写的几行也能粘贴。见[控件设计器](../tools/designer.md#copying-and-pasting-a-layer-style)。
-- **吸管和项目色板。** 设计器细节面板的每个颜色行都有吸管，读设计器视口自己的画面（效果、样式、混合之后的像素）或屏幕上的像素；旁边是项目色板（`UDreamGUISettings::ProjectSwatches`），点一下就用，也能从这里加色。两者都是项目自己的编辑器也能用的控件（`SDreamUIEyedropperButton`、`SDreamUIColorQuickPick`）。见[控件设计器](../tools/designer.md#the-eyedropper-and-the-projects-palette)。
-- **预设库。** 设计器新增 Presets 标签页，分栏列出项目的渐变、图层样式和效果参数——项目设置里的文本预设（`GradientPresets`，以及新增的 `StylePresets`、`EffectPresets`）和资产（`UDreamGradientAsset`、`UDreamLayerStylePreset`）——双击或拖到 widget 上套用到选择，可跟随也可复制，也能从选中的 widget 存成预设。样式预设资产可以带上图层的混合模式和不透明度（`bIncludeBlending`）；`DreamUIStylePresets` 供项目自己的编辑器创建样式预设。见[控件设计器](../tools/designer.md#the-preset-library)。
-- **图层样式对话框。** 设计器可以在选中的 widget 上打开图像编辑器那样的图层样式对话框——widget 菜单里的 *Layer Style...*、 Layer 区图层样式旁的 *Edit...*，或在层级面板里双击样式标记：效果带勾选框列出，同类效果可加多个、可拖动排序，旁边是各自的参数；每次改动立刻在 widget 上预览，OK 一步撤销写进 `.dui`，Cancel 文件不变，New Style 存成预设。见[控件设计器](../tools/designer.md#the-layer-style-dialog)。
-- **结构体列表能写回 `.dui` 了。** 图层样式的投影、描边和叠加，调整图层的各项调整，以及其他没有简写的结构体列表、Set、Map，都按读入的写法写回——`Style.DropShadows = ["(Angle=120,Distance=6)"]`，只写与结构体默认值不同的字段；以前设计器能从文件读这种列表，却写不回去。见[写回](../language/write-back.md#what-the-designer-writes-back)。
+- 在 Actor、插槽、骨骼和网格表面上放置[交互区域](../guides/spatial-interaction.md)。使用 [3D Designer](../tools/spatial-designer.md) 在关卡中移动、吸附和预览它们。七种布局和一个标注求解器可在对象周围放置标签。
+- [对象检查](../concepts/world-space.md)支持刚性网格拾取、面向摄像机的锚点、批量尺寸参考线和错开的环形菜单。`ProjectWorldToAnchoredPosition` 将世界坐标点转换为画布位置。
+- `UDreamScreenWidgetComponent` 和 `ADreamScreenWidgetActor` 将一个[世界标记](../concepts/screen-space-markers.md)投影到其所属玩家的屏幕上，包括分屏视图。
+- [智能世界](../guides/smart-world.md)可在交互式控件、批量几何体和硬件实例之间切换时保持标记的身份不变。[面板调度](../guides/world-performance.md)新增基于距离的细节、池化、标签聚类和共享世界射线索引。
+- 将[XR 面板](../guides/xr-panels.md)附加到手腕上，或让它们悬浮。可使用平面、圆柱体、静态网格体，或带平面回退的立体层。[瞄准、指尖和注视输入](../guides/xr-input.md)通过本地玩家进行路由。每只眼睛使用自己的深度和视图矩形。
 
-- **编辑器里的图层效果。** 控件的细节面板最上面是 **Layer** 分类：不透明度、视觉的混合模式、剪贴到下一层、遮罩（快速选形状，选了自动开启裁剪到边界）、添加或关闭图层样式和图层组的开关，以及控件上的每个效果——眼睛负责开关，点名字打开设置。层级面板在名字后用小图标标出每个控件的效果（样式、组、遮罩、混合、效果、变形、粒子），悬停看详情，点击开关。调色板收齐了它们：Effects 里的 Glass、Adjustment Layer、Stylize，Components 里的 Layer Style、Layer Group、Shape Blend Group、Mask Transition、Holo Foil、 Pointer Light、Tilt Card，Modifiers 里的 Warp、Jelly、Text On Path，Shapes 里的 Path，拖进来就能看到；后处理蓝图按去掉 `BP_` 和 `_C` 的名字列出。见[控件设计器](../tools/designer.md)。
-- **图层效果的开关。** `UDreamLayerGroup`、`UDreamMaskTransition`、`UDreamHoloFoil`、`UDreamPointerLight`、`UDreamTiltCard` 和所有后处理视觉（`UDreamVisualPostProcess`：玻璃、调整图层、风格化、背景模糊……）都有 `bEnabled` 属性，默认开，只有关掉时才写进 `.dui`：关掉时效果如同不存在，设置都保留。
-- **不会丢属性的细节面板。** DreamGUI 的细节面板按属性上的 `DreamGUI_` meta 标签排版——区（`DreamGUI_Section="Layer"`）、组、顺序、「高级」展开项、编辑控件、效果的开关——没写标签的属性显示在它自己的分类下。面板不再整类隐藏分类，属性不会因为分类起错就从编辑器里消失；只有 `DreamGUI_Hidden` 会藏起属性。图层区和层级里的效果开关都按标签生成；只对某些取值适用的行（填充、过渡的颜色、密码字符）随取值显示和隐藏，面板不用重建。扩展的类也用同一套标签。见[属性的 meta 标签](../guides/property-meta.md)。
+<a id="motion-typography-and-input"></a>
 
-- **编辑控件。** 混合模式在行里和菜单里都是图片——按各自公式画出，27 种按图像编辑软件的顺序和分组排列——悬停在某种模式上，控件就临时按它绘制，点下去之前不记撤销、不保存。标了 `DreamGUI_Editor = "AngleWheel"` 的角度（图层样式的、渐变叠加的、玻璃光照的、遮罩转场旋转的、路径文字起点的）在数字旁边多一个圆盘；开着 Use Global Light 的效果在自己的行里改样式的全局光。等高线是曲线，可选命名形状也可直接编辑；缓动显示曲线。`.dui` 里等高线写命名形状的名字或 `"custom(0 0, 0.5 1 corner, 1 0)"`。见[控件设计器](../tools/designer.md)。
+#### 动效、排版与输入
 
-- **渲染偏移、旋转和可补间的姿态。** `UDreamWidget::SetRenderOffset` 和 `GetRenderOffset` 是画布平面上的渲染平移，其深度保持原位。`RenderRotationTo` 逐个分量地补间整个渲染旋转——侧边面板绕铰链打开、卡片翻转——而 `RenderPoseTo` 在同一个时钟和同一条缓动上补间平移与旋转。见[动画](../concepts/animation.md)。
-- **可展开区域和环形菜单的字体。** `FDreamExpandableAreaStyle` 和 `FDreamRingMenuStyle` 有一个 `Font`（不设置则沿用项目的默认字体），正如文本输入框、数值调节框和富文本样式那样。
-- **字符没有字形时给出警告。** 既不在字体自身的字面中、也不在其任何回退字体中的字符，会针对该字体记录一次日志并带上其码点，而不是显示一个方框而毫无说明。默认字体通过 `/DreamGUI/DefaultFont_DistanceField_CJK` 覆盖中文、日文和韩文。见[文本](../concepts/text.md#fonts)。
-- **`.dui` 类可以从命令行编译。** `DreamUICompileWidgets` commandlet 会编译并保存所有以文本为后端的控件蓝图，或清单中指定的那些，并创建缺失的那些，无需编辑器窗口，也无需 Python。见[从命令行编译](../tools/scripting.md#compiling-from-the-command-line)和[工作流程](../getting-started/workflow.md)。
-- **一页常见陷阱**，每条都给出其原因和讲解它的页面。见[常见陷阱](../guides/pitfalls.md)。
-- **每个控件都有 C++ 事件。** 每个控件的蓝图事件都有一个对应的 C++ 版本——`GetOn<Event>Event()`，一个参数相同的 `TMulticastDelegate`，与之一同触发——因此 `AddLambda`、`AddWeakLambda` 和 `AddUObject` 可以绑定可展开区域的展开、列表的选中或环形菜单的激活，而无需 `UFUNCTION`。
-- **从代码走一步导航。** `UDreamStandaloneInputModule::TapNavigation` 在下一帧走一步，每次点击一步：在同一帧给出按下和释放则一步都不走。`UDreamEventSystem` 的 *Navigation Repeat In Game Time* 按游戏时钟计时按住方向的重复，适用于逐帧录制的记录。
-- **拖拽视觉和工具提示的上下文。** 实现 `IDreamUIDragVisual` 的拖拽视觉类会得知其操作（`OnDragVisualCreated`），实现 `IDreamUITooltipContent` 的工具提示类会得知其来源控件（`SetTooltipSource`），两者都在创建时立即获得——早于其第一次布局。
-- **把世界坐标点表示为锚点位置。** `UDreamCanvas::ProjectWorldToAnchoredPosition` 给出世界坐标点落在屏幕空间根上的位置，即锚定到根中心的控件的锚点位置：角色头顶的标记。
-- **按名称设置单个风格化层的数值。** `UDreamStylizeEffect::SetLayerParameter` 和 `GetLayerParameter` 修改某一层的数值（`AberrationAmount`、`ScanlineStrength`……），而无需为 `SetLayers` 重新构建整个列表。
-- **鼠标不动就不参与。** `UDreamStandaloneInputModule::bIgnoreMouseUntilItMoves` 使停在菜单上不动的鼠标在菜单打开的第一帧不会悬停到某一行。
-- **从脚本获取设计器的画布尺寸。** `UDreamWidgetBlueprint::GetDesignerCanvasSize` 和 `SetDesignerCanvasSize`。
-- **`@tag`：按控件的性质查找控件。** 节点通过 `@tag Trim` 或 `@tag Glow, UI.Accent` 携带名称（允许点分名称和中文名称，可位于任意控件节点上、槽声明中、`rows` 行的块中、循环的模板中——每一份副本都会保留它们），这些名称会落入新增的 `UDreamWidget::Tags`（`HasTag`、`AddTag`、`RemoveTag`；同一节点上的 `Tags = [...]` 行会向其中追加）。`UDreamUserWidget::GetWidgetsByTag`（蓝图）和 `ForEachWidgetWithTag`（C++）会查找某个控件自身内容中带标签的控件，先父后子，且不会进入嵌套组件内部——代码不再需要靠 id 的前缀来匹配装饰控件。读不通的行，或位于 `style` 中、直接位于 `for` / `each` 主体中的行，会触发新增的 DUI2024。设计器会把对 `Tags` 的编辑写回 `@tag` 行。参见 [标签](../language/nodes-and-values.md#tags-tag)。
-- **`@slot Size = (w, h)`** 表示在 `@slot { }` 块以及样式中，`@slot MinDesiredSize` 和 `@slot MaxDesiredSize` 取相同的值。只要两者保持相等，设计器就保留该简写；当编辑使两者不同时，它将其拆分为两行；对于两个值合一的槽，蓝图转换器会写出该简写。用 `<-` 绑定时，它是 DUI4001，并指明要绑定的两个属性。参见 [`@slot Size`](../language/slots-and-components.md#slot-size)。
-- **结构体是其字段的映射。** 任何没有简写形式的结构体属性，或数组、集合、映射中的结构体，都读作 `{ Distance: 12, Angle: 45 }`——作为属性写出的字段被赋值，其余字段保持结构体的默认值，文本字段按其自身的键进行本地化——而此前只能用带引号字符串中的引擎自带文本。结构体可以指定一个主字段（`DreamGUI_PrimaryField`），映射的第一项可以不带键直接给出它。`FDreamRingMenuItem` 就通过 `Label` 这样做了，因此环形菜单可以写成 `Items = [{ "Lamp", Tag: Lamp }, { "Door", Tag: Door, bEnabled: false }]`，而不必从 C++ 设置。带引号的形式仍然可以读取；设计器和蓝图转换器会为带主字段的结构体写出映射，其余结构体则保留带引号的形式。参见 [结构体作为字段映射](../language/nodes-and-values.md#structs-as-field-maps)。
-- **多个样式。** 样式、节点和 `rows` 头部都可以接受 `: A : B`（`Text Title : Heading : Glow`），从左到右应用，基样式在前，每个样式只在其首次出现时应用一次，后面的覆盖前面的，节点自身的行最后应用。`: A : B` 过去是语法错误（DUI2001）。命名一个已经应用的样式不会产生任何改变，并会触发新增的 DUI3025，即一条警告。参见 [多个样式](../language/styles-and-resources.md#several-styles)。
+- [动效](../concepts/motion.md)新增可重定向的弹簧、以项为键的布局过渡、交错入场和投影共享元素。可在保留控件布局的同时，对偏移、旋转或完整姿态进行补间。
+- 按语言烘焙并加载[字形包](../guides/text-production.md)，预热已知字符串并测量文本边界。缺字警告会指出码点和字体。文本支持竖排直列、注音、实时内联控件和显式字符显现。
+- 可展开区域和环形菜单接受自定义字体。控件在蓝图事件之外还公开原生 C++ 事件。
+- `GetOnInputActivateEvent()` 报告编辑何时开始或结束。`UUIButton::GetClickEventData()` 在点击期间公开触发它的指针。拖拽视觉和工具提示可以在创建时接收它们的操作或来源。
+- 操作栏按钮调用所显示的操作。`TapNavigation` 安排单步，重复可跟随游戏时间，把指示器时长设为零会立即跳转焦点。`bIgnoreMouseUntilItMoves` 防止静止的鼠标在打开时夺取悬停。
+
+<a id="rendering-and-effects"></a>
+
+#### 渲染与特效
+
+- [矩形实例化](../concepts/rendering.md) 批处理兼容的连续片段，包括相邻的世界画布。共享的 GPU 时钟可以驱动旋转、缩放、颜色和脉冲，而命中测试跟随该姿态。大型画布用保守边界收窄射线查询。
+- `OpenScreenBudgeted` 跨帧加载并构建界面，并支持在移交之前取消。在受支持的 RHI 上，DreamGUI 针对每种目标格式和采样数把其图形管线提交到引擎的 PSO 缓存。
+- HDR 输出在 PQ 或 scRGB 编码之前以纸白水平在线性光中合成 UI。边缘抗锯齿可平滑屏幕和渲染目标上的网格轮廓，包括旋转后的图像。项目和各视觉对象可以覆盖此设置。
+- [裁剪蒙版](../concepts/clip-masks.md) 接受形状、纹理和程序化图案。可以反转蒙版、反向其进程、为[子树显现](../concepts/mask-transitions.md) 制作动画，或将控件裁剪到其下方的同级控件。
+- 可在 27 种[混合模式](../concepts/blend-modes-and-groups.md) 中选择。使用 `UDreamLayerGroup` 以单一不透明度、蒙版和混合模式合成子树，或混合 retainer box 的保留纹理。
+- 应用[调整图层、映射驱动的模糊、玻璃和风格化效果](../concepts/backdrop-effects.md)。通过并集、相减或相交平滑地合并矩形，将得到的轮廓用于玻璃，并按名称对各个风格化参数制作动画。
+- 使用[图层样式](../concepts/layer-styles.md) 实现阴影、发光、描边和叠加。添加指针光照、卡片倾斜和全息箔。光照设置共享一套通用 API，并且可以在不移除其设置的情况下关闭效果。
+- [网格修改器](../concepts/warp-and-text-on-path.md) 支持十五种扭曲样式、弹簧驱动的变形和路径文字。修改器阶段将字符更改、网格变形和后续效果分开。
+- [Niagara 视觉效果](../concepts/niagara.md) 可在 DreamGUI 画布上绘制受支持的 CPU 粒子发射器。直接网格可以使用单独的绘制调用绘制多个分段，并使用画布着色、裁剪和混合状态。
+- 矩形主体和边框支持[多色标渐变](../concepts/gradients.md)。文本和矩形还接受`reflected-gradient(…)`，它会围绕中心线镜像渐变。
+
+<a id="designer-and-diagnostics"></a>
+
+#### 设计器与诊断
+
+- 在视口中旋转控件，并编辑渐变、蒙版、玻璃、阴影和光照。通过提供器或`DreamGUI_Handle`元数据添加自定义[属性手柄](../guides/property-meta.md)。脚本可以读取和设置设计画布大小。
+- 使用吸管对渲染出的颜色进行取样，保留项目调色板并保存可复用的预设。图层样式对话框可预览编辑，并支持复制、粘贴以及将效果设置列表写回`.dui`。
+- **Add Component** 会根据所选控件的能力筛选组件。细节面板将图层控件分组，使用元数据来放置属性，并在悬停时预览混合模式，然后再确认选择。
+- [Profiler](../tools/profiler.md) 记录世界的帧历史、绑定开销、脏属性和批处理决策。可在慢帧上冻结并导出 JSON。[Runtime Inspector](../tools/runtime-inspector.md) 将命中、捕获、焦点和事件处理追溯回控件及其来源。
+- [DreamMCP](../tools/dreammcp.md) 检查、编译、布局并预览 `.dui` 屏幕。诊断 `DUI8001`–`DUI8010` 涵盖放置与可读性，包括跨形状边界的标签以及倾斜面板。[速查表](../cheatsheet.md) 与机器可读诊断共用编译器的代码列表。
+- 使用 `DreamUICompileWidgets` 生成构建清单，使用 `.skill/dui.ps1` 执行单项检查，并使用随附的[编写指南](../tools/ai-agents.md) 获得编辑器辅助。`Tools/Get-DreamGUIEnvironment.ps1` 收集版本和环境详细信息，用于错误报告。
+- [平台说明](../guides/platforms.md) 涵盖 Win64 和 Android arm64，包括较早的手机和 Quest 3 运行情况。兼容性头文件隔离了较旧引擎分支的差异。随附资产以 UE 5.8 保存。
 
 <a id="changed"></a>
 
 ### 变更
 
-- **Android 为完整轮廓字段设有独立预算。** Android 默认在工作线程上生成这些字段，即使启用了即时预览也是如此。在一次采用延迟墨迹的手机运行中，最长的冷布局过程从约 710 ms 降到 5 ms。该允许量是一个独立设置，`AndroidAsyncGlyphSyncBudgetPerFrame`（0，包括 Meta Quest），位于 `AsyncGlyphSyncBudgetPerFrame`（24，其他所有平台）旁边。参见 [Fonts and packaging](../guides/fonts-and-packaging.md#cold-text-on-android)。
+<a id="source-files-bindings-and-upgrades"></a>
 
-- **在游戏线程上构建并挂载大页面的开销大幅降低。** 为布局标记控件时，会把每个控件与所有已标记的控件逐一比对；按名称查找部件时，会为途经的每个控件构建一个字符串和一个名称；注册控件时会搜索整个世界的注册表；而页面在获得自己的画布之前就挂载到屏幕上，会让每个可视元素移动两次。在一台 Android 手机上，NOCTURNE 设置页面从 1.17 s（部分帧高达 62 ms）降到 0.23 s，且游戏线程上没有一帧超过 29 ms；归档页面从 0.35 s 降到 0.12 s。
-- **视口同一时刻只显示一种手柄。** 设计器视口只显示选中内容的一种手柄——渐变的、遮罩的、阴影的……——选框下方写着它和按 Tab 会换成的那种；**Tab** 依次轮换，最后是「关」，只剩选框。`FDreamDesignerHandles::SetActive` 选一种，RectBlock 渐变下的 *Edit in Viewport* 按钮就是这么做的；RectBlock 的主体渐变和描边渐变是两种。
+#### 源文件、绑定和升级
 
-- **只读取 FieldNotify 变量的绑定在它的 Blueprint 重新编译后不再每帧读取它们**：变量宣布变化时才更新。C++ 给这样的变量赋值却不广播——FieldNotify 从不允许这样做——不再被轮询掩盖；`DreamUI.Binding.ForcePoll 1` 能把它找出来。
-- **Create Dream Widget Of Class 不再出现在 Blueprint 菜单中**：Create Dream Widget 节点代表它，就像 UMG 的 Create Widget 节点代表 `UWidgetBlueprintLibrary::Create` 一样。已经调用它的图表照常编译。由于它是 BlueprintInternalUseOnly，在 Python 中也没有了。
-- **内容浏览器的添加菜单在最上面提供 DreamGUI Widget**，和引擎的 Blueprint Class 与 Material 并列，而不再只在一级子菜单里。子菜单本身现在叫 DreamGUI，分节——Basic（DreamGUI Widget、Widget Animation）、Fonts、Graphics、Rich Text——每项一个短标签和一行提示，而不是一整列按类型名排序、widget 排在最后、提示是类的代码注释的列表。不再开发的位图字体显示为 Legacy Bitmap Font，并指向距离场字体。资产的类型名——磁贴上、过滤器里的——不变。
-- **设计器的调色板按 UMG 的方式分组。** Basic、Panels、Common、Input、Lists、Scrolling、Containers、Primitive、Shapes、Effects、Components、Modifiers、Advanced、User Created，最后是默认折叠的 Legacy——以前是一个三十多行、无所不包的 Controls 分类，旁边是十来个只差一个词的小分类。条目按名字列出，面板去掉了 "UMG " 前缀，Tile View 和 Scroll Box 两个行为挪进 Legacy，和取代它们的控件放在一起。User Created 不再列插件自己的预设目录。层级面板的 Create 菜单用同样的分组。注册键没变，收藏都还在；拿 `FDreamUIControlDescriptor::Category` 去和 "Controls"、"Post Process"、"Extensions" 或旧分类名比较的项目扩展，改从 `DreamUIPaletteCategory` 读名字。见[调色板](../tools/designer.md#the-palette)。
-- **细节面板把 widget 是什么放在它放在哪的正下面。** Slot、Layout，然后 Visual、Panel、Self Layout，然后 Appearance 和 Behavior，然后 Render Transform 和默认折叠的 Perspective、Navigation、Accessibility、Localization；以前视觉排在 Behavior、Appearance、Panel、Self Layout 之后。Text 的行以 Text、Font、Size、Style、Color 和对齐开头，换行、排版、渲染设置放在默认折叠的组里；Sprite 和 Texture 的颜色在它的 sprite / 纹理下面。底部重复 Layout 行的 Transform 和锚点数据分类去掉了，Is Enabled 进了 Behavior。见[细节面板](../tools/designer.md#the-details-panel)。
-- **径向渐变的椭圆随 `Angle` 旋转**，和菱形一样。径向渐变的角度不是 0 或 180 的文字涂色（从线性切过来时留下的）现在会画成旋转后的椭圆；圆形不变。
-- **RectBlock 的两色渐变属性**不再显示在细节面板里，它们的 setter 标为 deprecated：渐变已有色标时，它们改第一个色标的颜色、中心、半径和角度。按单位写的中心和半径只在渐变还是两色时按单位固定。半透明的主体纹理现在像被主体颜色那样被渐变染色。
-- **渐变行的行头多了类型下拉**，在色带和预设旁边。
+- 默认的[源目录](../getting-started/project-layout.md)是`DreamSource/UI/`。只有`DUI/`的项目仍可使用它。如果两者都存在，DreamGUI 读取`DreamSource/UI/`。着色器和 Niagara 定义移至`DreamSource/Shader/`和`DreamSource/FX/`。生成的资产路径保持不变。
+- 当源未更改时，`.dui` 蓝图可以加载其保存的层级。[编辑器符号和诊断](../tools/vscode.md)现在位于`Intermediate/DreamSource/ui.db`。桥接器使用`Intermediate/DreamSource/UI/Bridge/`。
+- 重新编译后，完全基于 FieldNotify 的绑定在收到通知时更新。C++ 设置器必须广播更改。使用`DreamUI.Binding.Dump`检查绑定，或使用`DreamUI.Binding.ForcePoll 1`比较轮询。
+- **Create Dream Widget** 在蓝图菜单中取代 **Create Dream Widget Of Class**。现有图表仍可编译。Python 脚本应替换对`create_dream_widget_of_class`的调用。
+- 属性补间会替换同一属性上先前的补间。当它们必须共存时，调用`SetReplacesEarlierTweens(false)`。序列保留各自的时序。卡片倾斜会与已设置的变换合成，且`.dui`时间线可以为`RenderOpacity`设置关键帧。
+- 使用`BodyGradient`和`BorderGradient`编辑矩形色标。旧版双色设置器已弃用。径向椭圆遵循其角度，渐变检查器会在色标和预设旁显示类型。
 
-- **补间会取代同一属性上更早的补间。** 在 `RenderOpacityTo(1)` 仍在运行时启动 `RenderOpacityTo(0)` 会让两者都继续运行，最后结束的那个决定结果：由悬停快速显示又隐藏的工具提示可能一直亮着。现在启动的补间会停止该对象属性上已有的补间——在它之前创建的，以及已经启动的——将其终止，或用 `SetAutoKill(false)` 保留的那些暂停；稍后才来、尚未启动的补间（带延迟排队的淡出）则留待轮到自己时启动。这适用于控件的属性动词、视觉的 `ColorTo` 和 `AlphaTo`、矩形块的、环形和多边形的角度以及线条渲染器的宽度。`UDreamTweenerSequence` 中的补间既不会停止别的补间，也不会被停止。`UDreamTweener::SetReplacesEarlierTweens(false)` 让补间退出这一行为，`SetExclusive` 是你自己编写的动词的 C++ 钩子。见[每个属性一个补间](../concepts/animation.md#one-tween-per-property)。
-- **文本默认不是射线检测目标**，正如 UMG 的 TextBlock 也不是：文本多半是别的东西上的标签，而叠在按钮上的标签会抢走按钮的悬停和点击。自身会被按下的文本则设置 `bRaycastTarget = true`。此前保存的文本保留其保存时的 `true`。见[控件](../concepts/widgets.md#visuals-what-a-widget-draws)。
-- **过早请求的焦点会在下一帧到达。** 对该帧显示、尚未布局的控件调用 `SetFocus` 和 `SetKeyboardFocus` 会返回否，并且就此作罢；现在焦点会在下一帧给予，除非该玩家的焦点先移到别处。
-- **倾斜卡片在卡片自身旋转和缩放的基础上倾斜**，而不是将其覆盖：每张都略微转动的扇形卡牌仍保持其扇形。
-- **`RenderOpacity` 可以打关键帧**，在 `.dui` 时间轴上以及在动画编辑器中（DUI5016 会拒绝它）。
-- **小型 `.dui` 控件按自身尺寸打开。** 根具有自身尺寸、且无人挑选其设计器画布的类，其画布会跟随根尺寸；类的设计尺寸也随之改变，即世界控件在开启 *Use Design Size* 时所取的绘制尺寸。
-- **自动的 `.dui` 重新编译会在设计器中报告。** 其错误会进入已打开设计器的 Compiler Results 面板，并为其打开该面板；其通知显示在该窗口中，而不是屏幕角落。
-- **设计器点击会穿透静默的全屏层。** 不是射线检测目标且当前不绘制任何内容的控件——强度为 0 的全屏像素排序——在光标下有其他东西时会被跳过。
-- **为两件画错了却毫无提示的事情给出警告。** 在分离绘制的组内部的后处理视觉（背景模糊）读取的是组而非场景，结果变得平淡；不通过 `MF_DreamUI_Shade` 着色的覆盖材质不会被 DreamGUI 裁剪、遮罩或淡化。现在两者都会记录一次日志。
-- **环形菜单的 `WedgeTemplateClass` 内容以所在扇区为中心。** 每个扇区中模板的实例过去会填满该扇区整个环形大小的方形区域，因此模板必须把自己绘制到该方形的正确角落。现在它的放置方式与内置图标和标签框相同：以扇区中线为中心，位于样式的 `ContentRadius` 处（当该值为 0 时，取内半径与外半径的中点）；当根具有固定锚点时，采用其类根所设定的尺寸，当根拉伸时则为 `ContentWidth` 方形，并按 `LabelFacing` 所述进行旋转。设置模板时，内置框会停用并让位；更改 `WedgeTemplateClass` 会重建各个扇区。按旧放置方式编写的模板需要检查其根的锚点与尺寸。参见 [DreamRingMenu](../Reference/DreamRingMenu.md)。
+<a id="controls-and-player-input"></a>
+
+#### 控件与玩家输入
+
+- 多选列表、图块和树中，普通单击选择一行，Ctrl 或 Cmd 切换选中状态，Shift 选择范围。默认情况下手指拖动用于滚动。选择 `FingerDrag = PickUpRow` 则可改为拖动项目。
+- 在菜单或下拉框外按下会将其关闭，并把这次按下传递给下方的目标。启用 `bMenusConsumeOutsideClick` 可将其消耗。从世界面板打开的弹出内容会留在该面板上。
+- 每个本地玩家的屏幕使用其在拆分视口中的对应部分。新建的文本默认会透传指针命中。对于自行处理按下的 `.dui` 标签，请设置 `bRaycastTarget = true`。
+- 方向键可按步长调整获得焦点的数值调节框。富文本链接可参与键盘和手柄导航。实时动作触发器会立即重新绑定。在布局前发出的焦点请求可在下一帧完成。
+- 触摸滑块轨道会等待拖动距离后再改变其值。鼠标悬停可显示已禁用控件的工具提示，触摸会跳过工具提示，而对已禁用子项的按下可传递给其父项。
+- 自定义环形菜单的楔形项现在会将其模板内容居中到对应扇片上。请检查此前将内容放在整环方形区域内的模板。
+
+<a id="performance-and-editor-workflow"></a>
+
+#### 性能与编辑器工作流
+
+- 大型界面会为注册、选择、布局请求和待处理的启动建立索引。已加载的设置资源会被复用。构建编辑器命中索引时会读取各个视觉槽位，同时保留命中顺序。
+- 虚拟列表在可见窗口保持不变时保留有效的绑定。在固定尺寸的循环利用视图中长距离跳转会跳过未看到的中间项。使用 `DreamGUI.Scroll.SkipUnseenLines 0` 可保留逐行回调。循环视图仍会访问每一行。
+- (../concepts/text.md#incremental-layout) 可以复用单行的布局与插入符位置。整形器仍会处理整个字符串。字宽、偏移、字体覆盖范围或图集状态的变化会触发重新布局。
+- 矩形着色更新与形状更新相互独立。形状记录在一个世界内共享上传，未裁剪的画布共享一张空纹理，稳定的世界根在移动时仍可保留绘制调用。
+- Android 为完整轮廓字段设有单独的 `AndroidAsyncGlyphSyncBudgetPerFrame`。默认值为零时会把该工作交给字体工作线程，而可见文本仍可立即获得墨迹。
+- 内容浏览器在其 Add 菜单靠前的位置提供 DreamGUI Widget。设计器按用途对选项板分组，将布局设置放在外观之前，并用 Tab 切换控制柄集合。`DUI4005` 会为文本和槽位建议正确的对齐名称。
+- 小型组件可以使用其根尺寸作为设计画布。自动编译错误会在设计器的 Compiler Results 面板中打开。选择可以穿透处于非活动状态的全屏效果。
+- 警告会标记采样隔离组的后处理效果，以及绕过 `MF_DreamUI_Shade` 的材质覆盖，这些情况可能丢失 DreamGUI 的遮罩、裁剪和淡化。
 
 <a id="fixed"></a>
 
 ### 修复
 
-- 被请求的渲染目标现在会在其最后一个图元消失时清空。手动目标会保留之前的画面，直到其所有者请求下一帧。
-- 当状态变化或手动步骤在单个编辑器帧内发生多次时，Component Studio 会刷新其渲染目标。
-- **Sprite 保留其图集页，回退的材质也继续绘制。** 这两点都曾让 gallery 在一台 Android 手机上中断。运行时 sprite 不再拥有其缓存的图集页——而是由图集拥有——图集页已被回收的 sprite 会重新查找它。某次绘制的材质代理在其父材质改变时——其源被回收并由默认材质顶替，或源的渲染代理出现——曾更新一个按旧材质布局的 uniform buffer，cooked 构建会检查并因此而停止；现在它会重新创建该 buffer。
+<a id="text-rendering-and-packaging"></a>
 
-- **文本首次使用时不再逐字出现。** 可见标签会立即绘制第一遍。工作线程会原地细化轮廓字段。**Immediate Glyph Preview** 默认开启，可在 DreamUI 文本设置中禁用。参见 [Fonts](../concepts/text.md#fonts)。
+#### 文本、渲染与打包
 
-- **新 CJK 文本的页面在打开后不再卡住帧。** 一帧会在游戏线程上生成最多 `AsyncGlyphSyncBudgetPerFrame`（24）个新轮廓字形，之后其余字形才交给工作线程；一个 CJK 距离场字形在桌面上耗时约 7 ms，在手机上更多，因此一页新的中文文本曾使一帧停顿超过 200 ms。`AsyncGlyphSyncBudgetMs`（2 ms，*Project Settings ▸ Plugins ▸ DreamUI ▸ Text*）现在还会在已用于这些字形的时间加上一个字形最近的耗时将超过它时，停止该帧的同步字形生成；只要数量上限允许，一次突发仍会在该帧上生成其第一个字形。其余完整字段由工作线程生成。`0` 仅保留数量上限。参见 [Fonts](../concepts/text.md#fonts)。
-- **文本的阴影绘制在其每个字母下方。** 底层原本与每个字形的发光和描边一同绘制，因此在字母相互重叠之处——字距过紧或为负、斜体、粗重的窄体字形——下一个字母的阴影会落到当前字母的描边上。现在每个字形的底层先绘制，然后绘制所有发光和描边，最后绘制每个字形面；带有底层以及描边或发光的文本，每个字形绘制三个四边形。
-- **字形与自身笔画重叠的字体现在会给出提示。** 从可变字体切出的静态实例会将其笔画保留为彼此相交的独立轮廓，距离场会在它们交叉处显示缝隙或接缝——在此之前这是一个悄无声息的缺陷。每个字形在光栅化时都会测量其重叠情况，字体只警告一次，并指明该字形及其文件，以及如何用 fontTools 的 `removeOverlaps` 从文件中去除重叠。引擎自带的字体只在日志中提示。
-- **写进单行节点的行留在它的块里。** 一次写入往一个在同一行开闭的块（`Text Title { Text = "Hi" }`）里加两个属性时，整次写入会被拒绝；给这样的节点加一行 `+` 时，这一行会写到右括号后面，变成父节点的行为。两者现在都落在块里。
-- **Multiply 中的内置元素在部分透明时是精确的。** 其透明像素会把背后的内容变暗成黑色；现在它会按照 alpha 所表示的程度用自身的颜色变暗，与合成时一致。
-- **枢轴不在中心的裁剪在父级缩放或旋转时仍贴合其控件。** 其中心之前是按枢轴偏移量以世界单位移动的，而不是通过裁剪器自身的缩放和旋转，因此在画布缩放或父级旋转下，绘制的裁剪矩形会偏离命中测试所用的矩形。现在两者都通过裁剪器的变换来定位它。
+- 可见文本会立即绘制其第一遍，包括已由测量排队的字形。后台工作会细化相同的图集单元。`Immediate Glyph Preview` 默认为开启。`AsyncGlyphSyncBudgetMs` 限制新字形突发期间的同步轮廓工作。
+- 阴影位于整段文本的下方。字体诊断会报告可能造成字形接缝的重叠轮廓。
+- 被请求的渲染目标在其最后一个图元消失后清除。手动目标会保留其之前的图像，直到被请求。Component Studio 可以在一个编辑器帧内重绘连续的状态变化和手动步骤。
+- 在 DX12 上，FSR Slate 重绘会遵循显式的 UI 捕获设置。渐变绘制在渲染图录制期间保留绘制纹理，并获取替换项。调整窗口大小时，绘制保持在当前目标内。
+- 需要场景颜色的层即使在降低的 UI 缩放下也会使用合适的目标。修复涵盖半透明 Multiply、叠加 Substrate 材质、平铺纹理行、偏离中心的变换裁剪以及纹理遮罩下的后处理。
+- 打包后的游戏在垃圾回收期间保留默认精灵资源，并恢复缺失的图集页或回退材质。在源目录移动后，插件包包含全部四个 UI 预设库。Profiler 头文件包含其弱指针和计时器依赖，因此游戏目标可以独立于包含顺序进行编译。
+- Niagara 精灵帧混合和效果示例布局已修正。UI 粒子激活时不再在世界中闪烁。指针光源也会在 Designer 预览中显示。
 
-- **创建抽象类的控件会记录错误**，而不是停在 NewObject 的断言上。从列表中选择的类不可能是抽象类，但类引脚或由变量提供输入的 Create Dream Widget Of Class 调用则可能。
-- **创建一个抽象类的 widget 会记一条错误**，而不是停在 NewObject 的断言上。从列表里选的类不会是抽象的，但由变量喂给类引脚或 Create Dream Widget Of Class 调用的类可能是。
-- **DreamUI Widget Blueprint 的缩略图就是它编写的那个界面。** 内容浏览器的磁贴以前是编写时锚点矩形的线框，不知道布局把东西排到了哪里，所以大多数界面画出来是一个灰框加一两条线。缩略图现在像设计器的预览一样建出 widget，在设计画布上排好、画出来，和 UMG 画 widget 缩略图一样；没有编译出类的 Blueprint 仍然画线框。它在资产没有干净的缩略图时和保存时画，不会在指针停在上面的每一帧都画，所以大界面不会卡住浏览器。已经存进资产的缩略图会一直显示，直到资产下一次被修改并保存。见[内容浏览器](../tools/designer.md#the-content-browser)。
-- **开了 Substrate 的工程里，Additive 材质画得出来了。** 开 Substrate 时，引擎把旧式 Additive 材质转成「自发光乘不透明度、全透射」的无光照层，DreamGUI 的渲染器把它当成没有覆盖，材质什么都没画。现在画的和不开 Substrate 时一样：自发光，按不透明度。
-- **Niagara 的精灵粒子在 PIE 里画得出来了。** 内置着色器用一个裸 floor 从打包的颜色倍率里取帧混合。这个值到像素时已经过插值，PIE 的屏幕空间视图里一个整数步可能差一点点落到它下面，精灵就整个混合到「下一帧」——单帧精灵的下一帧在贴图外面，默认的柔和圆点在那里是透明的。所以精灵在设计器和渲染目标里画得出来，游戏视口里一个都不画；条带不受影响。现在内置着色器和转换出来的粒子材质都按混合在下一步之下留出的间隙的一半来取整数步。
-- **Niagara 效果示例排好了，火花也散开了。** 示例的行和卡片按标题文字量尺寸，五张卡只有一个词那么宽；现在分别要 1080×300 和 200×300。其中三个系统在同一个 Set Parameters 模块里读这个模块自己写的属性，Niagara 读到的是模块之前的值：点击火花和满条碎片的速度是零，边框火花全从一个角出发。现在每个系统都在更早的一组里写它要读的值。
-- **NiagaraSystem 视觉的系统不会再在世界里画一帧了。** 模拟它的组件关了渲染，但 Niagara 只在组件 tick 时才把这个开关交给它的场景代理，系统激活或爆发时新建的代理会先画一帧：整个系统，亮着，画在 UI 后面的世界里——PIE 里每次爆发闪一下，在不 tick 组件的世界里则一直画着。现在组件根本不给场景建代理。
+<a id="lifecycle-input-and-layout"></a>
 
-- **设计器里能看到指针光。** 跟随指针时，它在不在运行的世界里（没有指针）什么都不照；现在在那里停在 `LightPosition`。
-- **细节面板里缺的行补上了。** 用户控件的 *Wants Tick*、*Allow Event Bubble Up* 和 *Can Navigate Here*；控件的提示框控件类；图片画刷的填充（数量、方式、起点、方向）和圆角框的圆角；矩形块九宫格的绘制方式和边距，以及它的形状融合方式；精灵在还没有贴图时的内边距和边框。这些以前只能在 `.dui` 里写。
-- **打开序列帧播放器的细节面板不再让编辑器崩溃。** `UUISpriteSequencePlayer` 和 `UUISpriteSheetTexturePlayer` 的错误提示行在控件的组件里找它们需要的视觉，再从空指针上读名字。
-- **子分类里的高级属性有行了。** 引擎画子分类（`DreamGUI|Pointer Light`）时不画它的高级行，开着「显示全部高级项」也一样，所以全息箔、指针光、倾斜卡的 *User Index* 和 *Pointer Id* 在哪个面板里都看不到。DreamGUI 的面板把这类属性作为子分类里的普通行，排在其它行后面。
+#### 生命周期、输入与布局
 
-- **构建器错误之后不再跟着 DUI6002。** 表示文件未产生层级结构的代码以前会伴随构建器给出的每个错误一起报告，并被定位到根行，而那里并没有出错。现在只有在没有其他错误说明原因时才会报告它。
-- **垂直框或滚动框中的可展开区域会随其行程收缩和增长。** 其外围的面板按标题和全部内容来测量它，因此正在收起的区域会一直显示整个主体直到收起结束，然后突然消失；正在展开的区域则一下子就完整显示。现在它的 `MaxHeight` 也会传递到面板。
-- **诊断信箱会忘记不再有任何类构建自它的文件。** 从其 `.dui` 上取下的蓝图，或被删除或重命名的 `.dui`，会在 `DUI/.dui-diagnostics.json` 中留下条目供编辑器扩展显示。
-- **编辑器写出的工作区文件会以扩展当前的 id 推荐它。** `DUI/DreamUI.code-workspace` 仍在推荐 `typedreammoon.dreamui-language-support`，即 0.9.2 重命名后遗留的 id，因此 VS Code 会提供旧扩展。现在它推荐 `typedreammoon.dreamgui-language-support`，并将旧 id 列在 `unwantedRecommendations` 下；当编辑器在 VS Code 中打开工作区时，如果 `~/.vscode/extensions` 下存在旧 id 的副本，它会通过通知和日志发出警告。该扩展的下一个版本会读取上文中新增的语法。
+- 屏幕标记在绑定运行之前向视图模型提供兼容的目标。分屏控件和弹窗能正确解析所属玩家，包括没有游戏视口的测试。
+- 调整尺寸后的控件会保持其尺寸。滚动框在布局或视口变化后会重新计算范围，并沿交叉轴测量换行的子项。可展开区域会报告其动画高度。按键测试会显式选择菜单输入。
+- 从 `NativeOnDisable` 禁用 tick 会移除待处理的访问。重新设置父级会释放仍被按住的按压。在销毁期间移到存活父级的控件可以在那里注册并正常工作。
+- 编辑菜单响应指针输入，按钮上会出现焦点环，在放置目标上滚动不再丢下一行。重新打开正在淡出的菜单会干净地重新开始其出现。
+- 抽象控件类创建失败并给出诊断。在专用服务器世界中注册 UI 只发出一条警告。
+- [回调与生命周期修复](https://github.com/TypeDreamMoon/DreamGUI/pull/16) 保护列表刷新、标签页、对话框、焦点、拖动状态、动画归属、绑定、编辑器撤销和分屏渲染。组件绑定只跟踪它们引用的控件。
+
+<a id="designer-compiler-and-tooling"></a>
+
+#### 设计器、编译器与工具
+
+- 设计器拖动和 3D 变换控制柄在 Slate 节流期间仍能响应。撤销会恢复几何体，Zoom to Fit 会把选定内容框入视野，面板拖放会落在指针下方。
+- 控件蓝图在缩略图中显示其 UI。剪贴板命令作用于设计器的选择。细节面板公开已编写的事件和之前缺失的属性，包括高级行。序列播放器的细节面板可以安全打开。
+- `.dui` 绑定可以比较和拼接字符串。库错误会指出导入的文件，无根库能通过验证，缺失的组件包不会留下占位符。回写会遵循单行块，构建器错误也不再产生多余的 `DUI6002`。
+- 编辑源后预览会刷新。起始屏幕卡片朝向内侧，`DUI8005` 能识别由形状拼成的小图标，文档遵循 `CornerRadius` 的右下、右上、左上、左下顺序。
+- 测试运行和 commandlet 会保留编辑器实时诊断信息。删除或重命名源会清除过时条目。生成的工作区会推荐当前扩展。测试工具即使在 CIM 不可用时也能检测到已打开的编辑器。
 
 <a id="100"></a>
 
