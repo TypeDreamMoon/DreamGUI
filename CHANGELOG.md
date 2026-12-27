@@ -103,7 +103,7 @@ Released 27 December 2026 for Unreal Engine 5.8. The [development log](https://g
 - A requested render target clears after its last primitive disappears. Manual targets keep their previous image until requested. Component Studio can redraw consecutive state changes and manual steps within one editor frame.
 - On DX12, FSR Slate redraw respects explicit UI capture settings. Gradient draws retain the paint texture through render graph recording and pick up replacements. Resizing a window keeps drawing inside the current target.
 - Layers that need scene colour use a suitable target even at reduced UI scale. Fixes cover translucent Multiply, additive Substrate materials, tiled texture rows, off-centre transformed clips and post-processing under texture masks.
-- Packaged games keep default sprite assets through garbage collection and recover a missing atlas page or material fallback. Plugin packages include all four UI preset libraries after the source directory move.
+- Packaged games keep default sprite assets through garbage collection and recover a missing atlas page or material fallback. Plugin packages include all four UI preset libraries after the source directory move. Profiler headers include their weak pointer and timer dependencies so game targets compile independently of include order.
 - Niagara sprite frame blending and the effects sample layout are corrected. UI particles no longer flash in the world when activated. Pointer lights also show in Designer previews.
 
 #### Lifecycle, input and layout
