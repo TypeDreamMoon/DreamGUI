@@ -15,9 +15,9 @@
       </p>
       <p>
         <img alt="Unreal Engine 5.8" src="https://img.shields.io/badge/Unreal%20Engine-5.8-313131" />
-        <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-blue" />
+        <img alt="Version 1.1.0" src="https://img.shields.io/badge/version-1.1.0-blue" />
         <img alt="License MIT" src="https://img.shields.io/badge/license-MIT-green" />
-        <img alt="Automation tests 2400+" src="https://img.shields.io/badge/automation%20tests-2400%2B-2f6bff" />
+        <img alt="Automation tests 3300+" src="https://img.shields.io/badge/automation%20tests-3300%2B-2f6bff" />
       </p>
       <p>
         <a href="README.md">English</a> &nbsp;·&nbsp;
@@ -25,7 +25,7 @@
         <a href="https://gui.toolchain.64hz.cn/docs/start/installation">快速上手</a> &nbsp;·&nbsp;
         <a href="https://gui.toolchain.64hz.cn/docs/dui/overview">.dui 语言</a> &nbsp;·&nbsp;
         <a href="https://gui.toolchain.64hz.cn/docs/reference">类参考</a> &nbsp;·&nbsp;
-        <a href="CHANGELOG.md">更新日志</a>
+        <a href="Docs/zh-CN/changelog/index.md">更新日志</a>
       </p>
       <p>
         <a href="https://github.com/TypeDreamMoon/DreamGUI/issues">
@@ -53,10 +53,12 @@
 > 在设计器里改的属性也会写回文件，所以评审、diff、合并看的都是这份文本。
 
 > [!NOTE]
-> **1.0.0 是第一个公开版本。** 在它之前，这个 fork 的开发版依次编号为 1.x、2.0.0、2.1.0（`main` 上的提交 `2416e3f8`、`3049561a`）；
-> 用着其中某个版本的项目请看 [Docs/guides/migration.md](Docs/guides/migration.md#from-21-to-100)——1.0.0 不再带 CoreRedirects，
-> 这些版本（以及 LGUI、LexUI）保存的资产，要在用它打开之前重存一次。DreamGUI fork 自 Lex Liu 的
-> [LGUI / LexUI](https://github.com/liufei2008/LGUI)，MIT 许可——但不是它的直接替代品。
+> **DreamGUI 1.1.0** 新增组件工作室、空间界面编辑、XR 面板和运行时检查器。
+> [发行说明](Docs/zh-CN/changelog/1.1.0.md) · [从 1.0.0 升级](Docs/zh-CN/guides/upgrading.md) · [运行 Gallery 示例](https://github.com/TypeDreamMoon/DreamGUI_Gallery/tree/56e6df4bb10f514a477a9652d61f29e99f5f98dd)
+>
+> 早期单模块的 1.x 版本，以及后来的 2.0.0 和 2.1.0，都是早于首个公开版本 1.0.0 的开发版。
+> 如果资产来自这些版本，或来自 Lex Liu 的 [LGUI / LexUI](https://github.com/liufei2008/LGUI)，
+> 请在打开项目前先读[迁移指南](Docs/zh-CN/guides/migration.md)。
 
 ---
 
@@ -103,11 +105,11 @@ UDreamUIBPLibrary::AddWidgetOfClassToViewport(this, WBP_Settings);   // 屏幕�
 1. 克隆到项目的 `Plugins/` 目录，重新生成工程文件并编译：
 
    ```bash
-   git clone https://github.com/TypeDreamMoon/DreamGUI.git Plugins/DreamGUI
+   git clone --branch v1.1.0 https://github.com/TypeDreamMoon/DreamGUI.git Plugins/DreamGUI
    ```
 
-   对一个新项目，这就是全部安装步骤，Launcher 安装版引擎也一样：插件只编译引擎的公开头文件，并在 `ThirdParty/`
-   下自带一份生成好的 msdfgen。
+   这条命令检出正式版标签。要跟进 `main`，可以去掉 `--branch v1.1.0`。
+   插件只使用引擎的公开头文件，`ThirdParty/` 下自带 msdfgen，也可以在 Launcher 安装的引擎中编译。
 2. 打开 [`Content/Samples/HelloDreamGUI.dui`](Content/Samples/HelloDreamGUI.dui)——仍然算一个真界面的最小文件。给它新建一个
    Widget Blueprint（*内容浏览器 ▸ 添加 ▸ DreamGUI Widget*），父类选 **DreamUI Text User Widget**
    （`UDreamTextUserWidget`）——只有这种类的设计器工具栏里才有 *Set Source File…*——用它指向这个文件，编译。
@@ -123,6 +125,9 @@ UDreamUIBPLibrary::AddWidgetOfClassToViewport(this, WBP_Settings);   // 屏幕�
 | | |
 | :-- | :-- |
 | **控件与画布** | 带锚点和轴心的矩形；负责绘制的 visual（文字、图片、矩形块、多边形、圆环、线条）；画布只遍历变化了的控件，并原地修补变化的分段 |
+| **[空间界面](Docs/zh-CN/guides/spatial-interaction.md)** | 把控件固定到移动物体或网格三角面，用 [3D Designer](Docs/zh-CN/tools/spatial-designer.md) 排布多个控件，让标注避开其他标签 |
+| **[性能分析器](Docs/zh-CN/tools/profiler-panel.md)** | 暂停帧历史，用热力图查找开销大的控件，检查失效原因与合批边界，导出 JSON |
+| **[Smart World](Docs/zh-CN/guides/smart-world.md) 和 [XR](Docs/zh-CN/guides/xr-panels.md)** | 保留近处控件的交互，合批绘制远处标记，用射线、触摸或注视操作腕部和悬浮面板 |
 | **屏幕与世界** | 屏幕空间；任意角度的世界空间（用 DreamGUI 自己的渲染器，或走引擎管线吃后处理和深度）；贴到任意网格上的 RenderTarget；逐控件透视；三维的渲染变换 |
 | **Widget Blueprint** | 一棵树就是一个类：可以继承、嵌套、填它的具名插槽、按名字拿到子节点；设计器直接编辑这个类，对照 UMG 的设计器重做 |
 | **`.dui`** | 节点、样式、资源、`use … as` 库、用 `.dui` 写的组件（`props`、`events`、插槽）、绑定和路由、`if` / `for` / `each`、`rows` 表、时间轴——每个错误都是一个带行列号的 `DUInnnn` 码 |
@@ -155,17 +160,20 @@ UDreamUIBPLibrary::AddWidgetOfClassToViewport(this, WBP_Settings);   // 屏幕�
 | :-- | :-- |
 | **[快速上手](https://gui.toolchain.64hz.cn/docs/start/installation)** | 安装、第一个界面、项目结构、编写流程 |
 | **[核心概念](https://gui.toolchain.64hz.cn/docs/concepts/widgets)** | 控件、画布、世界空间、Widget Blueprint、布局、文字、渲染、输入、动画 |
-| **[.dui 语言](https://gui.toolchain.64hz.cn/docs/dui/overview)** | 语言的每一个构造，一页一个主题——仓库里也有一份 [Docs/language/index.md](Docs/language/index.md) |
+| **[.dui 语言](https://gui.toolchain.64hz.cn/docs/dui/overview)** | 语言的每一个构造，一页一个主题——仓库里也有一份 [中文语言手册](Docs/zh-CN/language/index.md) |
 | **[控件库](https://gui.toolchain.64hz.cn/docs/controls)** | 控件库、样式与样式表、与 UMG 的命名对照 |
 | **[类参考](https://gui.toolchain.64hz.cn/docs/reference)** | 每个公开类，从反射生成——仓库里是 [Docs/Reference](Docs/Reference/index.md) |
 | **[诊断码](https://gui.toolchain.64hz.cn/docs/diagnostics)** | 每一个 `DUInnnn`：它说的是什么、怎么会出现、怎么改 |
-| **[指南](https://gui.toolchain.64hz.cn/docs/guides/fonts-and-packaging)** | 字体与打包、从 LGUI / LexUI 迁移、升级、平台——[Docs/guides/migration.md](Docs/guides/migration.md)、[Docs/guides/fonts-and-packaging.md](Docs/guides/fonts-and-packaging.md) |
-| **[更新日志](CHANGELOG.md)** | 每个版本改了什么 |
+| **[指南](https://gui.toolchain.64hz.cn/docs/guides/fonts-and-packaging)** | 字体与打包、从 LGUI / LexUI 迁移、升级、平台——[迁移指南](Docs/zh-CN/guides/migration.md)、[字体与打包](Docs/zh-CN/guides/fonts-and-packaging.md) |
+| **[更新日志](Docs/zh-CN/changelog/index.md)** | 每个版本改了什么 |
 
 ## 编辑器与工具
 
 | | |
 | :-- | :-- |
+| **[组件工作室](Docs/zh-CN/tools/component-studio.md)** | 并排比较两个实例，分别切换数据、屏幕尺寸、输入提示和动画时间 |
+| **[设计稿导入](Docs/zh-CN/tools/design-import.md)** | 导入本地 Figma 导出文件、PSD 或 PSB，在重新导入前检查改动 |
+| **[运行时检查器](Docs/zh-CN/tools/runtime-inspector.md)** | 在 PIE 中查看指针命中路径和接收事件的处理函数 |
 | **设计器** | 按矩形拾取、悬停反馈、分轴缩放手柄、旋转手柄（按住 Shift 以 15° 为步）、锚点徽章、框选、拖拽改父节点、从内容浏览器拖入、面板收藏与搜索、撤销；*Events* 区一键生成处理函数和它的路由。对以 `.dui` 为源文件的类，属性改动写回文件里对应的那一行，结构性改动会说明原因后拒绝——层级归文件管 |
 | **[VS Code 扩展](https://github.com/TypeDreamMoon/dreamgui-language-support)** | `.dui` 的高亮、补全、悬停、跳转、诊断与格式化，诊断码和插件编译器一致 |
 | **`DreamUI.Capture`** | 把视口和每个 RenderTarget 画布存成 PNG（蓝图里是 `UDreamUICaptureLibrary`） |
@@ -177,30 +185,34 @@ UDreamUIBPLibrary::AddWidgetOfClassToViewport(this, WBP_Settings);   // 屏幕�
 ## 模块
 
 ```text
-L4   DreamGUISamples
+L4   DreamGUISamples       DreamGUIXR
 L3   DreamGUIControls      DreamGUIExtensions
 L2   DreamGUIInput
 L1   DreamGUI (core)
 L0   DreamGUIRenderer      DreamTween
+
+     DreamGUINiagara -> DreamGUI + DreamGUIRenderer
      ------------------------------------------------------------
-     DreamGUIEditor, DreamGUIK2Nodes (uncooked only), DreamGUITests (editor only)
+     UncookedOnly    DreamGUIEditor, DreamGUIK2Nodes, DreamGUIPsd, DreamGUINiagaraEditor
+     Editor          DreamGUITests
 ```
 
-一个模块只依赖比它低的层里的模块，反方向的 include 会被静态检查拦下。C++ 用到核心以外某个模块里的类型时，把那个模块加进
-`Build.cs`。
+静态检查会核对分层图中各 DreamGUI 模块之间的头文件引用。Niagara 集成依赖核心与渲染模块。
+在 C++ 里使用某个模块的类型时，把它加入 `Build.cs`。插件描述文件会启用 `EnhancedInput`、`Niagara` 和 `SQLiteCore`，`DreamLoc` 可选。
 
 插件不再自带 CoreRedirects。对着 LGUI、LexUI 或 1.0.0 之前的版本保存的资产，要借 2.1.0 的重定向表（临时放进项目配置）重存一次
-——三个步骤见 [Docs/guides/migration.md](Docs/guides/migration.md#from-21-to-100)。
+——三个步骤见[迁移指南](Docs/zh-CN/guides/migration.md)。
 
 ## 平台
 
-Unreal Engine **5.8**，源码引擎和 Launcher 安装版都行。"声称支持"和"真正跑过"是两张不同的单子，所以两张都列在这里：
+DreamGUI 面向 Unreal Engine **5.8**，支持源码引擎和 Launcher 安装版。旧版源码在 **5.5** 和 **5.6** 上做过编译验证，
+随附资产仍需 5.8。详见[引擎版本](Docs/zh-CN/guides/platforms.md)。下表包含历史验证记录。
 
 | | 编译过 | 运行过 |
 | :-- | :-- | :-- |
-| **Win64** | 编辑器；Development 和 Shipping 的游戏目标 | 编辑器跑完整个自动化测试；发布门槛跑过打包文字冒烟测试之后的打包 Development 游戏 |
+| **Win64** | 编辑器、Development 和 Shipping 游戏目标 | 编辑器自动化测试、[打包后 Development 游戏的文字检查](Docs/zh-CN/guides/platforms.md) |
 | Mac、Linux | 从未 | 从未——这里没有对应的机器和工具链 |
-| Android arm64 | UE 5.8.4 Development，ETC2 与 ASTC | 一台手机运行过演示 APK。[Quest 3 独立运行](Docs/guides/platforms.md#quest-3)已验证双手柄与头向注视点击，冷启动有时序错误。未验证 Shipping。 |
+| Android arm64 | UE 5.8.4 Development，ETC2 与 ASTC | 此前在一台手机和 [Quest 3 独立运行模式](Docs/zh-CN/guides/platforms.md#quest-3)下做过冒烟测试。记录到启动时序错误，未验证 Shipping。 |
 | iOS | 从未 | 从未 |
 | 主机平台 | 否 | 不在任何模块的 `PlatformAllowList` 里 |
 | 专用服务器 | 从未——没有编译过服务器目标 | 否 |
@@ -212,9 +224,9 @@ Unreal Engine **5.8**，源码引擎和 Launcher 安装版都行。"声称支持
 
 | | |
 | :-- | :-- |
-| 版本 | `1.0.0` |
+| 版本 | `1.1.0` |
 | Unreal Engine | `5.8` |
-| 模块 | `DreamGUIRenderer`、`DreamTween`、`DreamGUI`、`DreamGUIInput`、`DreamGUIControls`、`DreamGUIExtensions`、`DreamGUISamples`（Runtime），`DreamGUIEditor`、`DreamGUIK2Nodes`（uncooked），`DreamGUITests`（Editor） |
+| [模块](#模块) | 9 个运行时模块、4 个仅在未烘焙时加载的模块、1 个编辑器模块 |
 | 作者 | TypeDreamMoon |
 | GitHub | <https://github.com/TypeDreamMoon> |
 | 文档 | <https://gui.toolchain.64hz.cn/> |
@@ -249,4 +261,4 @@ Copyright (c) 2019-present Lex Liu
  </picture>
 </a>
 
-文档：[English](Docs/README.md) · [简体中文](Docs/zh-CN/README.md)（迁入译文待核对）。
+[English manual](Docs/README.md) · [简体中文手册](Docs/zh-CN/README.md)
