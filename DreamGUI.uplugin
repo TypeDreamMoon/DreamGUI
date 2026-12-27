@@ -1,7 +1,7 @@
 ﻿{
 	"FileVersion": 3,
-	"Version": 100,
-	"VersionName": "1.0.0",
+	"Version": 110,
+	"VersionName": "1.1.0",
 	"FriendlyName": "DreamGUI",
 	"Description": "DreamGUI - 3D UI System, Event Framework, Widget Blueprints and Designer, Tween Animation. A fork of LGUI/LexUI by Lex Liu (MIT). The automation suite runs on Win64. Android arm64 Development smoke tests cover one phone and a Quest 3 using OpenXR. See Docs/guides/platforms.md for the hardware checks, startup limitations and unverified platforms.",
 	"Category": "UI",
