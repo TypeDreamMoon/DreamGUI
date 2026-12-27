@@ -16,12 +16,12 @@ DreamGUI 是 Unreal Engine 5.8 的一套 UI 系统。它的一个控件是一个
 | | |
 | --- | --- |
 | 插件版本 | `1.1.0` · [发行说明](changelog/1.1.0.md) · [从 1.0.0 升级](guides/upgrading.md) |
-| 引擎 | Unreal Engine `5.8`，源码构建版或通过 Epic Games Launcher 安装版。有关更早的编译检查，参见[引擎版本](guides/platforms.md#engine-versions)。 |
-| 平台 | Win64 用于自动化和发布检查。有关之前的 Android 手机和 Quest 3 测试，参见[平台](guides/platforms.md)。 |
-| 运行时模块 | `DreamGUIRenderer`、`DreamGUI`、`DreamGUIInput`、`DreamGUIControls`、`DreamGUIExtensions` 和 `DreamGUISamples` 在 `PostConfigInit` 加载。`DreamTween`、`DreamGUIXR` 和 `DreamGUINiagara` 在 `Default` 加载。 |
-| `UncookedOnly` 模块 | `DreamGUIEditor` 和 `DreamGUIK2Nodes` 在 `PreDefault` 加载。`DreamGUIPsd` 和 `DreamGUINiagaraEditor` 在 `Default` 加载。 |
-| 编辑器模块 | `DreamGUITests` 在 `PostEngineInit` 加载。 |
-| 插件依赖 | 描述符启用了 `EnhancedInput`、`Niagara` 和 `SQLiteCore`。`DreamLoc` 是可选的。 |
+| 引擎 | Unreal Engine `5.8`，可用源码版或 Epic Games Launcher 安装版。较早版本的编译记录见[引擎版本](guides/platforms.md#engine-versions)。 |
+| 平台 | 自动化测试和发布检查在 Win64 上运行。此前在 Android 手机和 Quest 3 上的测试见[平台说明](guides/platforms.md)。 |
+| 运行时模块 | `DreamGUIRenderer`、`DreamGUI`、`DreamGUIInput`、`DreamGUIControls`、`DreamGUIExtensions` 和 `DreamGUISamples` 在 `PostConfigInit` 阶段加载。`DreamTween`、`DreamGUIXR` 和 `DreamGUINiagara` 在 `Default` 阶段加载。 |
+| `UncookedOnly` 模块 | `DreamGUIEditor` 和 `DreamGUIK2Nodes` 在 `PreDefault` 阶段加载。`DreamGUIPsd` 和 `DreamGUINiagaraEditor` 在 `Default` 阶段加载。 |
+| 编辑器模块 | `DreamGUITests` 在 `PostEngineInit` 阶段加载。 |
+| 插件依赖 | 描述文件会启用 `EnhancedInput`、`Niagara` 和 `SQLiteCore`。`DreamLoc` 可选。 |
 | 源文件 | `.dui`，位于项目或插件的 `DreamSource/UI/` 文件夹下（旧项目的 `DUI/` 仍会被读取） |
 | 项目设置 | *Project Settings ▸ Plugins ▸ Dream GUI* 与 *Project Settings ▸ Plugins ▸ DreamUI* |
 | 许可证 | MIT |
@@ -65,11 +65,11 @@ Widget Root {
   - [DreamGUI Profiler](tools/profiler-panel.md) — 录制一次交互并检查各个帧。
   - [Visual states](language/visual-states.md) 和 [Motion](concepts/motion.md) 让组件能够响应数据并在不同布局之间切换。
   - [Component Studio](tools/component-studio.md) 可预览并比较两个实例。[Runtime Inspector](tools/runtime-inspector.md) 跟踪实时输入和绑定更新。
-  - [XR 面板](guides/xr-panels.md)——将面板安装在手腕上或空间中，并通过射线、触摸或注视进行交互。
+  - [XR 面板](guides/xr-panels.md)可固定在手腕上或悬浮在空中，支持射线、触摸和注视操作。
   - [Smart World](guides/smart-world.md) 根据距离和交互调整大量标记。
   - [Design import](tools/design-import.md) 引入 Figma 和 PSD 源文件。[Multilingual text](guides/text-production.md) 检查标签并准备字形包。
   - [工具](tools/designer.md) — 设计器、VS Code 扩展、调试命令、测试套件、基准测试、脚本、AI 代理以及 DreamMCP 端点。
-  - [迁移](guides/migration.md)涵盖旧版资源。[升级](guides/upgrading.md)涵盖自 1.0.0 以来的变更以及更早的开发版。
+  - [迁移指南](guides/migration.md)介绍旧版资产的处理方式。[升级指南](guides/upgrading.md)介绍 1.0.0 之后的变化以及更早的开发版之间如何升级。
   - [网络与多人游戏](guides/networking.md) — UI 仅在本地玩家可见之处：专用服务器与监听服务器、编辑器中运行（PIE）的网络模式，以及服务器世界给出的警告。
   - [打包与平台](guides/fonts-and-packaging.md) — 字体、彩色 emoji、ICU 数据怎么随游戏发出去；哪些平台真的跑过。
   - [导入分层文档](guides/layered-document-import.md) — 把 .psd 或 .psb 导成 DreamUI 控件：每种图层变成什么、命名约定、字体、再次导入。

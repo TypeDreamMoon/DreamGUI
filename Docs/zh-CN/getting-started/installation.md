@@ -7,13 +7,13 @@ DreamGUI 的装法和别的项目插件一样：克隆进项目的 `Plugins/`，
 
 | | |
 | --- | --- |
-| 插件 | [DreamGUI 1.1.0](../changelog/1.1.0.md)，描述符版本 `110` |
-| 引擎 | Unreal Engine `5.8`，可从源码构建或通过 Epic Games Launcher 安装。早期版本的编译检查见[引擎版本](../guides/platforms.md#engine-versions)。 |
-| 平台 | Win64 用于自动化和发布检查。之前的 Android 真机和 Quest 3 测试见[平台](../guides/platforms.md)。 |
-| 插件依赖 | 描述符启用了 `EnhancedInput`、`Niagara` 和 `SQLiteCore`。`DreamLoc` 是可选的。 |
-| 运行时模块 | `DreamGUIRenderer`、`DreamGUI`、`DreamGUIInput`、`DreamGUIControls`、`DreamGUIExtensions` 和 `DreamGUISamples` 在 `PostConfigInit` 加载。`DreamTween`、`DreamGUIXR` 和 `DreamGUINiagara` 在 `Default` 加载。 |
-| `UncookedOnly` 模块 | `DreamGUIEditor` 和 `DreamGUIK2Nodes` 在 `PreDefault` 加载。`DreamGUIPsd` 和 `DreamGUINiagaraEditor` 在 `Default` 加载。 |
-| 编辑器模块 | `DreamGUITests` 在 `PostEngineInit` 加载。 |
+| 插件 | [DreamGUI 1.1.0](../changelog/1.1.0.md)，描述文件中的版本号为 `110` |
+| 引擎 | Unreal Engine `5.8`，可用源码版或 Epic Games Launcher 安装版。较早版本的编译记录见[引擎版本](../guides/platforms.md#engine-versions)。 |
+| 平台 | 自动化测试和发布检查在 Win64 上运行。此前在 Android 手机和 Quest 3 上的测试见[平台说明](../guides/platforms.md)。 |
+| 插件依赖 | 描述文件会启用 `EnhancedInput`、`Niagara` 和 `SQLiteCore`。`DreamLoc` 可选。 |
+| 运行时模块 | `DreamGUIRenderer`、`DreamGUI`、`DreamGUIInput`、`DreamGUIControls`、`DreamGUIExtensions` 和 `DreamGUISamples` 在 `PostConfigInit` 阶段加载。`DreamTween`、`DreamGUIXR` 和 `DreamGUINiagara` 在 `Default` 阶段加载。 |
+| `UncookedOnly` 模块 | `DreamGUIEditor` 和 `DreamGUIK2Nodes` 在 `PreDefault` 阶段加载。`DreamGUIPsd` 和 `DreamGUINiagaraEditor` 在 `Default` 阶段加载。 |
+| 编辑器模块 | `DreamGUITests` 在 `PostEngineInit` 阶段加载。 |
 
 <a id="requirements"></a>
 
@@ -25,7 +25,7 @@ DreamGUI 的装法和别的项目插件一样：克隆进项目的 `Plugins/`，
 
 插件只针对引擎的公开头文件编译：渲染器通过公开的 scene-texture API 读取场景深度，静态检查 `engine-private-path` 会让任何指向 `Runtime/Renderer/Private` 或 `Internal` 的 include 路径失败。所以不需要源码构建。
 
-同一个分支适用于 [引擎版本](../guides/platforms.md#engine-versions) 中列出的引擎版本。描述符省略了 `EngineVersion`，而 `DreamGUIEngineCompat.h` 涵盖了 API 差异。捆绑的资产保存于 5.8，需要该版本或更高版本。
+[引擎版本](../guides/platforms.md#engine-versions)中列出的版本使用同一个分支。描述文件没有指定 `EngineVersion`，API 差异集中在 `DreamGUIEngineCompat.h` 中。随附资产由 5.8 保存，需要 5.8 或更新的引擎。
 
 <a id="the-bundled-msdfgen"></a>
 
@@ -43,17 +43,17 @@ DreamGUI 的装法和别的项目插件一样：克隆进项目的 `Plugins/`，
 
 ## 安装
 
-全新安装时，请在包含你的 `.uproject` 的目录中运行此命令。
+首次安装时，在 `.uproject` 所在的目录执行以下命令。
 
 ```bash
 git clone --branch v1.1.0 https://github.com/TypeDreamMoon/DreamGUI.git Plugins/DreamGUI
 ```
 
-重新生成工程文件并构建编辑器目标。该命令将源码固定到发布标签。省略 `--branch v1.1.0` 即可基于 `main` 开发。
+重新生成项目文件并编译编辑器目标。上面的命令会检出正式版标签。要跟进 `main` 开发，请去掉 `--branch v1.1.0`。
 
-对于现有的检出，请确保本地更改安全，并就地更新插件。如果项目已在使用 1.0.0，请按照[升级指南](../guides/upgrading.md)操作。
+已经检出插件的项目请先保留本地改动，再原地更新。如果正在使用 1.0.0，请参阅[升级指南](../guides/upgrading.md)。
 
-DreamGUI 不附带任何 CoreRedirects。以较旧类名保存的资产需要借助项目配置中的 2.1.0 重定向段重新保存一次。在打开来自 LGUI、LexUI 或早于 1.0.0 的开发构建的项目之前，请先阅读[迁移](../guides/migration.md)。
+DreamGUI 不自带 CoreRedirects。使用旧类名保存的资产需要在项目配置中临时加入 2.1.0 的重定向后重新保存一次。打开来自 LGUI、LexUI 或早于 1.0.0 的开发版项目之前，请先阅读[迁移指南](../guides/migration.md)。
 
 <a id="checking-it-is-there"></a>
 

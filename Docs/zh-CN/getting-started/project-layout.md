@@ -7,7 +7,7 @@ description: 运行时模块的分层与各自装什么、C++ 要在 Build.cs �
 
 ## 模块分层
 
-DreamGUI 1.1.0 有九个运行时模块。六个在 `PostConfigInit` 加载，三个在 `Default` 加载。完整加载顺序参见[安装](installation.md)。`Tools/Tests/static_checks.py` 中的 `layering` 规则检查带编号的 DreamGUI 模块之间的 include。每个模块都可以包含自己的头文件以及更低层的头文件。DreamTween 是独立的，Niagara 集成使用 core 和 renderer。
+DreamGUI 1.1.0 有九个运行时模块，六个在 `PostConfigInit` 阶段加载，三个在 `Default` 阶段加载。完整加载顺序见[安装指南](installation.md)。`Tools/Tests/static_checks.py` 中的 `layering` 规则会检查下图分层的 DreamGUI 模块之间的头文件引用。每个模块可引用自身和下层模块的头文件。DreamTween 相对独立，Niagara 集成使用核心和渲染模块。
 
 ```text
 L4   DreamGUISamples       DreamGUIXR
@@ -32,9 +32,9 @@ L0   DreamGUIRenderer      DreamTween
 | `DreamGUIXR` | L4，位于扩展之上 | 跟踪指针、手腕面板和浮动面板、渲染目标表面以及立体层。在 Default 阶段加载，并使用 UE 跟踪接口。 |
 | `DreamGUISamples` | L4，控件之上 | 展示场景和控件画廊 |
 | `DreamTween` | L0，独立 | 补间动画；加载阶段是 `Default` |
-| `DreamGUINiagara` | 位于 core 和 renderer 之上 | 粒子视觉效果、网格生成和 Niagara 触发器 |
-| `DreamGUIPsd` | 仅限未烘焙 | PSD 和 PSB 的读取、写入以及图层映射 |
-| `DreamGUINiagaraEditor` | 仅限未烘焙 | Niagara 材质转换和细节自定义 |
+| `DreamGUINiagara` | 位于核心和渲染模块之上 | 粒子视觉元素、网格生成和 Niagara 触发器 |
+| `DreamGUIPsd` | 仅未烘焙环境 | PSD 和 PSB 的读写与图层映射 |
+| `DreamGUINiagaraEditor` | 仅未烘焙环境 | Niagara 材质转换和详情面板定制 |
 | `DreamGUIEditor`、`DreamGUIK2Nodes` | 只在未烹饪环境 | 设计器和资产工具；蓝图节点。凡是运行未烹饪内容的进程都会加载它们，从编辑器启动的游戏（`-game`、Standalone Game）也算 —— 编辑器构建加载时会丢掉蓝图保存的字节码、从蓝图重建，而控件蓝图类和它的编译器就在这里。编辑器之外只启动编译器 |
 | `DreamGUITests` | 编辑器 | 自动化测试套件 |
 
@@ -50,9 +50,9 @@ L0   DreamGUIRenderer      DreamTween
 | 控件、visual、画布、`UDreamUIBPLibrary` | `DreamGUI` |
 | 事件系统、射线检测器、导航、视口客户端、`DreamUITextInputRouter` | `DreamGUIInput` |
 | `Dream*` 控件和 `UI*` 行为 | `DreamGUIControls` |
-| 追踪指针、手腕面板和 XR 表面 | `DreamGUIXR` |
-| Niagara 粒子视觉效果 | `DreamGUINiagara` |
-| 独立的补间动画 | `DreamTween` |
+| 跟踪指针、腕部面板和 XR 表面 | `DreamGUIXR` |
+| Niagara 粒子视觉元素 | `DreamGUINiagara` |
+| 独立补间动画 | `DreamTween` |
 | 线、环、效果、渲染目标辅助 | `DreamGUIExtensions` |
 
 ```cpp
@@ -60,7 +60,7 @@ L0   DreamGUIRenderer      DreamTween
 PublicDependencyModuleNames.AddRange(new string[] { "DreamGUI", "DreamGUIInput", "DreamGUIControls" });
 ```
 
-以 1.0.0 保存的资产保留其类名。在打开以旧名称保存的资产之前，请按照[迁移](../guides/migration.md)应用临时重定向并重新保存它们。
+用 1.0.0 保存的资产保留原有类名。打开使用更早类名保存的资产前，请按[迁移指南](../guides/migration.md)临时加入重定向并重存资产。
 
 <a id="where-dui-files-live"></a>
 
@@ -217,7 +217,7 @@ DreamFX 在此读取已打包的 Niagara 定义。例如，打开随附的 `NS_D
 
 ### Docs
 
-从[手册](../README.md)开始。[语言参考](../language/index.md)、[迁移指南](../guides/migration.md)、[字体打包指南](../guides/fonts-and-packaging.md)和[发行说明](../changelog/1.1.0.md)位于各自的专题目录中。中文手册在 `zh-CN/` 下镜像这些路径。[类参考](../Reference/index.md) 来自反射。用编辑器 commandlet 重新生成其英文源。
+先看[手册目录](../README.md)。[语言参考](../language/index.md)、[迁移指南](../guides/migration.md)、[字体打包指南](../guides/fonts-and-packaging.md)和[发行说明](../changelog/1.1.0.md)分布在对应的主题目录中。中文手册在 `zh-CN/` 下使用相同的目录结构。[类参考](../Reference/index.md)通过反射生成。用下列编辑器命令重新生成英文原文。
 
 ```powershell
 UnrealEditor-Cmd.exe "MyGame.uproject" -run=DreamGUIReferenceDocs -culture=en
