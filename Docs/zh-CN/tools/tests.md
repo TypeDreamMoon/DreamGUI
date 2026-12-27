@@ -82,9 +82,11 @@ pwsh -NoProfile -File Tools\Tests\Invoke-DreamGUITests.ps1 -Project <path>\MyGam
 
 | 预设 | 运行内容 | 编辑器参数 |
 | --- | --- | --- |
-| `Quick` | 除 PIE 层（`DreamGUI.Pie.*`）外的所有 `DreamGUI.*` 和 `DreamTween.*` 测试 | `-nullrhi` |
+| `Quick` | 除 PIE 和单独的退出冒烟测试外，所有 `DreamGUI.*` 和 `DreamTween.*` 测试 | `-nullrhi` |
 | `Interaction` | 声明在 `Private/Interaction` 和 `Private/Driver/Tests` 下的测试 | `-nullrhi` |
-| `Designer` | `DreamGUI.Designer.*` | `-nullrhi` |
+| `Designer` | `DreamGUI.Designer.*` 和 `DreamGUI.SpatialDesigner.*` | `-nullrhi` |
+| `Spatial` | 锚点、标注、交互、布局和 3D Designer 面板回读 | `-RenderOffScreen` |
+| `Profiler` | 运行时录制、会话变更、导出和编辑器面板回读 | `-RenderOffScreen` |
 | `Rhi` | 所有标记为 `NonNullRHI` 的测试，PIE 层的和基准测试除外 | `-RenderOffScreen` |
 | `Validate` | 同上，在 RHI 验证层下 | `-RenderOffScreen -rhivalidation` |
 | `Pie` | `DreamGUI.Pie.*`（其 `NonNullRHI` 测试在 `PieRhi` 中运行） | `-nullrhi` |

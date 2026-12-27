@@ -19,6 +19,13 @@ DreamGUI 每个版本改了什么，按它对一个项目带来的变化来分�
 
 ### 新增
 
+- [Visual states](../language/visual-states.md) 组合相互独立的组、过渡、事件触发器和视图模型字段。在 Designer 中预览它们，并将更改保存到蓝图或其源。
+- [Motion](../concepts/motion.md) 新增可重定向的弹簧、按项索引的布局过渡、错开的入场、显现以及投影的共享元素。
+- [Component Studio](../tools/component-studio.md) 可使用独立的示例数据预览两个实例，并导出图像对比。
+- [Smart World](../guides/smart-world.md) 在交互式控件、批处理形状和硬件实例之间切换符合条件的标记。
+- [Runtime Inspector](../tools/runtime-inspector.md) 追踪指针路由，检查实时命中并定位其来源。Profiler 报告绑定轮询以及批处理决策的原因。
+- [Multilingual text](../guides/text-production.md) 新增可选的离线字形包、布局报告、ruby、直立列、内联控件和显式显现。
+- [Design import](../tools/design-import.md) 读取本地 Figma 导出文件，将受支持的 PSD 效果映射为可编辑的图层样式，并在重新导入时预览冲突。
 - **Android arm64 可在一台手机上构建、cook 并运行。** 一个用 Android clang 构建的 UE 5.8.4 Development 游戏，其内容以 ETC2 cook，用于 OpenGL ES 3.1 和 Vulkan ES 3.1，无错误和警告，签名的 gallery 在一台手机上运行。并非 Shipping、Meta Quest 或全套测试运行；参见 [Platforms](../guides/platforms.md)。
 
 - **大页面可以跨多帧打开。** 屏幕 UI 子系统上的 `OpenScreenBudgeted` 会异步加载页面的类，并在游戏线程上逐片构建页面，每帧最多填充到 `CreationFrameTargetMs`（33.3 ms）；该请求只有在页面挂载并开启后才会交付页面，在此之前都可以取消。同步创建、`AddToViewport` 和 `PushPageAsync` 保持不变。参见 [跨多帧打开大页面](../concepts/canvas.md#opening-a-large-screen-over-several-frames)。
@@ -96,7 +103,7 @@ DreamGUI 每个版本改了什么，按它对一个项目带来的变化来分�
 
 ### 变更
 
-- **Android 上的冷文本等待 worker，而不是等待帧。** 开启异步字形光栅化后，Android 默认不在游戏线程上生成 outline-field 字形：worker 支持的未缓存字形会立即预留其步进宽度，其墨迹在 worker 完成时出现；已缓存的字形不会被延迟。在一次手机运行中，最长的冷布局过程从约 710 ms 降到 5 ms。该允许量是一个独立设置，`AndroidAsyncGlyphSyncBudgetPerFrame`（0，包括 Meta Quest），位于 `AsyncGlyphSyncBudgetPerFrame`（24，其他所有平台）旁边。参见 [Fonts and packaging](../guides/fonts-and-packaging.md#cold-text-on-android)。
+- **Android 为完整轮廓字段设有独立预算。** Android 默认在工作线程上生成这些字段，即使启用了即时预览也是如此。在一次采用延迟墨迹的手机运行中，最长的冷布局过程从约 710 ms 降到 5 ms。该允许量是一个独立设置，`AndroidAsyncGlyphSyncBudgetPerFrame`（0，包括 Meta Quest），位于 `AsyncGlyphSyncBudgetPerFrame`（24，其他所有平台）旁边。参见 [Fonts and packaging](../guides/fonts-and-packaging.md#cold-text-on-android)。
 
 - **在游戏线程上构建并挂载大页面的开销大幅降低。** 为布局标记控件时，会把每个控件与所有已标记的控件逐一比对；按名称查找部件时，会为途经的每个控件构建一个字符串和一个名称；注册控件时会搜索整个世界的注册表；而页面在获得自己的画布之前就挂载到屏幕上，会让每个可视元素移动两次。在一台 Android 手机上，NOCTURNE 设置页面从 1.17 s（部分帧高达 62 ms）降到 0.23 s，且游戏线程上没有一帧超过 29 ms；归档页面从 0.35 s 降到 0.12 s。
 - **视口同一时刻只显示一种手柄。** 设计器视口只显示选中内容的一种手柄——渐变的、遮罩的、阴影的……——选框下方写着它和按 Tab 会换成的那种；**Tab** 依次轮换，最后是「关」，只剩选框。`FDreamDesignerHandles::SetActive` 选一种，RectBlock 渐变下的 *Edit in Viewport* 按钮就是这么做的；RectBlock 的主体渐变和描边渐变是两种。
@@ -125,9 +132,13 @@ DreamGUI 每个版本改了什么，按它对一个项目带来的变化来分�
 
 ### 修复
 
+- 被请求的渲染目标现在会在其最后一个图元消失时清空。手动目标会保留之前的画面，直到其所有者请求下一帧。
+- 当状态变化或手动步骤在单个编辑器帧内发生多次时，Component Studio 会刷新其渲染目标。
 - **Sprite 保留其图集页，回退的材质也继续绘制。** 这两点都曾让 gallery 在一台 Android 手机上中断。运行时 sprite 不再拥有其缓存的图集页——而是由图集拥有——图集页已被回收的 sprite 会重新查找它。某次绘制的材质代理在其父材质改变时——其源被回收并由默认材质顶替，或源的渲染代理出现——曾更新一个按旧材质布局的 uniform buffer，cooked 构建会检查并因此而停止；现在它会重新创建该 buffer。
 
-- **新 CJK 文本的页面在打开后不再卡住帧。** 一帧会在游戏线程上生成最多 `AsyncGlyphSyncBudgetPerFrame`（24）个新轮廓字形，之后其余字形才会交给工作线程；一个 CJK 距离场字形在桌面上耗时约 7 ms，在手机上更多，因此一页新的中文文本曾使一帧停顿超过 200 ms。`AsyncGlyphSyncBudgetMs`（2 ms，*Project Settings ▸ Plugins ▸ DreamUI ▸ Text*）现在还会在已用于这些字形的时间加上一个字形最近的耗时将超过它时，停止该帧的同步字形生成；一次突发仍会在该帧上生成其第一个字形。其余字形在工作线程处理完后绘制，与超过数量上限时一样。`0` 仅保留数量上限。参见 [Fonts](../concepts/text.md#fonts)。
+- **文本首次使用时不再逐字出现。** 可见标签会立即绘制第一遍。工作线程会原地细化轮廓字段。**Immediate Glyph Preview** 默认开启，可在 DreamUI 文本设置中禁用。参见 [Fonts](../concepts/text.md#fonts)。
+
+- **新 CJK 文本的页面在打开后不再卡住帧。** 一帧会在游戏线程上生成最多 `AsyncGlyphSyncBudgetPerFrame`（24）个新轮廓字形，之后其余字形才交给工作线程；一个 CJK 距离场字形在桌面上耗时约 7 ms，在手机上更多，因此一页新的中文文本曾使一帧停顿超过 200 ms。`AsyncGlyphSyncBudgetMs`（2 ms，*Project Settings ▸ Plugins ▸ DreamUI ▸ Text*）现在还会在已用于这些字形的时间加上一个字形最近的耗时将超过它时，停止该帧的同步字形生成；只要数量上限允许，一次突发仍会在该帧上生成其第一个字形。其余完整字段由工作线程生成。`0` 仅保留数量上限。参见 [Fonts](../concepts/text.md#fonts)。
 - **文本的阴影绘制在其每个字母下方。** 底层原本与每个字形的发光和描边一同绘制，因此在字母相互重叠之处——字距过紧或为负、斜体、粗重的窄体字形——下一个字母的阴影会落到当前字母的描边上。现在每个字形的底层先绘制，然后绘制所有发光和描边，最后绘制每个字形面；带有底层以及描边或发光的文本，每个字形绘制三个四边形。
 - **字形与自身笔画重叠的字体现在会给出提示。** 从可变字体切出的静态实例会将其笔画保留为彼此相交的独立轮廓，距离场会在它们交叉处显示缝隙或接缝——在此之前这是一个悄无声息的缺陷。每个字形在光栅化时都会测量其重叠情况，字体只警告一次，并指明该字形及其文件，以及如何用 fontTools 的 `removeOverlaps` 从文件中去除重叠。引擎自带的字体只在日志中提示。
 - **写进单行节点的行留在它的块里。** 一次写入往一个在同一行开闭的块（`Text Title { Text = "Hi" }`）里加两个属性时，整次写入会被拒绝；给这样的节点加一行 `+` 时，这一行会写到右括号后面，变成父节点的行为。两者现在都落在块里。

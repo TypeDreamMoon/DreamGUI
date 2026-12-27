@@ -104,4 +104,15 @@ Noto Color Emoji 的字节约占 7.8 MB 内存，由其字体资产持有，而�
 
 ### Android 上的冷文本
 
-启用异步字形光栅化后，Android 默认不会同步生成任何轮廓场字形。工作线程支持的未缓存字形会立即预留其步进宽度；其墨迹会在工作线程完成后出现。已缓存字形不会延迟。该配额由独立设置 **Async Glyph Sync Budget Per Frame (Android)** 控制（`AndroidAsyncGlyphSyncBudgetPerFrame` 位于引擎配置的 `[/Script/DreamGUI.DreamUISettings]` 中，默认值为 0）；它适用于所有 Android 设备，包括 Meta Quest。其他平台读取 `AsyncGlyphSyncBudgetPerFrame`，默认值为 24，因此在编辑器的 Project Settings 中修改该项不会改变 Android。
+默认情况下，Android 和 Meta Quest 会把完整轮廓场发送给工作线程。`UDreamText` 会在首次使用时在最终图集单元中绘制一个临时场，因此新打开的标签已经带有其字母。高质量像素会原地替换它。第一遍绘制和可见的彩色 emoji 仍会消耗游戏线程时间。如果冷页面包含许多不同的字符，请在目标设备上对其进行测量。
+
+Android 为同步生成高质量轮廓场设置的配额独立于桌面端的数量。以下是项目 Engine 配置中的默认值。
+
+```ini
+[/Script/DreamGUI.DreamUISettings]
+bAsyncGlyphRasterization=True
+bImmediateGlyphPreview=True
+AndroidAsyncGlyphSyncBudgetPerFrame=0
+```
+
+设置 `bImmediateGlyphPreview=False` 以保留成本更低的延迟首次绘制。桌面端数量 `AsyncGlyphSyncBudgetPerFrame` 的默认值为 24。参见 [文本渲染](../concepts/text.md#fonts)。

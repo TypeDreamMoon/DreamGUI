@@ -37,6 +37,7 @@
 | DUI2022 | MalformedTextAnnotation | `@note(…)` 里不是一个字符串、`@max(…)` 里不是一个不小于 1 的整数、它们跟在不是字符串的值后面、同一个注解写了两次，或者 `@noloc` 和 `@key`、`@note`、`@max` 写在一起。 |
 | DUI2023 | MalformedContainer | 读不通的列表（`[a, b]`）或 Map（`{ key: value }`）：括号没有闭合、两个元素之间缺逗号，或者 Map 的一项不是 `key: value`。struct 的第一项可以不带键。 |
 | DUI2024 | MalformedTag | 无法解析的 `@tag` 行：`@tag` 之后没有任何内容，或是一个数字或一个字符串，两个名称之间没有逗号，或末尾有逗号。还包括位于 `style` 中的 `@tag` 行，或直接位于 `for` / `each` 主体中。 |
+| DUI2025 | MalformedVisualState | `states` 声明、覆盖、转换或事件触发器不完整。 |
 | DUI3001 | DuplicateNodeId | 两个节点共用一个 id。 |
 | DUI3002 | InvalidNodeId | 一个不是标识符、以数字开头，或者是关键字的 id。 |
 | DUI3003 | UnknownNodeType | 一个不是标签、容器、别名、已注册控件或路径的类型。 |
@@ -96,6 +97,8 @@
 | DUI5023 | MemberPathNotFound | 成员路径里的某一段，在它所在的类上不存在，或者 Blueprint 看不到（UnrealSharp 属性需要 `BlueprintReadOnly` 或 `BlueprintReadWrite`）。 |
 | DUI5024 | MemberPathThroughNonObject | 一条越过非对象的值继续往下走的成员路径。 |
 | DUI5025 | RouteOperatorMismatch | 单播委托上的 `+=`，或者多播事件上的 `=`。 |
+| DUI5026 | InvalidVisualState | 视觉状态组的目标、绑定、转换或事件无效，或者两个写入者声明写入同一属性。 |
+| DUI5027 | VisualStateTimelineOverlap | 时间轴和视觉状态可以写入同一控件属性。请分开播放它们，或使用不同的目标。一条警告。 |
 | DUI6001 | SourceFileUnreadable | Blueprint 的 Source File 不存在或读不出来。 |
 | DUI6002 | EmptyTree | 文件解析成功但没有产生任何树，且没有其他错误说明原因。它不会与其他错误一并报告：命名了无法解析的类型的节点会以自身的代码失败，而这便是报告的全部内容。 |
 | DUI6003 | ClassPathMismatch | `class` 行指向的是另一个 Blueprint、而不是正在编译的这个（一条警告）。 |

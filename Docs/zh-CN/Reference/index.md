@@ -69,7 +69,10 @@
 
 ## 函数库
 
+- [UDreamGlyphLibrary](DreamGlyphLibrary.md)
 - [UDreamLyricsLibrary](DreamLyricsLibrary.md)
+- [UDreamSpatialAnchorLibrary](DreamSpatialAnchorLibrary.md)
+- [UDreamSpatialLayoutLibrary](DreamSpatialLayoutLibrary.md)
 - [UDreamTextPaintLibrary](DreamTextPaintLibrary.md)
 - [UDreamUIAnimationLibrary](DreamUIAnimationLibrary.md)
 - [UDreamUIBPLibrary](DreamUIBPLibrary.md)

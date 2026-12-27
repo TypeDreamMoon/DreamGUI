@@ -1,4 +1,4 @@
-#dreamdocs-align 1	source=Docs/Reference/DreamUserWidget.md	rev=821d72037ead	model=deepseek-v4.1-flash	page=27d17fb4e713
+#dreamdocs-align 1	source=Docs/Reference/DreamUserWidget.md	rev=db6034b5cda3	model=deepseek-v4.1-flash	page=f0c8a9c01eb6
 h1	015379d94491	015379d9	m
 p	93adda564a77	f80a3799	m
 p	6a36166a8dd2	37811e5b	m
@@ -36,6 +36,9 @@ row3	65a0b341d6b6	347b04cf	m
 row3	bdfa87c20e25	29b0f702	m
 row3	2f74f902a720	1e7290d6	m
 row3	016d1d25f7eb	96caa214	m
+row3	f3d6cab258c2	2d76a4c5	m
+row3	1f7086fed1ab	033e18ae	m
+row3	0c8f47d928df	575d9e2c	m
 row3	6fa9b811973b	a376c7fe	m
 row3	a181a1d654f2	89aa0331	m
 row3	9a610e669140	1277c3cb	m
@@ -49,6 +52,7 @@ row3	8f27d1d15d36	63ce50cc	m
 row3	e6900d6da52b	32002acc	m
 row3	7b71a4907987	e53bce28	m
 row3	75f0e8e59616	265e0c3b	m
+row3	d453df8abf71	01beae34	m
 row3	343283dcd652	87d174df	m
 row3	1fcc3c401fa9	9ef78bac	m
 row3	71aa470a9ddf	74c7ed51	m
@@ -118,6 +122,7 @@ row3	5e83152e05f8	9a5c955d	m
 row3	051a9143734c	0411a181	m
 row3	e6b68682d9b2	87610a6e	m
 row3	ddda1e127ede	99433868	m
+row3	1b50717cab6a	ba29a711	m
 row3	9235af0322b5	bf6cb951	m
 row3	ad81135efe7a	0e8db70c	m
 row3	90eefc994311	5dc580eb	m

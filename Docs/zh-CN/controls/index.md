@@ -71,6 +71,10 @@ description: DreamGUIControls 中有什么——按类别划分的 Dream* 控件
 
 三种列表都派生自 [`UDreamListViewBase`](../Reference/DreamListViewBase.md)，它持有视口、滚动条、行模板、行池和选中逻辑——"树就是会缩进的列表" 这句话在类结构上是字面成立的。
 
+虚拟化列表会在绑定项仍位于同一显示槽位时复用其行。滚动后订阅 `OnItemScrolledIntoView` 可以获得接下来进入视图的项。要检查已在屏幕上的行，请用其项索引调用 `GetRowWidget`。源刷新可能更改现有索引处的对象。
+
+对于固定大小的单元格，当单个滚动步骤跨过超过一整个池时，`UUIRecyclableScrollView` 及其列表和磁贴子类会跳过中间赋值。请在 `SetCell` 中绑定显示目标单元格所需的数据。如果数据源使用这些调用来访问每个中间项，请设置 `DreamGUI.Scroll.SkipUnseenLines 0`。循环视图保留其原有的逐行遍历方式。跳转到网格索引时，使用其列进行水平滚动，使用其行进行垂直滚动。
+
 <a id="containers-popups-and-navigation"></a>
 
 ### 容器、弹层与导航

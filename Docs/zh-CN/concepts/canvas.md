@@ -96,6 +96,8 @@ description: UDreamCanvas 做什么——把子树合批为绘制调用——包
 | `RenderTargetSizeMode` | `RenderTargetFitToCanvas`（目标跟着画布；默认）、`CanvasFitToRenderTarget`（反过来）、`None` |
 | `RenderTargetResolutionScale` | 目标跟着画布时，目标的分辨率缩放倍数 |
 
+一次更新会将渲染目标清除为 `RenderTargetClearColor`，即使最后一个可绘制控件已经消失。在 `WhenRequest` 模式下，上一幅画面会一直保留，直到你请求下一次更新。这同样适用于投影面板以及 [Component Studio](../tools/component-studio.md) 中的各个渲染目标。
+
 渲染目标画布由**它自己的一个渲染命令**来画，在它的网格段变化之后执行，而不是在它所在世界的某个视图里—— 所以不管有没有东西在渲染它的世界，它都会更新。要显示画出来的内容，可以在另一棵树里放一个 `CanvasRenderTargetPreviewer` 视觉（`SetPreviewCanvas` 指定画布），或者用 `UDreamUIRenderTargetGeometrySource` 在关卡里为它生成几何——一个 `Plane`、一个 `Cylinder`，或它映射到的 `StaticMesh`——再配一个 `UDreamUIRenderTargetInteraction` 让它能被点击。
 
 <a id="the-screen-root-made-on-demand"></a>
