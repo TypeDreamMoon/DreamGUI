@@ -1,13 +1,13 @@
 ---
 title: 平台与状态
-description: DreamGUI 1.1.0 的目标平台为 Unreal Engine 5.8 上的 Win64。请查看发布检查、早期的 Android 与 Quest 测试、引擎兼容性以及已知缺口。
+description: DreamGUI 1.1.0 面向 Unreal Engine 5.8 和 Win64。这里列出发布检查、此前的 Android 与 Quest 测试、引擎兼容性和已知缺口。
 ---
 
-[DreamGUI 1.1.0](../changelog/1.1.0.md) 的发布目标是 **Unreal Engine 5.8 上的 Win64**。本表包含早期构建的检查结果。Android 真机与 Quest 3 的结果描述的是在这些设备上测试过的特定 Development 构建。
+[DreamGUI 1.1.0](../changelog/1.1.0.md) 的发布目标是 **Unreal Engine 5.8 上的 Win64**。下表也包含早期构建的验证记录。Android 手机和 Quest 3 的结果仅适用于当时在设备上测试的 Development 构建。
 
 | | 编译过 | 运行过 |
 | --- | --- | --- |
-| **Win64** | 编辑器、Development 游戏和 Shipping 游戏 | 编辑器自动化测试以及[打包的 Development 文本冒烟测试](#the-release-gate) |
+| **Win64** | 编辑器、Development 和 Shipping 游戏目标 | 编辑器自动化测试和[打包后的 Development 文字冒烟测试](#the-release-gate) |
 | Mac、Linux | 从未 | 从未——这里没有对应的机器或工具链 |
 | Android arm64 | UE 5.8.4 Development 游戏，ETC2 真机包和 ASTC Quest 包 | 演示在一台真机上运行过。[Quest 3 冒烟测试](#quest-3) 测试了 OpenXR 输入。Shipping 版本和完整自动化测试套件在两者上仍未验证。 |
 | iOS | 从未 | 从未 |
@@ -18,14 +18,14 @@ description: DreamGUI 1.1.0 的目标平台为 Unreal Engine 5.8 上的 Win64。
 
 ## 引擎版本
 
-**5.8** 是唯一用于运行时测试的引擎版本。早期的编译结果仅适用于当时测试的修订版本。
+目前只在 **5.8** 上做过运行时测试。较早版本的编译结果仅适用于当时测试的代码。
 
 | 引擎 | 已编译 | 已运行 |
 | --- | --- | --- |
-| **5.8** | 编辑器、Development 游戏和 Shipping 游戏 | 编辑器自动化测试以及打包的 Development 文本比对 |
-| 5.7 | 仅源码审查 | 从未 |
-| 5.6 | 早期在 Win64 上的编辑器与 Development 游戏构建 | 从未 |
-| 5.5 | 早期在 Win64 上的编辑器与 Development 游戏构建 | 从未 |
+| **5.8** | 编辑器、Development 和 Shipping 游戏目标 | 编辑器自动化测试和打包后的 Development 文字对比 |
+| 5.7 | 仅审阅过源码 | 未运行 |
+| 5.6 | 早期在 Win64 上编译过编辑器和 Development 游戏目标 | 未运行 |
+| 5.5 | 早期在 Win64 上编译过编辑器和 Development 游戏目标 | 未运行 |
 | 5.4 及更早版本 | 否 | 否——在 Sequencer 中绑定控件建立在 5.5 新增的自定义绑定之上 |
 
 在 5.5 到 5.7 上，从“编译通过”到“正常工作”之间还隔着两件事：
@@ -45,12 +45,12 @@ description: DreamGUI 1.1.0 的目标平台为 Unreal Engine 5.8 上的 Win64。
 
 ## 发布闸门
 
-在为版本打标签之前，请在 Win64 上运行这两项检查。
+为版本打标签前，在 Win64 上完成以下两项检查。
 
-1. **BuildPlugin** 为编辑器以及 Development 和 Shipping 游戏配置编译插件。
-2. **测试宿主的打包文本冒烟测试**使用已烹饪的内容运行 Development 游戏。它将渲染图像和文本诊断结果与在未烹饪内容上运行同一界面的结果进行比对。参见[测试流程](../tools/tests.md#the-packaged-text-smoke-test-and-the-release-gate)和[字体与打包](fonts-and-packaging.md#5-checking-a-package)。
+1. **BuildPlugin** 为编辑器以及 Development 和 Shipping 两种游戏配置编译插件。
+2. **测试宿主的打包文字冒烟测试** 会运行带烘焙内容的 Development 游戏，比较同一界面在打包后和未烘焙状态下的渲染结果与文字诊断。详见[测试步骤](../tools/tests.md#the-packaged-text-smoke-test-and-the-release-gate)和[字体与打包](fonts-and-packaging.md#5-checking-a-package)。
 
-成功的 Shipping 构建可验证编译。打包的运行时比对使用 Development 配置。Android 与 Quest 冒烟测试与这些检查分开进行。
+Shipping 构建成功表示编译通过。打包后的运行结果对比使用 Development 配置。Android 和 Quest 的冒烟测试另行进行。
 
 <a id="what-the-listed-platforms-mean"></a>
 
