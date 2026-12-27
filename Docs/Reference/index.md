@@ -59,6 +59,7 @@
 
 ## Function libraries
 
+- [UDreamGlyphLibrary](DreamGlyphLibrary.md)
 - [UDreamLyricsLibrary](DreamLyricsLibrary.md)
 - [UDreamSpatialAnchorLibrary](DreamSpatialAnchorLibrary.md)
 - [UDreamSpatialLayoutLibrary](DreamSpatialLayoutLibrary.md)

@@ -58,6 +58,9 @@ Initialize, from the class, every time.
 | `APawn* GetOwningPlayerPawn()` | pure | Get Owning Player Pawn |
 | `FBox2D GetScreenSpaceRect()` | pure | Where this widget lands on the screen, in the root canvas's space -- the absolute half of UMG's GetCachedGeometry / GetPaintSpaceGeometry. Zero-sized when the widget is not under a canvas. |
 | `UObject* GetViewModel(FName Name)` | pure | What the `viewmodels` entry Name holds right now; null when it is empty or there is no such entry. |
+| `FName GetVisualState(FName Group)` | pure | The destination, including during an interrupted transition. |
+| `TArray<FName> GetVisualStateGroups()` | pure | Get Visual State Groups |
+| `TArray<FName> GetVisualStates(FName Group)` | pure | Get Visual States |
 | `bool GetWantsTick()` | pure | Get Wants Tick |
 | `UDreamWidget* GetWidgetFromName(FName InVariableName)` | pure | The widget of that variable name inside this instance -- UMG's GetWidgetFromName. |
 | `TArray<UDreamWidget*> GetWidgetsByTag(FName InTag)` | pure | Every widget of THIS widget's own contents that carries InTag (UDreamWidget::Tags, `@tag` in a .dui), parents before children, siblings in order. |
@@ -71,6 +74,7 @@ Initialize, from the class, every time.
 | `bool IsDesignTime()` | pure | True in the designer's preview, false in PIE and in a cooked game -- UMG's IsDesignTime. |
 | `bool IsInitialized()` | pure | Is Initialized |
 | `bool IsListeningForInputAction(FDreamUIActionHandle InHandle)` | pure | Is Listening for Input Action |
+| `bool IsVisualStateTransitioning(FName Group)` | pure | Is Visual State Transitioning |
 | `void K2_AddFieldValueChangedDelegate(FFieldNotificationId FieldId, FFieldValueChangedDynamicDelegate Delegate)` | callable | Add Field Value Changed Delegate |
 | `void K2_BroadcastFieldValueChanged(FFieldNotificationId FieldId)` | callable | Tell everyone listening that a field changed -- UMG's K2_BroadcastFieldValueChanged. |
 | `TArray<FName> K2_GetDeclaredSlotNames()` | pure | The named slots this instance declares, in the order its class declares them. |
@@ -140,6 +144,7 @@ Initialize, from the class, every time.
 | `void SetPlaybackSpeed(FDreamUIAnimationHandle Handle, float PlaybackSpeed)` | callable | Set Playback Speed |
 | `void SetPositionInViewport(FVector2D InPosition)` | callable | UMG's SetPositionInViewport, and the three that go with it. |
 | `bool SetViewModel(FName Name, UObject* ViewModel)` | callable | Hand this widget the object its `viewmodels` entry Name holds -- what a host does from code that cannot see the Blueprint class's variables (C++, UnrealSharp). The object must be of the entry's class; it is written into the entry's variable and the field is broadcast, so every binding reading through it re-reads. Null clears the entry. False, with a warning in the log, when this class has no such entry or the object is of another class. |
+| `bool SetVisualState(FName Group, FName State, bool bAnimate)` | callable | Switch a named group. Returns false for an unknown group or state. |
 | `void SetWantsTick(bool Value)` | callable | Opt this widget in or out of per-frame OnTick. Safe at any time, including from OnInitialized. |
 | `void StopAllAnimations()` | callable | Every animation on every component of this widget's own contents, nested instances excluded. |
 | `void StopAnimation(FDreamUIAnimationHandle Handle)` | callable | Ends the instance where it is. Its Finished delegates fire, the same as a natural end. |
