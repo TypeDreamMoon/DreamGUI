@@ -17,9 +17,11 @@ and 110 in 1.1.0.
 See the [1.1.0 release notes](../changelog/1.1.0.md) for the new tools and the [changelog](../changelog/index.md)
 for the full history.
 
+## From 1.0.0 to 1.1.0
+
 <a id="from-100-to-the-next-version"></a>
 
-## From 1.0.0 to 1.1.0
+### Rebuild the project
 
 1. Keep each widget Blueprint and its `.dui` source together in version control. Close the editor, update the
    plugin to `v1.1.0`, regenerate the project files and rebuild the editor target. Assets saved in 1.0.0 keep
@@ -30,7 +32,7 @@ for the full history.
 3. Recompile affected Blueprints, then test one screen with each input device your project supports. The new
    `viewmodels` block, member paths, `+=` and `=` work alongside the earlier syntax.
 
-Check the following behaviours in your own project.
+### Check interaction, text and animation
 
 - **Menu dismissal and touch.** An outside press can close a menu or dropdown and activate the control below.
   Enable `bMenusConsumeOutsideClick` to consume it. A finger now scrolls a draggable list. Set `FingerDrag` to

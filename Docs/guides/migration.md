@@ -13,9 +13,11 @@ The single-module 1.x, 2.0 and 2.1 builds predate 1.0.0. Start at the first step
    old class name with the temporary redirects in place.
 4. Continue with the 1.1.0 changes below. See the [changelog](../changelog/index.md) for the full history.
 
+## From 1.0.0 to 1.1.0
+
 <a id="from-100-to-the-next-release"></a>
 
-## From 1.0.0 to 1.1.0
+### Review bindings and row assignments
 
 Assets saved with 1.0.0 can open directly. After rebuilding the plugin and recompiling affected Blueprints,
 check that C++ setters broadcast FieldNotify changes. In the
@@ -25,7 +27,7 @@ Large jumps in fixed-size recycling views skip assignments for rows that never e
 assignments have side effects, move them out of the row callback or use `DreamGUI.Scroll.SkipUnseenLines 0`.
 Looping views still step through every line.
 
-Test input on the devices you support, especially selection, split-screen layouts and presses outside open menus.
+### Test controls and input on each device
 
 - **A list, tile or tree view in Multi mode chooses rows as SListView does.** A plain click selected the row and kept
   every row already chosen, and a second click took it away; now a plain click chooses that row alone. Ctrl+click (Cmd on
