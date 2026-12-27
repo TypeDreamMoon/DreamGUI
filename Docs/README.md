@@ -13,13 +13,14 @@ these files; Chinese translations are maintained under `zh-CN/` in this plugin a
 | Language | [.dui reference](language/index.md), [bindings](language/bindings.md), [designer write-back](language/write-back.md) |
 | Controls | [Control catalogue](controls/index.md), [styles](controls/styles.md), [UMG comparison](controls/umg-parity.md) |
 | Guides | [Fonts and packaging](guides/fonts-and-packaging.md), [migration](guides/migration.md), [upgrading](guides/upgrading.md), [platforms](guides/platforms.md), [common pitfalls](guides/pitfalls.md) |
-| Spatial UI | [Interaction zones](guides/spatial-interaction.md), [anchors and picking](guides/spatial-anchors.md), [layouts](guides/spatial-layouts.md), [callouts](guides/spatial-callouts.md), [3D Designer](tools/spatial-designer.md) |
-| Profiling | [Recording and export](tools/profiler.md), [Profiler panel](tools/profiler-panel.md) |
+| Components | [Visual states](language/visual-states.md), [motion](concepts/motion.md), [Component Studio](tools/component-studio.md), [design import](tools/design-import.md), [multilingual text](guides/text-production.md) |
+| Spatial UI | [Smart World](guides/smart-world.md), [XR panels](guides/xr-panels.md), [interaction zones](guides/spatial-interaction.md), [anchors and picking](guides/spatial-anchors.md), [layouts](guides/spatial-layouts.md), [callouts](guides/spatial-callouts.md), [3D Designer](tools/spatial-designer.md) |
+| Profiling | [Recording and export](tools/profiler.md), [Profiler panel](tools/profiler-panel.md), [Runtime Inspector](tools/runtime-inspector.md) |
 | Tools | [Designer](tools/designer.md), [debugging](tools/debugging.md), [tests](tools/tests.md), [scripting](tools/scripting.md), [AI agents](tools/ai-agents.md), [DreamMCP endpoint](tools/dreammcp.md) |
 | Contributing | [Reporting problems, building, the test gate](contributing/index.md) |
 | Reference | [Generated class reference](Reference/index.md) |
 | Diagnostics | [Overview](diagnostics/index.md), [diagnostic catalogue](diagnostics/codes.md) |
-| Changes | [Version history](changelog/index.md) |
+| Changes | [DreamGUI 1.1.0 release notes](changelog/1.1.0.md), [version history](changelog/index.md), [upgrade guide](guides/upgrading.md) |
 
 ## Maintaining these documents
 

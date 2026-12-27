@@ -10,12 +10,13 @@ nothing in the engine's own UI-only input mode.
 
 | | |
 | --- | --- |
-| Engine | Unreal Engine `5.8`, a source build or an Epic launcher install. The source also compiles on `5.5` and `5.6`, where it has not been run (see [Engine versions](../guides/platforms.md#engine-versions)) |
-| Platform | Win64, with the whole automation suite; Android arm64 has had one handset smoke test (see [Platforms](../guides/platforms.md)) |
-| Plugin dependency | `EnhancedInput`, enabled by the `.uplugin` itself |
-| Runtime modules | `DreamGUIRenderer`, `DreamGUI`, `DreamGUIInput`, `DreamGUIControls`, `DreamGUIExtensions`, `DreamGUISamples` (`PostConfigInit`); `DreamTween` (`Default`) |
-| Loaded only on uncooked content | `DreamGUIEditor`, `DreamGUIK2Nodes` (`UncookedOnly`) |
-| Tests | `DreamGUITests` (`Editor`, `PostEngineInit`) |
+| Plugin | [DreamGUI 1.1.0](../changelog/1.1.0.md), descriptor version `110` |
+| Engine | Unreal Engine `5.8`, from source or the Epic Games Launcher. See [Engine versions](../guides/platforms.md#engine-versions) for earlier compile checks. |
+| Platform | Win64 for automation and release checks. See [Platforms](../guides/platforms.md) for previous Android handset and Quest 3 tests. |
+| Plugin dependencies | The descriptor enables `EnhancedInput`, `Niagara` and `SQLiteCore`. `DreamLoc` is optional. |
+| Runtime modules | `DreamGUIRenderer`, `DreamGUI`, `DreamGUIInput`, `DreamGUIControls`, `DreamGUIExtensions` and `DreamGUISamples` load at `PostConfigInit`. `DreamTween`, `DreamGUIXR` and `DreamGUINiagara` load at `Default`. |
+| `UncookedOnly` modules | `DreamGUIEditor` and `DreamGUIK2Nodes` load at `PreDefault`. `DreamGUIPsd` and `DreamGUINiagaraEditor` load at `Default`. |
+| Editor module | `DreamGUITests` loads at `PostEngineInit`. |
 
 ## Requirements
 
@@ -25,9 +26,9 @@ The plugin compiles against the engine's public headers only: the renderer reads
 public scene-texture API, and the static check `engine-private-path` fails any include path into
 `Runtime/Renderer/Private` or `Internal`. So no source build is needed.
 
-There is one branch for every engine: the descriptor names no `EngineVersion`, and the differences between engines
-are answered in one header (`DreamGUIEngineCompat.h`). Which engines that reaches, and what has actually been built
-and run on each, is in [Engine versions](../guides/platforms.md#engine-versions).
+The same branch serves the engine versions listed in [Engine versions](../guides/platforms.md#engine-versions).
+The descriptor omits `EngineVersion`, and `DreamGUIEngineCompat.h` covers the API differences. The bundled
+assets were saved in 5.8 and require that version or later.
 
 ### The bundled msdfgen
 
@@ -50,16 +51,21 @@ the submodule.
 
 ## Install
 
+For a fresh install, run this from the directory containing your `.uproject`.
+
 ```bash
-git clone https://github.com/TypeDreamMoon/DreamGUI.git Plugins/DreamGUI
+git clone --branch v1.1.0 https://github.com/TypeDreamMoon/DreamGUI.git Plugins/DreamGUI
 ```
 
-Regenerate project files and build. No engine source build, no private engine headers, no settings to copy.
+Regenerate project files and build the editor target. The command pins the source to the release tag.
+Omit `--branch v1.1.0` to develop against `main`.
 
-1.0.0 ships no CoreRedirects. If your project has assets saved against LGUI or LexUI, or by a build before 1.0.0
-under names that have changed since, resave them once with 2.1.0's redirect block borrowed: the steps are in
-[Upgrading](../guides/upgrading.md#from-21-to-100), and a project coming from LGUI or LexUI starts at
-[Migration](../guides/migration.md).
+For an existing checkout, keep local changes safe and update the plugin in place. Follow the
+[upgrade guide](../guides/upgrading.md) if the project already uses 1.0.0.
+
+DreamGUI ships no CoreRedirects. Assets saved under older class names need a one-time resave with the
+2.1.0 redirect block in the project configuration. Read [Migration](../guides/migration.md) before opening
+a project from LGUI, LexUI or a development build that predates 1.0.0.
 
 ### Checking it is there
 

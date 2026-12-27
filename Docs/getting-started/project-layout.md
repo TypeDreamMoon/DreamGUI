@@ -5,19 +5,22 @@ description: The runtime module layers and what each holds, which module your Bu
 
 ## Module layers
 
-The runtime is split into modules by layer. A module depends only on modules in the layers below its own, never on a
-sibling in its layer, and `Tools/Tests/static_checks.py` fails an include that goes the other way (rule `layering`).
-The UI's six runtime modules load at `PostConfigInit`, so their types and `.dui` tags are in place before anything
-compiles.
+DreamGUI 1.1.0 has nine runtime modules. Six load at `PostConfigInit` and three at `Default`.
+See [Installation](installation.md) for the full load order. The `layering` rule in `Tools/Tests/static_checks.py`
+checks includes between the numbered DreamGUI modules. Each can include its own headers and those of lower
+layers. DreamTween is independent, and the Niagara integration uses the core and renderer.
 
 ```text
-L4   DreamGUISamples      DreamGUIXR
+L4   DreamGUISamples       DreamGUIXR
 L3   DreamGUIControls      DreamGUIExtensions
 L2   DreamGUIInput
 L1   DreamGUI (core)
 L0   DreamGUIRenderer      DreamTween
+
+     DreamGUINiagara -> DreamGUI + DreamGUIRenderer
      ------------------------------------------------------------
-     DreamGUIEditor, DreamGUIK2Nodes (uncooked only), DreamGUITests (editor only)
+     UncookedOnly    DreamGUIEditor, DreamGUIK2Nodes, DreamGUIPsd, DreamGUINiagaraEditor
+     Editor          DreamGUITests
 ```
 
 | Module | Layer | Holds |
@@ -30,6 +33,9 @@ L0   DreamGUIRenderer      DreamTween
 | `DreamGUIXR` | L4, above the extensions | Tracked pointers, wrist and floating panels, render-target surfaces and stereo layers. Loads at Default and uses UE tracking interfaces. |
 | `DreamGUISamples` | L4, above the controls | The showcase and the controls gallery |
 | `DreamTween` | L0, independent | Tweens; loads at `Default` |
+| `DreamGUINiagara` | above the core and renderer | Particle visuals, mesh generation and Niagara triggers |
+| `DreamGUIPsd` | uncooked only | PSD and PSB reading, writing and layer mapping |
+| `DreamGUINiagaraEditor` | uncooked only | Niagara material conversion and details customization |
 | `DreamGUIEditor`, `DreamGUIK2Nodes` | uncooked only | The designer and the asset tools; the Blueprint nodes. Loaded by every process that runs uncooked content, a game started from the editor (`-game`, Standalone Game) included: an editor build drops a Blueprint's saved bytecode on load and rebuilds it from the Blueprint, and the widget Blueprint class and its compiler live here. Outside the editor only the compiler starts |
 | `DreamGUITests` | editor | The automation suite |
 
@@ -43,6 +49,9 @@ C++ that uses a type from a split-off module adds that module to its `Build.cs`.
 | Widgets, visuals, canvases, `UDreamUIBPLibrary` | `DreamGUI` |
 | Event systems, raycasters, navigation, the viewport client, `DreamUITextInputRouter` | `DreamGUIInput` |
 | The `Dream*` controls and the `UI*` behaviours | `DreamGUIControls` |
+| Tracked pointers, wrist panels and XR surfaces | `DreamGUIXR` |
+| Niagara particle visuals | `DreamGUINiagara` |
+| Standalone tweens | `DreamTween` |
 | Lines, rings, effects, render-target helpers | `DreamGUIExtensions` |
 
 ```cpp
@@ -50,7 +59,8 @@ C++ that uses a type from a split-off module adds that module to its `Build.cs`.
 PublicDependencyModuleNames.AddRange(new string[] { "DreamGUI", "DreamGUIInput", "DreamGUIControls" });
 ```
 
-Assets need nothing: every type that moved still loads under its old name (see [Migration](../guides/migration.md)).
+Assets saved in 1.0.0 keep their class names. Before opening assets saved under older names, follow
+[Migration](../guides/migration.md) to apply the temporary redirects and resave them.
 
 ## Where .dui files live
 
@@ -170,6 +180,7 @@ DreamGUI/
     FX/
     UI/
   Docs/
+  Images/
   Resources/
   Shaders/
   Source/
@@ -179,6 +190,7 @@ DreamGUI/
   CHANGELOG.md
   LICENSE
   README.md
+  README.zh-CN.md
 ```
 
 ### Config
@@ -223,15 +235,15 @@ shipped `NS_DreamUI_FlyTo` system should lead to `DreamSource/FX/Niagara/NS_Drea
 
 ### Docs
 
-`DuiLanguage.md` (the whole `.dui` language), `Migration.md`, `FontsAndPackaging.md`, and `Reference/` — the property
-and function reference, one page per class, printed from reflection rather than written, so it cannot fall behind the
-headers:
+Start at the [manual](../README.md). The [language reference](../language/index.md),
+[migration guide](../guides/migration.md), [font packaging guide](../guides/fonts-and-packaging.md)
+and [release notes](../changelog/1.1.0.md) live in their topic directories. The Chinese manual mirrors
+those paths under `zh-CN/`. The [class reference](../Reference/index.md) comes from reflection. Regenerate
+its English source with the editor commandlet.
 
 ```powershell
-UnrealEditor-Cmd.exe <project>.uproject -run=DreamGUIReferenceDocs
+UnrealEditor-Cmd.exe "MyGame.uproject" -run=DreamGUIReferenceDocs -culture=en
 ```
-
-This site's [API reference](../Reference/index.md) is those pages.
 
 ### Resources
 
