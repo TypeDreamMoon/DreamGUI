@@ -2,14 +2,14 @@
 
 # 将项目迁移到 DreamGUI 1.1.0
 
-如果你已经在使用 **1.0.0**，请先从[升级检查清单](upgrading.md#from-100-to-110)开始，然后查看下方的[检查控件与输入](#from-100-to-110)。新项目请转到[安装](../getting-started/installation.md)。
+已经使用 **1.0.0** 的项目，先按[升级清单](upgrading.md#from-100-to-110)操作，再[检查控件和输入](#from-100-to-110)。新项目请直接阅读[安装指南](../getting-started/installation.md)。
 
-单模块的 1.x、2.0 和 2.1 构建早于 1.0.0。请从第一个适用的步骤开始。
+早期单模块的 1.x 版本，以及 2.0 和 2.1 开发版，都早于 1.0.0。请从适用于你的第一步开始。
 
-1. 对于 LGUI、LexUI 或早期 1.x 构建，请阅读[打开项目之前](#1-before-you-open-the-project)。各编号章节涵盖重定向、资产以及[自定义 C++](#6-c-of-your-own)。
-2. 对于 2.0 开发版，请按照[从 2.0 到 2.1](#from-20-to-21)操作。
-3. 对于 2.1 开发版，请按照[从 2.1 到 1.0.0](#from-21-to-100)操作。在临时重定向仍然存在时，重新保存仍使用旧类名的资产。
-4. 然后继续处理下面的 1.1.0 变更。完整历史请参见[变更日志](../changelog/index.md)。
+1. 使用 LGUI、LexUI 或早期 1.x 版本时，请先阅读[打开项目前的准备工作](#1-before-you-open-the-project)。下文的编号章节介绍了重定向、资产和[自定义 C++ 代码](#6-c-of-your-own)的处理方法。
+2. 使用 2.0 开发版时，请按[从 2.0 到 2.1](#from-20-to-21)操作。
+3. 使用 2.1 开发版时，请按[从 2.1 到 1.0.0](#from-21-to-100)操作。在临时重定向生效期间，重新保存仍然使用旧类名的资产。
+4. 继续检查下文列出的 1.1.0 变化。完整历史见[更新日志](../changelog/index.md)。
 
 <a id="from-100-to-110"></a>
 
@@ -17,15 +17,15 @@
 
 <a id="from-100-to-the-next-release"></a>
 
-### 检查绑定与行赋值
+### 检查绑定和行赋值
 
-用 1.0.0 保存的资产可以直接打开。重新构建插件并重新编译受影响的蓝图后，请检查 C++ setter 是否广播 FieldNotify 变更。在[升级指南](upgrading.md#from-100-to-110)中，你还可以检查脚本、属性补间和文本设置。
+使用 1.0.0 保存的资产可以直接打开。重新构建插件并重新编译受影响的蓝图后，检查 C++ 设置函数能否广播 FieldNotify 变更。脚本、属性补间和文字设置的注意事项见[升级指南](upgrading.md#from-100-to-110)。
 
-固定尺寸回收视图中的大幅跳转会跳过从未进入视口的行的赋值。如果这些赋值有副作用，请将其移出行回调，或使用 `DreamGUI.Scroll.SkipUnseenLines 0`。循环视图仍会逐行步进。
+固定尺寸的复用视图大幅跳转时，会跳过从未进入视口的行。如果行赋值还会引发其他操作，请把这些操作移出行回调，或使用 `DreamGUI.Scroll.SkipUnseenLines 0`。循环视图仍逐行遍历。
 
 <a id="test-controls-and-input-on-each-device"></a>
 
-### 在每台设备上测试控件与输入
+### 逐种设备测试控件和输入
 
 - **Multi 模式下的列表、瓦片或树形视图像 SListView 那样选择行。** 以前普通点击选中该行并保留已选中的每一行，再次点击则取消选中；现在普通点击只选中该行。添加或取消一行用 Ctrl+点击（Mac 上是 Cmd），Shift+点击添加从锚点到被点击行之间的所有行，在有焦点的行上按 Shift 或 Ctrl 加方向键会从该行扩展选择，Ctrl+A 选中每一行。手指轻点仍会像以前那样添加其所在行，但再次轻点已选中的行不再取消选中。手柄在某一行上的确认等同于普通点击，因此一个靠逐一确认来让玩家多选行的手柄界面现在只能选中一行；这样的界面需要自己维护集合 —— 在 `OnItemClicked` 中切换，用 `SetSelectedIndices` 恢复 —— 或者用自己的手柄按键提供 Ctrl 的含义。`SetItemSelection` 及其他选择调用未变，因此构建选择的代码不受影响。
 - **获得焦点的旋转框保留方向键。** 上、右增加，下、左减少，每次按压都是一次提交（`OnValueCommitted`）。以前方向键会把焦点移到旁边的控件上；现在玩家像在 UMG 中一样用 Tab、十字键或摇杆离开旋转框。旋转框会在任何动作绑定之前收到方向键，因此当旋转框获得焦点时，绑定在方向键上的动作不再触发。 StepSize 为零时方向键仍然步进（按 SSpinBox 的默认步长）；步进面则和以前一样不步进。
@@ -261,7 +261,7 @@ UI 管理器不会在专用服务器的世界中启动，包含 play-in-editor �
 git clone --branch v1.1.0 https://github.com/TypeDreamMoon/DreamGUI.git Plugins/DreamGUI
 ```
 
-插件会启用 `EnhancedInput`、`Niagara` 和 `SQLiteCore`。`DreamLoc` 是可选的。有关引擎要求和输入设置，请参见[安装](../getting-started/installation.md)。
+插件会启用 `EnhancedInput`、`Niagara` 和 `SQLiteCore`。`DreamLoc` 可选。引擎要求和输入设置见[安装指南](../getting-started/installation.md)。
 
 <a id="3-what-the-redirects-carry"></a>
 

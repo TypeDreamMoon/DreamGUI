@@ -187,7 +187,7 @@ Player Label
 
 **注意：**
 
-  此插件所衍生的预制体资产模型已经不存在了，连同`SavePrefab`、`Apply`、`ClearLoadedPrefab`和 *Save on Apply* 一起。自 1.0.0 起，DreamGUI 不附带任何重定向。在打开以旧类名保存的资产之前，请安装临时的 2.1.0 重定向，并遵循[重新保存步骤](../guides/migration.md)。
+  插件已移除上游使用的预制体资产模型，以及 `SavePrefab`、`Apply`、`ClearLoadedPrefab` 和 *Save on Apply*。自 1.0.0 起，DreamGUI 不再自带重定向。打开使用旧类名保存的资产前，请先临时加入 2.1.0 的重定向配置，再按[重存步骤](../guides/migration.md)操作。
 
 <a id="dui-a-blueprints-source-file"></a>
 

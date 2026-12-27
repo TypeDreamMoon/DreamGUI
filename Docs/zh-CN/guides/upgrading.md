@@ -1,18 +1,18 @@
 ---
 title: 升级到 DreamGUI 1.1.0
-description: 从 1.0.0 升到 1.1.0，检查输入、文本、绑定和列表行为，或把项目从更早的开发版迁移过来。
+description: 介绍如何从 1.0.0 升级到 1.1.0，检查输入、文字、绑定和列表行为，也说明如何从更早的开发版本逐步升级。
 ---
 
-先确定最后一次保存你的资源的版本。单模块的 1.x、2.0.0 和 2.1.0 版本都早于第一个公开版本 **1.0.0**。描述文件里的整数 `Version` 从 2.1.0 的 3 涨到 1.0.0 的 100 和 1.1.0 的 110。
+先确认上次保存资产所用的版本。早期单模块的 1.x 版本以及 2.0.0 和 2.1.0 都早于首个公开版本 **1.0.0**。插件描述文件中的整数 `Version` 在 2.1.0 时是 3，在 1.0.0 时是 100，到 1.1.0 时为 110。
 
-| 起点 | 要读什么 |
+| 当前版本 | 阅读顺序 |
 | --- | --- |
 | 1.0.0 | [从 1.0.0 到 1.1.0](#from-100-to-110) |
-| 2.1.0 (`3049561a`) | [从 2.1 到 1.0.0](#from-21-to-100)，然后走 1.1.0 的步骤 |
-| 2.0.0 (`2416e3f8`) | [从 2.0 到 2.1](#from-20-to-21)，然后走 2.1.0 和 1.0.0 的步骤 |
-| LGUI、LexUI 或单模块 1.x 版本 | 打开项目之前先看[迁移](migration.md)。 |
+| 2.1.0 (`3049561a`) | 先读[从 2.1 到 1.0.0](#from-21-to-100)，再完成升级到 1.1.0 的步骤 |
+| 2.0.0 (`2416e3f8`) | 先读[从 2.0 到 2.1](#from-20-to-21)，再依次完成从 2.1.0 和 1.0.0 升级的步骤 |
+| LGUI、LexUI 或单模块的 1.x 开发版 | 打开项目前先读[迁移指南](migration.md)。 |
 
-新工具见 [1.1.0 发行说明](../changelog/1.1.0.md)，完整历史见[更新日志](../changelog/index.md)。
+新版工具见 [1.1.0 发行说明](../changelog/1.1.0.md)，完整历史见[更新日志](../changelog/index.md)。
 
 <a id="from-100-to-110"></a>
 
@@ -22,17 +22,17 @@ description: 从 1.0.0 升到 1.1.0，检查输入、文本、绑定和列表行
 
 ### 重新构建项目
 
-1. 把每个控件蓝图及其 `.dui` 源文件一起放在版本控制中。关闭编辑器，把插件更新到 `v1.1.0`，重新生成项目文件并重新构建编辑器目标。在 1.0.0 中保存的资源保留原有名称，不需要重定向表。
-2. 检查[源目录](../getting-started/project-layout.md#the-old-dui-folder)。在默认设置下，只有 `DUI/` 的项目可以继续使用它。当两个文件夹都存在时，只读取 `DreamSource/UI/`。把源文件一起移动并保持相对路径。
-3. 重新编译受影响的蓝图，然后用项目支持的每种输入设备各测试一个界面。新的 `viewmodels` 块、成员路径、`+=` 和 `=` 可以与原有语法并用。
+1. 把每个控件蓝图和它的 `.dui` 源文件一起纳入版本控制。关闭编辑器，将插件更新到 `v1.1.0`，重新生成项目文件并重新编译编辑器目标。用 1.0.0 保存的资产保留原名，无需重定向表。
+2. 检查[源目录](../getting-started/project-layout.md#the-old-dui-folder)。默认设置下，项目如果只有 `DUI/`，可以继续使用。两个目录同时存在时，只读取 `DreamSource/UI/`。迁移时一并移动源文件，保持相对路径不变。
+3. 重新编译受影响的蓝图，再用项目支持的每种输入设备测试同一个界面。新增的 `viewmodels` 块、成员路径、`+=` 和 `=` 与旧语法可以并用。
 
 <a id="check-interaction-text-and-animation"></a>
 
-### 检查交互、文本和动画
+### 检查交互、文字和动画
 
-- **菜单关闭与触摸。** 外部按下可能关闭菜单或下拉框，并激活其下方的控件。启用 `bMenusConsumeOutsideClick` 可以吞掉这次按下。手指现在会滚动可拖拽列表。把 `FingerDrag` 设为 `PickUpRow` 以进行行拖拽。使用[迁移示例](migration.md#from-100-to-110) 检查手柄选择和分屏摆放。
-- **固定尺寸回收视图中的大跨度跳转。** 跳转可能跳过那些从未变为可见的行的赋值。如果你的回调依赖每个中间项，请设置 `DreamGUI.Scroll.SkipUnseenLines 0`。循环视图仍会遍历每一行。参见[控件](../controls/index.md)。
-- **文本的首次绘制。** 在异步光栅化下，**Immediate Glyph Preview** 会先为可见文本绘制一版，同时工作线程细化字形。有意为之的打字机效果请留在你的动画里。在调整同步工作预算之前，先检查[字体设置](fonts-and-packaging.md)。
+- **关闭菜单和触摸操作**　按下菜单或下拉列表外的区域可能会关闭弹层并激活下方控件。启用 `bMenusConsumeOutsideClick` 可拦截此次操作。手指现在默认滚动可拖动的列表。要拖动行，请将 `FingerDrag` 设为 `PickUpRow`。可参照[迁移示例](migration.md#from-100-to-110)检查手柄选择和分屏定位。
+- **固定尺寸复用视图的大幅跳转**　始终不可见的行可能会跳过赋值。如果回调依赖每个中间项，请设置 `DreamGUI.Scroll.SkipUnseenLines 0`。循环视图仍逐行遍历。详见[控件库](../controls/index.md)。
+- **文字首次绘制**　异步栅格化时，**Immediate Glyph Preview** 让可见文字先显示出来，再由后台线程细化字形。需要打字机效果时，请显式设置动画。调整同步工作预算前，先检查[字体设置](fonts-and-packaging.md)。
 - **只读 FieldNotify 变量的绑定不再每帧读。** 一个 Blueprint 重新编译之后，它的这类绑定改为订阅变量，变量宣布变化时才更新。C++ 里给 FieldNotify 变量赋值却不广播的代码，以前靠每帧轮询看起来也能工作，现在显示的值不会再跟着变。改用 `DREAM_VM_SET` 或 `BroadcastFieldValueChanged`；找不出是哪一个时， `DreamUI.Binding.ForcePoll 1` 把轮询找回来，`DreamUI.Binding.Dump` 列出每个绑定是怎么驱动的（见[绑定什么时候更新](../language/bindings.md#bindings-and-routes)）。
 - **Create Dream Widget Of Class 不在蓝图菜单里，也不在 Python 里了。** 已经调用它的图照常编译，新图用 Create Dream Widget 节点。调用 `create_dream_widget_of_class` 的编辑器脚本要换成别的调用，比如 `add_widget_of_class_to_viewport`，或者自己从 C++ 暴露的函数。
 - **调色板的分类改了名。** 扩展代码里拿 `FDreamUIControlDescriptor::Category` 和 "Controls"、"Post Process"、"Extensions" 或旧分类名比较的，改用 `DreamUIPaletteCategory` 里的名字。注册键没变，收藏不受影响。

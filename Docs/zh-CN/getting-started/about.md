@@ -79,7 +79,7 @@ DreamGUI 是 Lex Liu 的 [LGUI / LexUI](https://github.com/liufei2008/LGUI) 的�
 - **输入**，按玩家分开。每个本地玩家都有自己的指针、焦点和文本目标，所以分屏的第二个玩家可以自行悬停、聚焦和输入；鼠标、手指和脚本指针各有自己的 id 区间，不再共用一个 id。一个可选的 Slate 输入源在视口之前接收输入，所以 UI 在引擎的 UI-only 输入模式下仍能工作。
 - **渲染。** 画布只遍历那些要求改变的控件，几何发生变化的分段就地打补丁而不是重建，并通过渲染线程代理回答其材质的参数，而不是每次绘制调用一个材质实例。渲染目标画布由它自己的渲染命令绘制，所以无论是否有东西在渲染它的世界，它都会更新。各屏幕效果共用一种在渲染图纹理上读取、裁剪和写回屏幕的方式。
 
-另外两处结构性变化：上游的 prefab 资产模型没有了，连同 `SavePrefab`、`Apply`、`ClearLoadedPrefab` 和 *Save on Apply*——一棵 UI 树现在是一个类（见 [控件蓝图](../concepts/widget-blueprints.md)）；自动化套件也是插件的一部分（见 [测试](../tools/tests.md)）。自 1.0.0 起，插件不附带重定向。以旧类名保存的资产需在项目配置中安装 2.1.0 重定向块后重存一次。参见 [迁移](../guides/migration.md)。
+还有两项结构调整。上游的预制体资产模型及 `SavePrefab`、`Apply`、`ClearLoadedPrefab` 和 *Save on Apply* 已移除，界面树现在是一个类，详见[控件蓝图](../concepts/widget-blueprints.md)。插件还自带[自动化测试套件](../tools/tests.md)。自 1.0.0 起，插件不再自带重定向。使用旧类名保存的资产，需要先在项目配置中临时加入 2.1.0 的重定向，再重新保存一次。详见[迁移指南](../guides/migration.md)。
 
 <a id="credits-and-license"></a>
 
