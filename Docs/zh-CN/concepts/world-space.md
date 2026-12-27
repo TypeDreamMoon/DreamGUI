@@ -120,6 +120,12 @@ UDreamUIBPLibrary::AttachWidgetToSceneComponent(Panel, GetRootComponent());
 
 对于控件蓝图类，给 Actor 添加一个 `UDreamWorldWidgetComponent` 并调用 `SetWidgetClass` 更省事：尺寸、轴心、后端和通道都由该组件负责。
 
+<a id="place-several-interactive-zones-on-one-actor"></a>
+
+## 在一个 Actor 上放置多个交互区域
+
+当多个独立按钮或控件蓝图属于同一个对象时，请使用[交互区域](../guides/spatial-interaction.md)。[3D Designer](../tools/spatial-designer.md)在关卡实例上编辑该组件。为移动目标选择一个[锚点](../guides/spatial-anchors.md)，或在曲线或曲面上[排列一组](../guides/spatial-layouts.md)。对于围绕屏幕保留部分移动的标注，将目标投影到视图中，并将其提供给[标注求解器](../guides/spatial-callouts.md)。
+
 <a id="inspecting-an-object-in-the-level"></a>
 
 ## 检查关卡中的对象

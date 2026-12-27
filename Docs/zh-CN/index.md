@@ -60,6 +60,12 @@ Widget Root {
   - [核心概念](concepts/widgets.md) — 控件、画布、世界空间、控件蓝图、布局、文本、渲染、输入、动画。
   - [.dui 语言](language/overview.md) — 节点与值、插槽与组件、样式、use、组件、视图模型、绑定、if 与 for、rows、时间轴、写回。
   - [控件库](controls/index.md) — 按钮、开关、滑条、列表、对话框、标签页……以及样式表和与 UMG 的逐项对照。
+  - [Spatial UI](guides/spatial-interaction.md) — 将交互区域附加到对象上，并在 [3D Designer](tools/spatial-designer.md) 中编辑它们。
+  - [DreamGUI Profiler](tools/profiler-panel.md) — 录制一次交互并检查各个帧。
+  - [Visual states](language/visual-states.md) 和 [Motion](concepts/motion.md) 让组件能够响应数据并在不同布局之间切换。
+  - [Component Studio](tools/component-studio.md) 可预览并比较两个实例。[Runtime Inspector](tools/runtime-inspector.md) 跟踪实时输入和绑定更新。
+  - [Smart World](guides/smart-world.md) 根据距离和交互调整大量标记。
+  - [Design import](tools/design-import.md) 引入 Figma 和 PSD 源文件。[Multilingual text](guides/text-production.md) 检查标签并准备字形包。
   - [工具](tools/designer.md) — 设计器、VS Code 扩展、调试命令、测试套件、基准测试、脚本、AI 代理以及 DreamMCP 端点。
   - [迁移与升级](guides/migration.md) — 从 LGUI、LexUI 或早期构建迁过来，以及开发版之间的升级。
   - [网络与多人游戏](guides/networking.md) — UI 仅在本地玩家可见之处：专用服务器与监听服务器、编辑器中运行（PIE）的网络模式，以及服务器世界给出的警告。

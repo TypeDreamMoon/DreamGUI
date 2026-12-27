@@ -250,6 +250,12 @@
 
 [阅读本节](write-back.md#where-the-text-lives-udreamuidocument)。
 
+<a id="visual-states"></a>
+
+## 视觉状态
+
+[构建状态组并预览过渡](visual-states.md)。
+
 <a id="diagnostics"></a>
 
 ## 诊断

@@ -75,7 +75,9 @@ Widget Panel {
 - **回退字面。** `Fallbacks` 中的每一项（`FDreamUIFontFallback`）都有 `Font`、`Ranges`（码点）、`Cultures`（适用的语言）、一个 `Scale` 和 `bPreferOverPrimary`。旧的 `FallbackFontArray` 在加载时会转成使用默认设置的 `Fallbacks` 项。中文文化名会被补回书写体系（`zh-Hans`、`zh-Hant`），因此针对它们编写的回退在打包后的游戏中也能匹配。
 - **没有任何字型包含的字符。** 当某个字符既不在字体自身的字型中，也不在其任何回退项中时，DreamGUI 会针对该字体记录一次警告，并指出码点（`has no glyph for U+4E2D`），文本会在对应位置显示一个方框或不显示任何内容。请为文本指定一个覆盖该字符的字体，或为该字体添加一个回退项。默认字体通过 `/DreamGUI/DefaultFont_DistanceField_CJK` 覆盖中文、日文和韩文；而你自己仅覆盖拉丁字符的字体则不会，这通常是该警告的常见原因。
 - **轮廓重叠。** 一个字形若由相互交叠的独立笔画绘制而成——可变字体绘制其字形的方式，以及从可变字体切出的静态实例在未移除重叠时保留这些笔画的方式——在笔画交叉处的距离场中可能出现缺口或接缝；一条自身回绕的轮廓可能整块丢失。它的轮廓是正确的，FreeType 填充它也是正确的；无法跟随它的是场生成器。DreamGUI 会测量它光栅化的每个字形的重叠，并对每个字体警告一次，指出第一个这样的字形及其文件（引擎自带的字体，例如默认 CJK 回退字体，只在日志中说明）。从文件中移除重叠并改用该文件：先 `pip install fonttools skia-pathops`，再 `python -c "from fontTools.ttLib import TTFont; from fontTools.ttLib.removeOverlaps import removeOverlaps; f = TTFont('in.ttf'); removeOverlaps(f); f.save('out.ttf')"`，或用 `fonttools varLib.instancer --remove-overlaps` 切出实例。
-- **新字形由工作线程生成。** 启用 `bAsyncGlyphRasterization`（默认开启）时，尚未加入图集的轮廓字形会按实际步进进行布局，并在工作线程生成后绘制。一帧仍会在游戏线程上生成一些这样的字形，以便短标签能完整显示：最多 `AsyncGlyphSyncBudgetPerFrame`（24）个，并且只有当它花在这些字形上的时间加上最近一个字形耗费的时间保持在 `AsyncGlyphSyncBudgetMs`（2 ms）以内时才会生成。一个拉丁字母只耗费不到一毫秒，而一个 CJK 距离场要耗费几毫秒，因此在一页全新的中文文本上，生成一两个字形后，时间就会成为限制。小字号覆盖字形有自己的数量上限，`CoverageGlyphSyncBudgetPerFrame`（48）。
+- **冷标签会在首帧绘制。** 默认情况下，如果高质量距离场仍在排队，`UDreamText` 会用一个快速单通道距离场填充每个新轮廓字形的最终图集单元格。工作线程会替换该单元格中的像素。步进、基线、UV、字符编号和换行保持不变。随着最终距离场的到达，拐角和效果可能会变得更清晰。显示所需的彩色 emoji 会在首次使用时解码。
+- **生成预算。** 启用 `bAsyncGlyphRasterization` 后，桌面构建最多在游戏线程上生成 `AsyncGlyphSyncBudgetPerFrame` (24) 个完整距离场，且受 `AsyncGlyphSyncBudgetMs` (2 ms) 限制。Android 和 Quest 使用 `AndroidAsyncGlyphSyncBudgetPerFrame` (0)。小字号覆盖有自己的限额 `CoverageGlyphSyncBudgetPerFrame` (48)。这些上限不会限制首次绘制预览所花费的时间。
+- **选择延迟还是开销。** 在 *Project Settings → Plugins → DreamUI → Text* 中，关闭 **Immediate Glyph Preview**，以预留步进并将实际绘制重新推迟给工作线程。这可以降低打开包含大量不同字符的页面的开销。改为关闭 **Async Glyph Rasterization** 则会同步构建完整距离场。独立的字形查询和测量查询仍可能返回待处理字形。其调用方可以在不绘制的情况下预取。显式的字符动画仍会控制其字母出现的时间。
 - **彩色 emoji**：CBDT/CBLC、sbix 和 COLRv0；`bPreferColorEmoji` 默认开。阴影、描边和长阴影修改器给彩色 emoji 做的拷贝是剪影。
 
 怎么随游戏发出字体文件、彩色 emoji 字体和 ICU 数据，见[字体与打包](../guides/fonts-and-packaging.md)。
@@ -156,6 +158,12 @@ UDreamTextPaintLibrary::PlayShimmer(Title, 1.2f, 0.0f, -1);   // 1.2 s a pass, u
 主动要求增量布局的文本（正在被输入的文本框），或长文本（256 个元素以上）在连续两次布局中内容都发生变化时，会保留上次布局找到的结果，只重新布局编辑触及的部分：在长段落里，只有编辑点周围的一个窗口被重新整形和测量，再拼回其余部分；显示列表也在原处编辑，而不是整个重写。以前整形过的词——字面、字号、书写系统、方向、语言和特性都相同——会从整形缓存中取用，不再重新整形。
 
 增量布局和同一文本的全新布局，结果逐个元素完全相同；下面的开关只是拿时间做交换。编辑落在以标点、数字或 emoji 开头的长段落开头附近，或者紧跟在行内图片之后时，按整段的方式整形。
+
+短计数器以及数字不断变化的行也可以保留单行的位置。在连续编辑数字后，几何缓存会使用当前字体和语言对新字符串进行塑形。仅当间距、字形簇和位置仍然一致时，它才会替换发生变化的字形。绘制器会获得新的行标记，使选择、着色、覆盖和逐字符效果使用当前数字。
+
+这适用于长度不超过 128 个字符的纯可打印 ASCII 标签，且字符数相同，只有十进制数字发生变化。该行必须使用一种常规主字体，且字母间距为零。字体度量、图集、宽度或换行发生变化，存在待处理字形，或步进不同，都会使该标签走正常布局流程。显式增量的编辑字段会保留其自身的布局状态。
+
+要比较这两条路径，请在运行相同更新之前将 `DreamGUI.Text.IncrementalLayout` 设为 0。在开发构建中，`DreamGUI.Text.VerifyIncremental 1` 会将复用的行与全新布局进行比较。`FDreamTextLayoutEngine::GetStats().DigitEditsReused` 会统计成功替换的次数。
 
 <a id="console-variables"></a>
 

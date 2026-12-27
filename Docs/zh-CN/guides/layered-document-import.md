@@ -11,13 +11,13 @@ description: 把 .psd 或 .psb 变成 DreamUI 控件——一个 .dui 加它用�
 
 ## 怎么导入
 
-- **内容浏览器**：右键文件夹，**DreamGUI > Import Layered Document as DreamUI Widget...**，选一个或几个文件。通知里说导入了什么、没导入什么；完整报告在输出日志里。
+- **内容浏览器：**右键单击文件夹，**DreamGUI > Import Figma or PSD as DreamUI Widget…**，选择一个或多个文件。通知会说明导入了什么、未导入什么；完整报告在输出日志中。
 - **内容浏览器的 Import**（或拖进浏览器）照引擎一贯的做法把 `.psd` 导成贴图。在 **项目设置 > Plugins > DreamGUI Layered Document Import** 里打开 *Handle Content Browser Import*，它就改为导成 DreamUI 控件。
 - **Commandlet**，给脚本和持续集成用：
 
   ```
   UnrealEditor-Cmd.exe <project> -run=DreamPsdImport -Psd=<file> [-Folder=/Game/UI] [-Name=<name>] [-Dui=<file>]
-      [-NoBlueprint] [-NoSave] [-DryRun] [-Dump] [-Report=<file>]
+      [-NoBlueprint] [-NoSave] [-DryRun] [-Dump] [-Report=<file>] [-KeepLocal | -TakeDesign]
   ```
 
   `-Dump` 打印读取器眼中的文档（每个图层、它的种类、数据块和蒙版），不导入。`-DryRun` 只做映射并报告会写什么，什么都不写。导入成功时退出码为 0。`-run=DreamPsdImport -WriteSample=<file>` 写出一份小的示例文档，用到导入器映射的各项功能（整体淡出的组、带描边的圆角面板、文字、剪贴、九宫格 `@Button`、带蒙版的图片、滤色混合的光晕、调整图层和投影），可以拿来试。
@@ -91,9 +91,9 @@ description: 把 .psd 或 .psb 变成 DreamUI 控件——一个 .dui 加它用�
 
 ## 再次导入
 
-右键蓝图选 **Reimport Layered Document**，或把同一个文件再导入到同一个文件夹。再次导入不会写新的 `.dui`，而是编辑它上次写的那个，用的是设计器写回所用的同一个文本补丁器，所以文件的格式、注释和你加的一切都保留。
+再次导入不会写入新的`.dui`，而是编辑它上次写入的那个文件，使用的是设计器写回所用的同一个文本补丁器，因此文件会保留其格式、注释以及你添加的一切内容。
 
-id 以 `_psd<n>` 结尾的节点由图层 *n* 生成（图层 id 在文档里改名、换叠放顺序都不变）。再次导入时：
+id 以`_psd<n>`结尾的节点由图层 *n* 生成（其图层 id 在文档中重命名和重新叠放后仍会保留）。接受前请审阅[三向预览和冲突选项](../tools/design-import.md#reimport-and-resolve-conflicts)。使用`-KeepLocal`来保留对生成值的编辑和本地删除。默认情况下，脚本化 PSD 再次导入会使用设计值。采用此策略时，适用以下规则。
 
 - 图层没了，它的节点也删掉。你嵌在那个节点里的东西先移到它的父节点，并列出。
 - 图层改名后，它的节点也会用 `(was: OldId)` 改名，因此图表引用、绑定和动画轨道都会跟着它走。
@@ -103,13 +103,19 @@ id 以 `_psd<n>` 结尾的节点由图层 *n* 生成（图层 id 在文档里改
 - 根节点的位置只在第一次导入时写，屏幕可以按需要给根节点设锚点。
 - 上次生成、这次不用的贴图会列出来，留给你删。
 
+<a id="editable-effects"></a>
+
+## 可编辑效果
+
+对于受支持的效果，导入器会构建[图层样式](../concepts/layer-styles.md)。包括阴影、发光、颜色和渐变叠加、光泽、纯色或渐变描边以及无纹理的斜面。当 PSD 使用自定义混合、等高线或全局光照时，请检查预览。
+
 <a id="not-imported-yet"></a>
 
 ## 暂未导入
 
 已从文档读出并在导入报告里列出，但还没变成 DreamGUI 功能：
 
-- **图层样式**（投影、内阴影、内外发光、斜面和浮雕、光泽、颜色/渐变/图案叠加、描边）。图层照常导入，不带样式。
+- **基于图案的效果和带纹理的斜面。**报告会列出每个受影响图层上跳过的效果。
 - **调整图层**（色阶、曲线、色相/饱和度、亮度/对比度、色彩平衡、黑白、照片滤镜、通道混合器、渐变映射、曝光度、自然饱和度、反相、色调分离、阈值）。不生成节点。
 - **文字变形**。变形的文字导成它像素的图片。
 

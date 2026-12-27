@@ -55,6 +55,9 @@ WidgetTree 是 Transient 的：类模板绝不能携带已展开的子树，否�
 | `APawn* GetOwningPlayerPawn()` | pure | Get Owning Player Pawn |
 | `FBox2D GetScreenSpaceRect()` | pure | 此控件在屏幕上落于何处，在根画布的空间中——UMG 的 GetCachedGeometry / GetPaintSpaceGeometry 的绝对部分。当控件不在画布下时为零尺寸。 |
 | `UObject* GetViewModel(FName Name)` | pure | `viewmodels` 条目 Name 当前所持有的内容；当它为空或不存在该条目时为 null。 |
+| `FName GetVisualState(FName Group)` | pure | 目标状态，包括在转换被中断期间。 |
+| `TArray<FName> GetVisualStateGroups()` | pure | 获取视觉状态组 |
+| `TArray<FName> GetVisualStates(FName Group)` | pure | 获取视觉状态 |
 | `bool GetWantsTick()` | pure | Get Wants Tick |
 | `UDreamWidget* GetWidgetFromName(FName InVariableName)` | pure | 此实例内该变量名称的控件——UMG 的 GetWidgetFromName。 |
 | `TArray<UDreamWidget*> GetWidgetsByTag(FName InTag)` | pure | 此控件自身内容中所有带有 InTag 的控件（UDreamWidget::Tags，在 .dui 中为 `@tag`），父级先于子级，同级按顺序。 |
@@ -68,6 +71,7 @@ WidgetTree 是 Transient 的：类模板绝不能携带已展开的子树，否�
 | `bool IsDesignTime()` | pure | 在设计器预览中为 True，在 PIE 和烘焙游戏中为 false——UMG 的 IsDesignTime。 |
 | `bool IsInitialized()` | pure | Is Initialized |
 | `bool IsListeningForInputAction(FDreamUIActionHandle InHandle)` | pure | Is Listening for Input Action |
+| `bool IsVisualStateTransitioning(FName Group)` | pure | 视觉状态是否正在转换 |
 | `void K2_AddFieldValueChangedDelegate(FFieldNotificationId FieldId, FFieldValueChangedDynamicDelegate Delegate)` | callable | Add Field Value Changed Delegate |
 | `void K2_BroadcastFieldValueChanged(FFieldNotificationId FieldId)` | callable | 告诉所有监听者某个字段已更改——UMG 的 K2_BroadcastFieldValueChanged。 |
 | `TArray<FName> K2_GetDeclaredSlotNames()` | pure | 此实例声明的命名插槽，按其类声明它们的顺序排列。 |
@@ -137,6 +141,7 @@ WidgetTree 是 Transient 的：类模板绝不能携带已展开的子树，否�
 | `void SetPlaybackSpeed(FDreamUIAnimationHandle Handle, float PlaybackSpeed)` | callable | 设置播放速度 |
 | `void SetPositionInViewport(FVector2D InPosition)` | callable | UMG 的 SetPositionInViewport，以及与之配套的另外三个方法。 |
 | `bool SetViewModel(FName Name, UObject* ViewModel)` | callable | 将此控件 `viewmodels` 条目 Name 所持有的对象交给它——这适用于无法看到蓝图类变量的代码（C++、UnrealSharp）中宿主所做的操作。该对象必须是该条目类的对象；它会被写入该条目的变量并广播该字段，因此所有通过它读取的绑定都会重新读取。为空则清除该条目。当此类没有该条目或对象属于其他类时，返回 False，并在日志中给出警告。 |
+| `bool SetVisualState(FName Group, FName State, bool bAnimate)` | callable | 切换指定名称的组。对于未知的组或状态返回 false。 |
 | `void SetWantsTick(bool Value)` | callable | 启用或禁用此控件的逐帧 OnTick。在任何时候都是安全的，包括从 OnInitialized 中调用。 |
 | `void StopAllAnimations()` | callable | 此控件自身内容中每个组件上的所有动画，不包括嵌套实例。 |
 | `void StopAnimation(FDreamUIAnimationHandle Handle)` | callable | 让实例在其当前位置结束。其 Finished 委托会触发，与自然结束相同。 |
