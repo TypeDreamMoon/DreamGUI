@@ -2,9 +2,11 @@
 
 The canonical English content is organized by topic. Use the links below.
 
-## From 1.0.0 to the next release
+<a id="from-100-to-the-next-release"></a>
 
-[Read this section](guides/migration.md#from-100-to-the-next-release).
+## From 1.0.0 to 1.1.0
+
+[Read this section](guides/migration.md#from-100-to-110) or follow the [upgrade checklist](guides/upgrading.md#from-100-to-110).
 
 ## From 2.1 to 1.0.0
 

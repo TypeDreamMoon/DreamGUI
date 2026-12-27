@@ -1,26 +1,47 @@
 ---
-title: Upgrading from the development builds
-description: What to know when a project on the 2.1 or 2.0 development build moves to 1.0.0 — what can look different, which defaults moved, which switches put the old behaviour back, and what your own C++ has to change; and what to watch for when following main past 1.0.0.
+title: Upgrading to DreamGUI 1.1.0
+description: Move from 1.0.0 to 1.1.0, check input, text, bindings and list behaviour, or bring a project forward from an earlier development build.
 ---
 
-1.0.0 is the first public release. Before it, the fork's development builds were numbered the single-module 1.x, then
-2.0.0 and 2.1.0 (commits `2416e3f8` and `3049561a` on `main`). Public numbering starts again at 1.0.0, so a 2.0 or a 2.1 on this page
-is a development build and **older than 1.0.0**. The descriptor's integer `Version` keeps rising — 3 for 2.1.0, 100 for
-1.0.0 — so the engine never takes 1.0.0 for the older of the two.
+Start with the version that last saved your assets. The single-module 1.x, 2.0.0 and 2.1.0 builds predate
+**1.0.0**, the first public release. The descriptor’s integer `Version` went from 3 in 2.1.0 to 100 in 1.0.0
+and 110 in 1.1.0.
 
-- On **1.0.0**, following `main`: read [From 1.0.0 to the next version](#from-100-to-the-next-version).
-- On **2.1**: read [From 2.1 to 1.0.0](#from-21-to-100).
-- On **2.0**: read [From 2.0 to 2.1](#from-20-to-21) first, then From 2.1 to 1.0.0.
-- Coming from LGUI, LexUI or the single-module 1.x builds: go through [Migration](migration.md) first,
-  then read this page top to bottom.
+| Starting point | What to read |
+| --- | --- |
+| 1.0.0 | [From 1.0.0 to 1.1.0](#from-100-to-110) |
+| 2.1.0 (`3049561a`) | [From 2.1 to 1.0.0](#from-21-to-100), then the 1.1.0 steps |
+| 2.0.0 (`2416e3f8`) | [From 2.0 to 2.1](#from-20-to-21), then the 2.1.0 and 1.0.0 steps |
+| LGUI, LexUI or the single-module 1.x builds | Start with [Migration](migration.md) before opening the project. |
 
-What each version added is in the [changelog](../changelog/index.md).
+See the [1.1.0 release notes](../changelog/1.1.0.md) for the new tools and the [changelog](../changelog/index.md)
+for the full history.
 
-## From 1.0.0 to the next version
+<a id="from-100-to-the-next-version"></a>
 
-What is on `main` after 1.0.0 (not yet released) renames nothing: assets saved by 1.0.0 load as they are, and `.dui`
-files compile as they did — `viewmodels`, member paths, `+=` and `=` are new syntax beside the old. Watch for these:
+## From 1.0.0 to 1.1.0
 
+1. Keep each widget Blueprint and its `.dui` source together in version control. Close the editor, update the
+   plugin to `v1.1.0`, regenerate the project files and rebuild the editor target. Assets saved in 1.0.0 keep
+   their names and need no redirect table.
+2. Check the [source directory](../getting-started/project-layout.md#the-old-dui-folder). With the default
+   settings, a project that has only `DUI/` can keep using it. When both folders exist, only `DreamSource/UI/`
+   is read. Move the sources together and preserve relative paths.
+3. Recompile affected Blueprints, then test one screen with each input device your project supports. The new
+   `viewmodels` block, member paths, `+=` and `=` work alongside the earlier syntax.
+
+Check the following behaviours in your own project.
+
+- **Menu dismissal and touch.** An outside press can close a menu or dropdown and activate the control below.
+  Enable `bMenusConsumeOutsideClick` to consume it. A finger now scrolls a draggable list. Set `FingerDrag` to
+  `PickUpRow` for row dragging. Check gamepad selection and split-screen placement using the
+  [migration examples](migration.md#from-100-to-110).
+- **Long jumps in fixed-size recycling views.** A jump can skip assignments for rows that never become visible.
+  Set `DreamGUI.Scroll.SkipUnseenLines 0` if your callbacks depend on every intermediate item. Looping views
+  still visit each line. See [Controls](../controls/index.md).
+- **First draw of text.** With asynchronous rasterization, **Immediate Glyph Preview** gives visible text a
+  first pass while the worker refines the glyphs. Keep deliberate typewriter effects in your animation.
+  Check the [font settings](fonts-and-packaging.md) before tuning the synchronous work budget.
 - **A binding that reads only FieldNotify variables is no longer read every frame.** Once a Blueprint is recompiled,
   such bindings subscribe to their variables and update when they announce a change. C++ that assigns a FieldNotify
   variable without broadcasting it looked as if it worked while the poll covered it, and the value shown no longer
