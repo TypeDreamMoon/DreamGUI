@@ -1,16 +1,16 @@
-#dreamdocs-align 1	source=Docs/guides/migration.md	rev=429c4a37a0c2	model=deepseek-v4.1-flash	page=747c58b886fe
+#dreamdocs-align 1	source=Docs/guides/migration.md	rev=0a4f0353eda7	model=deepseek-v4.1-flash	page=747c58b886fe
 h1	6b1ff2f4b5af	adcc29fe	m
-p	dea8efeacdfa	78fea12b	m
-p	0310376141b2	dffa76f3	m
-li	2b2e92598453	35a92af4	m
-li	967092a24907	f02e0d68	m
-li	69c9202f1a90	054dd820	m
-li	f5f7f93067cf	6e160c0a	m
+p	dea8efeacdfa	31a78873	h
+p	0310376141b2	056da1ae	h
+li	2b2e92598453	31591a0a	h
+li	967092a24907	fe2033c4	h
+li	69c9202f1a90	b3ff7731	h
+li	f5f7f93067cf	97cf881e	h
 h2	c797b9408f44	d60dacd6	m
-h3	8b18bd89b3cd	bd5a27b4	m
-p	f6c36d74ccd0	85482b99	m
-p	2e8a6ded6b13	cb013f65	m
-h3	9716bda3bd20	01b856b4	m
+h3	8b18bd89b3cd	bc9b3c7f	h
+p	f6c36d74ccd0	e4856379	h
+p	2e8a6ded6b13	b6788f81	h
+h3	9716bda3bd20	99a1f0ec	h
 li	a93c9aab511e	0b69f492	h
 li	a41c3e352952	d0b88104	h
 li	fdb4a0312e22	cb2d1958	h
@@ -151,7 +151,7 @@ li	1fe59a607674	9c7d8c84	h
 li	13458df3780b	c26a8bd7	h
 h2	bab649e33118	4daad17c	h
 p	664f426518b3	8dca03bd	h
-p	26482a4fc483	49d9cc01	m
+p	26482a4fc483	b2a301f0	h
 h2	6d0aefbd7257	d7b9b24b	h
 p	bee79dc01053	23e372c1	h
 row3	6d71d93f5cac	569bdd51	h
