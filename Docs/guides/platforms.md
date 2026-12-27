@@ -1,13 +1,15 @@
 ---
 title: Platforms and status
-description: What is claimed and what has been run, listed apart — Win64 has the automation suite; Android arm64 has handset and Quest 3 smoke tests; the release gate, what mobile and dedicated servers actually amount to, test coverage and the known gaps.
+description: DreamGUI 1.1.0 targets Win64 on Unreal Engine 5.8. Review the release checks, earlier Android and Quest tests, engine compatibility and known gaps.
 ---
 
-What is *claimed* and what has been *run* are different lists, so both are here. **Win64 has the full automation suite; Android has been tried on one arm64 handset and one Quest 3.**
+The release target for [DreamGUI 1.1.0](../changelog/1.1.0.md) is **Win64 on Unreal Engine 5.8**.
+This table includes checks from earlier builds. The Android handset and Quest 3 results describe the
+specific Development builds tested on those devices.
 
 | | Compiled | Run |
 | --- | --- | --- |
-| **Win64** | The editor; the game target in Development and Shipping | **The editor with the whole automation suite**; a packaged Development game, once the release gate has run the packaged text smoke test for that version |
+| **Win64** | Editor, Development game and Shipping game | Editor automation and the [packaged Development text smoke test](#the-release-gate) |
 | Mac, Linux | Never | Never — there is no machine or toolchain for them here |
 | Android arm64 | UE 5.8.4 Development game, ETC2 handset and ASTC Quest packages | The demo ran on one handset. A [Quest 3 smoke test](#quest-3) exercised OpenXR input. Shipping and the full automation suite remain unverified on both. |
 | iOS | Never | Never |
@@ -16,14 +18,14 @@ What is *claimed* and what has been *run* are different lists, so both are here.
 
 ## Engine versions
 
-The same rule, per engine. **5.8 is the only engine the plugin has been run on.**
+**5.8** is the only engine version used for runtime tests. Earlier compile results apply to the revisions tested.
 
 | Engine | Compiled | Run |
 | --- | --- | --- |
-| **5.8** | The editor; the game target in Development and Shipping | The automation suite; the packaged smoke test, once the release gate has run |
-| 5.7 | Never -- there is no 5.7 here to build with. Each difference was read against the 5.7 release source | Never |
-| 5.6 | The editor target and a Development game, Win64 | Never |
-| 5.5 | The editor target and a Development game, Win64 | Never |
+| **5.8** | Editor, Development game and Shipping game | Editor automation and a packaged Development text comparison |
+| 5.7 | Source review only | Never |
+| 5.6 | Earlier editor and Development game builds on Win64 | Never |
+| 5.5 | Earlier editor and Development game builds on Win64 | Never |
 | 5.4 and earlier | No | No -- binding a widget in Sequencer is built on the custom bindings 5.5 added |
 
 Two things stand between "compiles" and "works" on 5.5 to 5.7:
@@ -46,15 +48,16 @@ introduced the newer form. What is different on an older engine, beyond spelling
 
 ## The release gate
 
-What a version goes through before it is tagged:
+Before tagging a version, run both checks on Win64.
 
-1. **BuildPlugin**, which compiles the plugin for the editor and for the game target in Development and Shipping;
-2. **the test host's packaged text smoke test**, which cooks and packages a Development game, runs it, and holds what it
-   draws to the same build run on uncooked content (see the plugin's `Tools/TestHost/README.md` and
-   [Fonts and packaging](fonts-and-packaging.md#5-checking-a-package)).
+1. **BuildPlugin** compiles the plugin for the editor and for the Development and Shipping game configurations.
+2. **The test host’s packaged text smoke test** runs a Development game with cooked content. It compares the
+   rendered image and text diagnostics against an uncooked run of the same screen. See
+   [the test procedure](../tools/tests.md#the-packaged-text-smoke-test-and-the-release-gate) and
+   [Fonts and packaging](fonts-and-packaging.md#5-checking-a-package).
 
-Until the gate has run for a version, no packaged Win64 game of that version has been run. The Android Development APK
-smoke test is separate from this release gate: it is not part of tagging a version.
+A successful Shipping build verifies compilation. The packaged runtime comparison uses Development.
+Android and Quest smoke tests are separate from these checks.
 
 ## What the listed platforms mean
 

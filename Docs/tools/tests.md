@@ -1,12 +1,12 @@
 ---
 title: The automation suite
-description: The plugin's own automation suite (more than 2400 tests in a full run), Invoke-DreamGUITests.ps1 and its presets, the static checks and their rules, the test host project, and the packaged text smoke test of the release gate.
+description: Run the DreamGUI automation suite, choose a preset, read the results and check a packaged game before release.
 ---
 
-The automation suite is part of the plugin — upstream had none. It lives in the `DreamGUITests` module (loaded in the
-editor only), and its tests are named `DreamGUI.<Area>.<Sentence>`, for example
-`DreamGUI.Button.ATapOnTheButtonClicksItOnce`; the tween tests are under `DreamTween.*`. An `All` run runs **more than
-2400** tests.
+The `DreamGUITests` module runs in the editor. A typical name is `DreamGUI.Button.ATapOnTheButtonClicksItOnce`.
+Tween tests use the `DreamTween.*` prefix. For 1.1.0, `Tools/Tests/presets.json` sets minimum counts of **2986**
+for `Quick` and **3303** for `All`. If a run falls below its minimum, the runner cannot judge it. The report
+gives the number of tests actually executed.
 
 ## The simplest way to run it
 
@@ -243,7 +243,6 @@ and Shipping, the uncooked reference run, cook and pack with `-I18NPreset=EFIGSC
 builds two targets and cooks, about an hour on the author's machine; run it as one script in the background. The full
 commands are in `Tools/TestHost/README.md`.
 
-**The release gate** is what a version goes through before it is tagged: BuildPlugin (compiling the plugin for the editor
-and for the game target in Development and Shipping), plus this packaged text smoke test. **Until the gate has run for a
-version, no packaged Win64 game of that version has been run.** The suite runs on Win64 only; Android arm64 has had
-one handset smoke test, apart from the gate. See [Platforms](../guides/platforms.md).
+Before tagging a release, run **BuildPlugin** for the editor and the Development and Shipping game targets,
+then run the **packaged Development text smoke test**. Both checks run on Win64. The
+[platform notes](../guides/platforms.md) describe the separate Android handset and Quest 3 tests.
