@@ -10,7 +10,7 @@
 
 #include "MovieSceneDreamUIMaterialSystem.generated.h"
 
-class UDreamVisualBatchMesh;
+class UMaterialInstanceDynamic;
 class UMovieScenePiecewiseDoubleBlenderSystem;
 
 namespace UE::MovieScene
@@ -33,11 +33,12 @@ struct FDreamUIMaterialKey
 	}
 };
 
-struct FDreamUIMaterialAccessor
+struct DREAMGUI_API FDreamUIMaterialAccessor
 {
 	using KeyType = FDreamUIMaterialKey;
 
-	UDreamVisualBatchMesh* Visual;
+	/** Any bound object exposing the slot (Visual, Behaviour, ...), not only UDreamVisualBatchMesh. */
+	UObject* Object = nullptr;
 	FDreamUIMaterialHandle MaterialHandle;
 
 	FDreamUIMaterialAccessor(const FDreamUIMaterialKey& InKey);

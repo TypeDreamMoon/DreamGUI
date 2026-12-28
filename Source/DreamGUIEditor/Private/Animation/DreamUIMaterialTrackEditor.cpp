@@ -2,9 +2,7 @@
 
 #include "DreamUIMaterialTrackEditor.h"
 
-#include "Core/Components/DreamImage.h"
-#include "Core/Components/DreamText.h"
-#include "Core/Components/DreamVisualBatchMesh.h"
+#include "Animation/DreamUIMaterialSlots.h"
 #include "Animation/MovieSceneDreamUIMaterialTrack.h"
 
 
@@ -28,16 +26,16 @@ bool FDreamUIMaterialTrackEditor::SupportsType( TSubclassOf<UMovieSceneTrack> Ty
 
 UMaterialInterface* FDreamUIMaterialTrackEditor::GetMaterialInterfaceForTrack( FGuid ObjectBinding, UMovieSceneMaterialTrack* MaterialTrack )
 {
+	const UMovieSceneDreamUIMaterialTrack* DreamMaterialTrack = Cast<UMovieSceneDreamUIMaterialTrack>(MaterialTrack);
+	if (DreamMaterialTrack == nullptr)
+	{
+		return nullptr;
+	}
 	for (TWeakObjectPtr<> WeakObjectPtr : GetSequencer()->FindObjectsInCurrentSequence(ObjectBinding))
 	{
-		auto Visual = Cast<UDreamVisualBatchMesh>( WeakObjectPtr.Get() );
-		if (auto Text = Cast<UDreamText>(Visual))
+		if (UMaterialInterface* Material = FDreamUIMaterialSlots::GetMaterial(WeakObjectPtr.Get(), DreamMaterialTrack->GetPropertyName()))
 		{
-			return Text->GetOverrideMaterial();
-		}
-		if (auto Image = Cast<UDreamImage>(Visual))
-		{
-			return Cast<UMaterialInterface>(Image->GetBrush().GetResourceObject());
+			return Material;
 		}
 	}
 	return nullptr;

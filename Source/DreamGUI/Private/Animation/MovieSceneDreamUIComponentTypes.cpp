@@ -5,9 +5,7 @@
 #include "EntitySystem/MovieSceneComponentRegistry.h"
 #include "EntitySystem/MovieSceneEntityFactoryTemplates.h"
 #include "EntitySystem/MovieScenePropertyComponentHandler.h"
-#include "Core/Components/DreamImage.h"
-#include "Core/Components/DreamText.h"
-#include "Materials/MaterialInterface.h"
+#include "Animation/DreamUIMaterialSlots.h"
 
 namespace UE
 {
@@ -45,26 +43,15 @@ FMovieSceneDreamUIComponentTypes::FMovieSceneDreamUIComponentTypes()
 				const int32 ParentIndex = ParentAllocationOffsets[Index];
 				const int32 ChildIndex = ChildRange.ComponentStartOffset + Index;
 
-				if (auto Image = Cast<UDreamImage>(BoundObjectComponents[ChildIndex]))
+				UObject* BoundObject = BoundObjectComponents[ChildIndex];
+				const FName SlotId = PathComponents[ParentIndex].SlotId;
+				if (IsValid(BoundObject) && SlotId != NAME_None && FDreamUIMaterialSlots::HasSlot(BoundObject, SlotId))
 				{
-					if (auto ResourceMat = Cast<UMaterialInterface>(Image->GetBrush().GetResourceObject()))
-					{
-						if (auto BrushStructProperty = FindFProperty<FStructProperty>(Image->GetClass(), UDreamImage::GetPropertyName_Brush()))
-						{
-							auto BrushStructValuePtr = BrushStructProperty->ContainerPtrToValuePtr<void>(Image);
-							if (auto ResourceObjectProperty = FindFProperty<FProperty>(Image->GetClass(), FDreamUIImageBrush::GetPropertyName_ResourceObject()))
-							{
-								HandleComponents[ChildIndex] = FDreamUIMaterialHandle(ResourceObjectProperty->ContainerPtrToValuePtr<void>(BrushStructValuePtr));
-							}
-						}
-					}
+					HandleComponents[ChildIndex] = FDreamUIMaterialHandle(BoundObject, SlotId);
 				}
-				else if (auto Text = Cast<UDreamText>(BoundObjectComponents[ChildIndex]))
+				else
 				{
-					if (auto OverrideMatProperty = FindFProperty<FProperty>(Text->GetClass(), UDreamText::GetPropertyName_OverrideMaterial()))
-					{
-						HandleComponents[ChildIndex] = FDreamUIMaterialHandle(OverrideMatProperty->ContainerPtrToValuePtr<void>(Text));
-					}
+					HandleComponents[ChildIndex] = FDreamUIMaterialHandle();
 				}
 			}
 		}

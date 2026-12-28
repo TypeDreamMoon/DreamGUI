@@ -13,6 +13,17 @@ UMovieSceneDreamUIMaterialTrack::UMovieSceneDreamUIMaterialTrack(const FObjectIn
 
 }
 
+void UMovieSceneDreamUIMaterialTrack::PostLoad()
+{
+	Super::PostLoad();
+	// Earlier builds stored the leaf name of Image.Brush.ResourceObject as the property name.
+	if (PropertyName == FName(TEXT("ResourceObject")))
+	{
+		PropertyName = FName(TEXT("Brush.ResourceObject"));
+		TrackName = PropertyName;
+	}
+}
+
 bool UMovieSceneDreamUIMaterialTrack::SupportsType(TSubclassOf<UMovieSceneSection> SectionClass) const
 {
 	return SectionClass == UMovieSceneParameterSection::StaticClass();
@@ -90,6 +101,10 @@ FText UMovieSceneDreamUIMaterialTrack::GetDefaultDisplayName() const
 
 void UMovieSceneDreamUIMaterialTrack::SetPropertyName(FName InPropertyName)
 {
+	if (InPropertyName == FName(TEXT("ResourceObject")))
+	{
+		InPropertyName = FName(TEXT("Brush.ResourceObject"));
+	}
 	PropertyName = InPropertyName;
 	TrackName = PropertyName;
 }

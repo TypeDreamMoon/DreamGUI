@@ -39,7 +39,9 @@
 #include "Designer/DreamWidgetHierarchyPickerView.h"
 #include "Designer/DreamWidgetPreviewHost.h"
 #include "Core/Components/DreamVisualBatchMesh.h"
+#include "Core/DreamUIBehaviour.h"
 #include "Materials/MaterialInterface.h"
+#include "Animation/DreamUIMaterialSlots.h"
 #include "Animation/MovieSceneDreamUIMaterialTrack.h"
 #include "DreamGUIEngineCompat.h"
 
@@ -1197,74 +1199,114 @@ private:
 			}
 		}
 		
-		if (auto Image = Cast<UDreamImage>(ContextObjects[0]))
 		{
-			if (Image != nullptr && Cast<UMaterialInterface>(Image->GetBrush().GetResourceObject()) != nullptr)
+			struct FMaterialSlotCandidate
 			{
-				if (auto BrushStructProperty = FindFProperty<FStructProperty>(Image->GetClass(), UDreamImage::GetPropertyName_Brush()))
+				UObject* Target = nullptr;
+				FName SlotId = NAME_None;
+				FText Label;
+			};
+
+			// Offer slots on the selected object itself, and -- when a widget row is selected -- on its
+			// Visual and its attached behaviours so authors do not have to find the Visual sub-object first.
+			TArray<UObject*> MaterialTargets;
+			MaterialTargets.Add(ContextObjects[0]);
+			if (UDreamWidget* Widget = Cast<UDreamWidget>(ContextObjects[0]))
+			{
+				if (UDreamVisual* Visual = Widget->GetVisual())
 				{
-					if (auto ResourceObjectProperty = FindFProperty<FProperty>(Image->GetClass(), FDreamUIImageBrush::GetPropertyName_ResourceObject()))
+					MaterialTargets.AddUnique(Visual);
+				}
+				for (UDreamUIBehaviour* Behaviour : Widget->GetAllComponents())
+				{
+					if (Behaviour != nullptr)
 					{
-						AddTrackMenuBuilder.BeginSection("Materials", LOCTEXT("MaterialsSection", "Materials"));
-						{
-							FText DisplayNameText = ResourceObjectProperty->GetDisplayNameText();
-							FUIAction AddMaterialAction(FExecuteAction::CreateRaw(this, &SDreamWidgetAnimationEditorWidgetImpl::AddMaterialTrack, (UObject*)Image, ResourceObjectProperty, DisplayNameText));
-							FText AddMaterialLabel = DisplayNameText;
-							FText AddMaterialToolTip = FText::Format(LOCTEXT("ImageBrushMaterialToolTipFormat", "Add a material track for the {0} property."), DisplayNameText);
-							AddTrackMenuBuilder.AddMenuEntry(AddMaterialLabel, AddMaterialToolTip, FSlateIcon(), AddMaterialAction);
-						}
-						AddTrackMenuBuilder.EndSection();
+						MaterialTargets.AddUnique(Behaviour);
 					}
 				}
 			}
-		}
-		else if (auto Text = Cast<UDreamText>(ContextObjects[0]))
-		{
-			if (Text != nullptr && Text->GetOverrideMaterial() != nullptr)
+
+			TArray<FMaterialSlotCandidate> Candidates;
+			for (UObject* Target : MaterialTargets)
 			{
+				if (Target == nullptr)
 				{
-					if (auto MaterialProperty = FindFProperty<FProperty>(Text->GetClass(), UDreamText::GetPropertyName_OverrideMaterial()))
-					{
-						AddTrackMenuBuilder.BeginSection("Materials", LOCTEXT("MaterialsSection", "Materials"));
-						{
-							FText DisplayNameText = MaterialProperty->GetDisplayNameText();
-							FUIAction AddMaterialAction(FExecuteAction::CreateRaw(this, &SDreamWidgetAnimationEditorWidgetImpl::AddMaterialTrack, (UObject*)Text, MaterialProperty, DisplayNameText));
-							FText AddMaterialLabel = DisplayNameText;
-							FText AddMaterialToolTip = FText::Format(LOCTEXT("TextMaterialToolTipFormat", "Add a material track for the {0} property."), DisplayNameText);
-							AddTrackMenuBuilder.AddMenuEntry(AddMaterialLabel, AddMaterialToolTip, FSlateIcon(), AddMaterialAction);
-						}
-						AddTrackMenuBuilder.EndSection();
-					}
+					continue;
 				}
+				TArray<FDreamUIMaterialSlotInfo> Slots;
+				FDreamUIMaterialSlots::GetSlots(Target, Slots);
+				for (const FDreamUIMaterialSlotInfo& Info : Slots)
+				{
+					if (FDreamUIMaterialSlots::GetMaterial(Target, Info.SlotId) == nullptr)
+					{
+						continue;
+					}
+					FMaterialSlotCandidate Candidate;
+					Candidate.Target = Target;
+					Candidate.SlotId = Info.SlotId;
+					Candidate.Label = Target == ContextObjects[0]
+						? Info.DisplayName
+						: FText::Format(LOCTEXT("MaterialSlotTargetFormat", "{0} ({1})"), Info.DisplayName, FText::FromString(Target->GetClass()->GetName()));
+					Candidates.Add(Candidate);
+				}
+			}
+
+			if (Candidates.Num() > 0)
+			{
+				AddTrackMenuBuilder.BeginSection("Materials", LOCTEXT("MaterialsSection", "Materials"));
+				for (const FMaterialSlotCandidate& Candidate : Candidates)
+				{
+					FUIAction AddMaterialAction(FExecuteAction::CreateRaw(this, &SDreamWidgetAnimationEditorWidgetImpl::AddMaterialTrack,
+						Candidate.Target, Candidate.SlotId, Candidate.Label));
+					FText AddMaterialToolTip = FText::Format(LOCTEXT("MaterialSlotToolTipFormat", "Add a material track for {0}."), Candidate.Label);
+					AddTrackMenuBuilder.AddMenuEntry(Candidate.Label, AddMaterialToolTip, FSlateIcon(), AddMaterialAction);
+				}
+				AddTrackMenuBuilder.EndSection();
 			}
 		}
 	}
 
-	void AddMaterialTrack(UObject* Object, FProperty* MaterialProperty, FText MaterialPropertyDisplayName)
+	void AddMaterialTrack(UObject* TargetObject, FName SlotId, FText MaterialPropertyDisplayName)
 	{
-		FGuid WidgetHandle = Sequencer->GetHandleToObject(Object);
-		if (WidgetHandle.IsValid())
+		if (TargetObject == nullptr || SlotId == NAME_None || !Sequencer.IsValid())
+		{
+			return;
+		}
+		FGuid ObjectHandle = Sequencer->GetHandleToObject(TargetObject);
+		if (ObjectHandle.IsValid() && Sequencer->GetFocusedMovieSceneSequence() != nullptr)
 		{
 			UMovieScene* MovieScene = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene();
 
-			if (MovieScene->IsReadOnly())
+			if (MovieScene == nullptr || MovieScene->IsReadOnly())
 			{
 				return;
 			}
 
-			FName MaterialPropertyNamePath = MaterialProperty->GetFName();
-			if (MovieScene->FindTrack(UMovieSceneDreamUIMaterialTrack::StaticClass(), WidgetHandle, MaterialPropertyNamePath) == nullptr)
+			bool bTrackAlreadyExists = false;
+			for (UMovieSceneTrack* Track : MovieScene->FindTracks(UMovieSceneDreamUIMaterialTrack::StaticClass(), ObjectHandle))
+			{
+				const UMovieSceneDreamUIMaterialTrack* MaterialTrack = Cast<UMovieSceneDreamUIMaterialTrack>(Track);
+				if (MaterialTrack != nullptr && (MaterialTrack->GetPropertyName() == SlotId || Track->GetTrackName() == SlotId))
+				{
+					bTrackAlreadyExists = true;
+					break;
+				}
+			}
+			if (!bTrackAlreadyExists)
 			{
 				const FScopedTransaction Transaction(LOCTEXT("AddWidgetMaterialTrack", "Add widget material track"));
 
 				MovieScene->Modify();
 
-				auto NewTrack = Cast<UMovieSceneDreamUIMaterialTrack>(MovieScene->AddTrack(UMovieSceneDreamUIMaterialTrack::StaticClass(), WidgetHandle));
-				NewTrack->Modify();
-				NewTrack->SetPropertyName(MaterialPropertyNamePath);
-				NewTrack->SetDisplayName(FText::Format(LOCTEXT("TrackDisplayNameFormat", "{0}"), MaterialPropertyDisplayName));
+				auto NewTrack = Cast<UMovieSceneDreamUIMaterialTrack>(MovieScene->AddTrack(UMovieSceneDreamUIMaterialTrack::StaticClass(), ObjectHandle));
+				if (NewTrack != nullptr)
+				{
+					NewTrack->Modify();
+					NewTrack->SetPropertyName(SlotId);
+					NewTrack->SetDisplayName(FText::Format(LOCTEXT("TrackDisplayNameFormat", "{0}"), MaterialPropertyDisplayName));
 
-				Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+					Sequencer->NotifyMovieSceneDataChanged(EMovieSceneDataChangeType::MovieSceneStructureItemAdded);
+				}
 			}
 		}
 	}
