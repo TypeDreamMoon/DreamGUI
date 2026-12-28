@@ -8,20 +8,18 @@
 
 | 章节 | 从这里开始 |
 | --- | --- |
-| 概览 | [DreamGUI](index.md) |
-| 入门 | [安装](getting-started/installation.md)、[第一个界面](getting-started/first-screen.md)、[工作流程](getting-started/workflow.md) |
-| 概念 | [控件](concepts/widgets.md)、[控件树](concepts/widget-tree.md)、[渲染](concepts/rendering.md)、[输入](concepts/input.md) |
-| 语言 | [.dui 参考](language/index.md)、[绑定](language/bindings.md)、[设计器写回](language/write-back.md) |
-| 控件 | [控件目录](controls/index.md)、[样式](controls/styles.md)、[与 UMG 对照](controls/umg-parity.md) |
-| 指南 | [字体与打包](guides/fonts-and-packaging.md)、[迁移](guides/migration.md)、[升级](guides/upgrading.md)、[平台](guides/platforms.md)、[常见陷阱](guides/pitfalls.md) |
-| 组件 | [视觉状态](language/visual-states.md)、[动效](concepts/motion.md)、[组件工作室](tools/component-studio.md)、[设计稿导入](tools/design-import.md)、[多语言文字](guides/text-production.md) |
-| 空间界面 | [Smart World](guides/smart-world.md)、[XR 面板](guides/xr-panels.md)、[交互区域](guides/spatial-interaction.md)、[锚点与拾取](guides/spatial-anchors.md)、[布局](guides/spatial-layouts.md)、[标注](guides/spatial-callouts.md)、[3D Designer](tools/spatial-designer.md) |
-| 性能分析 | [录制与导出](tools/profiler.md)、[性能分析器面板](tools/profiler-panel.md)、[运行时检查器](tools/runtime-inspector.md) |
-| 工具 | [设计器](tools/designer.md)、[调试](tools/debugging.md)、[测试](tools/tests.md)、[脚本](tools/scripting.md)、[AI 代理](tools/ai-agents.md)、[DreamMCP 端点](tools/dreammcp.md) |
+| 总览 | [总览](index.md) |
+| 开始使用 | [安装插件与配置项目](start/install.md)、[配置 Project Settings 与默认资源](start/settings.md)、[管理源目录与旧 DUI 目录](start/source-directory.md)、[配置键盘字符输入与输入模式](start/keyboard-input.md)、[创建第一个文本控件蓝图](start/first-widget.md) |
+| 编写界面 | [用 .dui 文本编写界面](authoring/dui.md)、[设计器与文本双向编辑](authoring/designer.md)、[布局容器、锚点与枢轴](authoring/layout.md)、[DreamUI 控件库](authoring/controls.md)、[控件样式与样式表](authoring/styles.md)、[事件路由、绑定与 ViewModel](authoring/bindings.md)、[把设计器搭建的控件蓝图转换成 .dui](authoring/convert-to-dui.md)、[控件树、停放与宿主](authoring/widget-tree.md)、[.dui 速查表](authoring/cheatsheet.md)、[界面预设](authoring/presets.md)、[构建块](authoring/building-blocks.md)、[起始界面](authoring/starter-screens.md) |
+| 交互、文本与动画 | [输入、焦点导航、拖放与弹层](features/input.md)、[文本排版、字体与富文本](features/text.md)、[字形包、字体排查与打包](features/glyph-packs.md)、[歌词](features/lyrics.md)、[动画：Tween、Timeline、Motion、视觉状态](features/animation.md)、[渲染、混合、遮罩、渐变与效果](features/rendering.md)、[自定义网格、精灵与图集](features/sprites-and-meshes.md)、[遮罩转场](features/mask-transitions.md)、[多人游戏与本地 UI](features/multiplayer.md)、[在 DreamGUI 中嵌入 UMG](features/umg-interop.md) |
+| 空间 UI 与 XR | [空间 UI、世界空间与屏幕标记](spatial/world-space.md)、[XR 面板、指针与交互](spatial/xr.md) |
+| 编辑器工具与工程化 | [使用编辑器调试工具](tools/editor-debugging.md)、[DreamMCP、脚本与 VS Code 工作流](tools/mcp-scripting.md)、[导入 Figma 与 PSD 设计稿](tools/design-import.md)、[运行自动化测试与提交前检查](tools/automation-tests.md)、[属性的 meta 标签](tools/property-meta.md) |
+| 限制与排错 | [诊断、日志与排错入口](troubleshooting/diagnostics.md)、[打包、平台与已知限制](troubleshooting/platforms.md) |
+| 升级、迁移与卸载 | [升级旧版本与旧资产、源目录迁移](upgrade/migration.md)、[卸载、清理与残留](upgrade/uninstall.md) |
+| 版本记录 | [查阅 v1.1.0 相对 1.0.0 的变化](changelog/release-1-1-0.md)、[完整更新日志](changelog/index.md) |
 | 贡献 | [报告问题、构建、测试门禁](contributing/index.md) |
 | 参考 | [生成的类参考](Reference/index.md) |
 | 诊断 | [概览](diagnostics/index.md)、[诊断目录](diagnostics/codes.md) |
-| 版本变化 | [DreamGUI 1.1.0 发行说明](changelog/1.1.0.md)、[版本历史](changelog/index.md)、[升级指南](guides/upgrading.md) |
 
 <a id="maintaining-these-documents"></a>
 

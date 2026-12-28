@@ -1,10 +1,10 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-    Regenerates the knowledge files an agent reads first: the diagnostics JSON and the cheat sheet.
+    Regenerates the diagnostics JSON an agent reads first.
 
 .DESCRIPTION
-    Writes two things, none of them by hand:
+    Writes one thing, none of it by hand:
 
     Docs/diagnostics/codes.json
         Every live DUInnnn as data: code, name, severity, stage, title, meaning, fix and doc (the code's
@@ -16,22 +16,11 @@
         is right: a code added to one and not the others stops it. Retired codes are left out.
         DreamMCP lists the file as a reference document and the documentation site publishes it.
 
-    Docs/cheatsheet.md
-        One page of syntax and common forms, expanded from .skill/cheatsheet/cheatsheet.src.md. The
-        source is ordinary Markdown with three directives, each on a line of its own:
+    The cheat sheet is a regular manual page (Docs/authoring/cheatsheet.md); .skill/build-reference.ps1
+    copies it into .skill/reference/cheatsheet.md.
 
-          <!-- block: <path> #<heading anchor> [N] -->   the Nth fenced block (default 1) under that
-                                                          heading of a page in the repository
-          <!-- names: <path> #<heading anchor> -->        the first column of the first table under
-                                                          that heading, as one line of `names`
-          <!-- codes: DUInnnn DUInnnn ... -->              a table of those codes and what they mean
-
-        .skill/build-reference.ps1 copies it into .skill/reference/cheatsheet.md, where
-        DreamGUI.MCP.Reference.* compiles and lays out every block whose first line is
-        `// DUI/<path>.dui`, like the other reference pages.
-
-    Run it after changing the cheat sheet source, a page it quotes, or a diagnostic. -Check writes nothing
-    and exits 1 when either is out of date; CI runs it that way.
+    Run it after changing a diagnostic. -Check writes nothing and exits 1 when the JSON is out of
+    date; CI runs it that way.
 
 .EXAMPLE
     ./gen-knowledge.ps1
@@ -55,7 +44,6 @@ $prefix = 'DUI'
 $pluginRoot = Split-Path -Parent $PSScriptRoot
 $docsRoot = Join-Path $pluginRoot 'Docs'
 $diagnosticsRoot = Join-Path $docsRoot 'diagnostics'
-$cheatSource = Join-Path $PSScriptRoot 'cheatsheet/cheatsheet.src.md'
 
 function Convert-ToLf([string]$Text) { $Text -replace "`r`n", "`n" }
 
@@ -172,72 +160,6 @@ $document = [ordered]@{
 $json = ($document | ConvertTo-Json -Depth 6) + "`n"
 Write-Output-File -Path (Join-Path $diagnosticsRoot 'codes.json') -Text $json
 Write-Host "Found $($entries.Count) live diagnostic code(s)." -ForegroundColor DarkGray
-
-# ---------------------------------------------------------------- cheat sheet
-
-function Get-Anchor([string]$Heading) {
-    # GitHub's and the site's slug: lower case, punctuation dropped, spaces to hyphens.
-    $text = $Heading.Trim().ToLowerInvariant() -replace '`', ''
-    $text = [regex]::Replace($text, '[^\p{L}\p{Nd}\s_-]', '')
-    return ($text -replace '\s', '-')
-}
-
-function Get-Section([string]$RelativePath, [string]$Anchor) {
-    $path = Join-Path $pluginRoot $RelativePath
-    if (-not (Test-Path -LiteralPath $path)) { throw "cheat sheet: '$RelativePath' does not exist." }
-    $lines = (Read-Text $path) -split "`n"
-    $start = -1; $level = 0; $inFence = $false
-    for ($i = 0; $i -lt $lines.Count; $i++) {
-        if ($lines[$i] -match '^\s*```') { $inFence = -not $inFence; continue }
-        if ($inFence) { continue }
-        if ($lines[$i] -match '^(#{1,6})\s+(.*?)\s*$') {
-            if ($start -ge 0 -and $Matches[1].Length -le $level) { return ($lines[$start..($i - 1)] -join "`n") }
-            if ($start -lt 0 -and (Get-Anchor $Matches[2]) -eq $Anchor) { $start = $i + 1; $level = $Matches[1].Length }
-        }
-    }
-    if ($start -lt 0) { throw "cheat sheet: '$RelativePath' has no heading #$Anchor." }
-    return ($lines[$start..($lines.Count - 1)] -join "`n")
-}
-
-function Get-Fences([string]$Text) {
-    [regex]::Matches($Text, '(?ms)^```[^\n]*\n.*?^```[ \t]*$') | ForEach-Object { $_.Value }
-}
-
-$messages = @{}
-foreach ($entry in $entries.Values) { $messages[$entry.code] = $entry }
-
-$expanded = foreach ($line in ((Read-Text $cheatSource) -split "`n")) {
-    if ($line -match '^<!--\s*block:\s*(\S+)\s+#(\S+)(?:\s+(\d+))?\s*-->$') {
-        $n = if ($Matches[3]) { [int]$Matches[3] } else { 1 }
-        $fences = @(Get-Fences (Get-Section $Matches[1] $Matches[2]))
-        if ($fences.Count -lt $n) { throw "cheat sheet: $($Matches[1]) #$($Matches[2]) has $($fences.Count) block(s), not $n." }
-        $fences[$n - 1]
-    }
-    elseif ($line -match '^<!--\s*names:\s*(\S+)\s+#(\S+)\s*-->$') {
-        $section = Get-Section $Matches[1] $Matches[2]
-        $names = foreach ($row in ($section -split "`n")) {
-            if ($row -match '^\|\s*`([^`]+)`') { $Matches[1] }
-        }
-        if (-not $names) { throw "cheat sheet: $($Matches[1]) #$($Matches[2]) has no table of names." }
-        (@($names | Select-Object -Unique) | ForEach-Object { "``$_``" }) -join ' '
-    }
-    elseif ($line -match '^<!--\s*codes:\s*(.+?)\s*-->$') {
-        '| Code | Severity | Message |'
-        '| :-- | :-- | :-- |'
-        foreach ($code in ($Matches[1] -split '\s+')) {
-            if (-not $messages.ContainsKey($code)) { throw "cheat sheet: $code is not a live diagnostic." }
-            $m = $messages[$code]
-            "| [$code]($($m.doc)) | $($m.severity) | $(($m.title -replace '\|', '\|')) |"
-        }
-    }
-    elseif ($line -match '^<!--\s*(block|names|codes):') { throw "cheat sheet: malformed directive: $line" }
-    else { $line }
-}
-
-$banner = '<!-- Generated by .skill/gen-knowledge.ps1 from .skill/cheatsheet/cheatsheet.src.md. Edit that file, not this one. -->'
-# The banner goes last: the page has to open with its title, which the documentation site lifts out.
-$cheatText = (($expanded -join "`n").TrimEnd()) + "`n`n" + $banner + "`n"
-Write-Output-File -Path (Join-Path $docsRoot 'cheatsheet.md') -Text $cheatText
 
 # ---------------------------------------------------------------- verdict
 

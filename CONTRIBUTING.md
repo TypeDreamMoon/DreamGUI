@@ -38,7 +38,7 @@ Usage questions, design ideas and show-and-tell go to
 ## Development setup
 
 - Unreal Engine 5.8, a source build or a launcher install. Win64 is the only platform the suite runs on; Android arm64
-  has had one handset smoke test (see `Docs/guides/platforms.md`).
+  has had one handset smoke test (see `Docs/troubleshooting/platforms.md`).
 - PowerShell 7.2 or later (`pwsh`), Python 3.8 or later on `PATH` as `python`, and git.
 - A host project with this repository checked out as `Plugins/DreamGUI`. The test host script makes a minimal one,
   with the plugin as a git worktree of your clone:
@@ -48,7 +48,7 @@ Usage questions, design ideas and show-and-tell go to
   ```
 
   Its defaults are the maintainer's machine, so pass all four values. Details:
-  [Tools/TestHost/README.md](Tools/TestHost/README.md) and [The automation suite](Docs/tools/tests.md).
+  [Tools/TestHost/README.md](Tools/TestHost/README.md) and [The automation suite](Docs/tools/automation-tests.md).
 - The host script and the test runner refuse drive C by default. On a machine with only drive C, set
   `DREAMGUI_ALLOW_DRIVE_C=1`.
 - The test runner builds the host before it tests. Build the whole editor target; never use `-Module=`.
@@ -77,7 +77,7 @@ Update, in the same pull request:
 - **Module ownership.** A new or moved runtime file gets its row in `Tools/Tests/module-owners.csv`.
 - **Tests.** A new test is named `DreamGUI.<Area>.<Sentence>`. Raise the preset's floor in
   `Tools/Tests/presets.json` when you add tests.
-- **Property meta.** A new meta tag starts with `DreamGUI_` ([Property meta tags](Docs/guides/property-meta.md)).
+- **Property meta.** A new meta tag starts with `DreamGUI_` ([Property meta tags](Docs/tools/property-meta.md)).
 - **Editor UI text.** Strings are `LOCTEXT`. Their Chinese translations live in `DLoc/` and are kept with
   DreamLoc. If you add or change UI text and do not use DreamLoc, say so in the pull request.
 

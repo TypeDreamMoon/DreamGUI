@@ -1,6 +1,6 @@
 name: Check generated knowledge files
 
-# Docs/diagnostics/codes.json, Docs/cheatsheet.md and .skill/reference/ are generated from Docs/ and the
+# Docs/diagnostics/codes.json and .skill/reference/ are generated from Docs/ and the
 # diagnostic enum. This fails when a change forgot to regenerate them, or when the enum, Docs/diagnostics/index.md
 # and codes.md list different codes. No engine is needed.
 
@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
-      - name: Diagnostics JSON and cheat sheet match their sources
+      - name: Diagnostics JSON matches its source
         shell: pwsh
         run: ./.skill/gen-knowledge.ps1 -Check
       - name: The reference pages match Docs/

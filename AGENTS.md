@@ -20,8 +20,8 @@ UMG or CSS habits. A screen that compiles can still be laid out wrong: it is don
 editor or in an engine it keeps running, in a fraction of a second. `help` gives each action's arguments.
 
 1. Read: the `reference` action lists the pages (the cheat sheet first, then the language, a worked example, pitfalls,
-   controls, diagnostics). Without the tool: `Plugins/DreamGUI/.skill/reference/cheatsheet.md`, `dui.md`, `example.md`
-   and `pitfalls.md`.
+   controls, presets, building blocks, starter screens and diagnostics). Without the tool:
+   `Plugins/DreamGUI/.skill/reference/cheatsheet.md`, `dui.md`, `example.md` and `pitfalls.md`.
 2. Look up every node type and property before writing it: `lookup` (`Text`, `Text.FontSize`, `VerticalBox`, `Widget`,
    `slot`). Without the tool: the `symbols` table of `<Project>/Intermediate/DreamSource/ui.db` (SQLite), which the
    editor writes when the project has a `.dui` source folder.
@@ -41,8 +41,8 @@ The skills `dream-gui-create`, `-verify` and `-diagnose` in `Plugins/DreamGUI/.s
 `pwsh -NoProfile -File Plugins/DreamGUI/.skill/sync-skills.ps1` publishes them into `.claude/skills/`. A diagnostic reads
 `File.dui(line,col): error DUI3001: …`; every code is in `Plugins/DreamGUI/Docs/diagnostics/index.md`, and as data in
 `Plugins/DreamGUI/Docs/diagnostics/codes.json`. More:
-`Plugins/DreamGUI/Docs/tools/dreammcp.md`. The commandlet `-run=DreamUICompileWidgets -Manifest=DreamSource/UI/widgets.json`
-(`Docs/tools/scripting.md`) compiles a list of widgets with no endpoint, components listed first.
+`Plugins/DreamGUI/Docs/tools/mcp-scripting.md`. The commandlet `-run=DreamUICompileWidgets -Manifest=DreamSource/UI/widgets.json`
+(`Docs/tools/mcp-scripting.md`) compiles a list of widgets with no endpoint, components listed first.
 
 ### Rules
 
@@ -52,7 +52,7 @@ The skills `dream-gui-create`, `-verify` and `-diagnose` in `Plugins/DreamGUI/.s
 - Use only names that `lookup` (or the symbols in `ui.db`) or the class reference knows. An unknown name is an error,
   not a no-op.
 - `Style.X = v` compiles but changes nothing while the project has a style sheet and `StyleSource` is the default.
-  Write `StyleSource = Inline` first (`Plugins/DreamGUI/Docs/controls/styles.md`).
+  Write `StyleSource = Inline` first (`Plugins/DreamGUI/Docs/authoring/styles.md`).
 - Colour literals such as `#8C8C94` are sRGB. Read the pitfalls page before you debug a "property that did not take".
 - Once a Blueprint names its `.dui`, the file owns the hierarchy. Change the file; the designer refuses structural edits.
 - Do not edit `Intermediate/DreamSource/ui.db`. The editor writes it.
@@ -79,7 +79,7 @@ Paths in this section are relative to the root of this repository (the plugin fo
 | `DreamGUINiagaraEditor` | UncookedOnly | The editor side of the Niagara visual. |
 | `DreamGUITests` | Editor | The automation suite. |
 
-Module layers and what each depends on: `Docs/getting-started/project-layout.md`.
+Module layers and what each depends on: `Docs/start/install.md`.
 
 ### Build
 
@@ -112,14 +112,15 @@ Without an engine you can still run `python Tools/Tests/static_checks.py`. Prese
 ### Rules
 
 - New property meta tags start with `DreamGUI_` (`DreamGUI_Section`, `DreamGUI_Handle`, …). See
-  `Docs/guides/property-meta.md`.
+  `Docs/tools/property-meta.md`.
 - Diagnostic codes are stable. Never renumber or reuse one. A new code goes into `EDreamUIDiagnosticCode`
   (`Source/DreamGUI/Public/Text/DreamUIDiagnostics.h`) and into `Docs/diagnostics/index.md` and
   `Docs/diagnostics/codes.md`. Then run `pwsh -File .skill/gen-knowledge.ps1`: it checks the three agree and writes
-  `Docs/diagnostics/codes.json`, and `Docs/cheatsheet.md` from `.skill/cheatsheet/`. CI runs it with `-Check`.
+  `Docs/diagnostics/codes.json`. CI runs it with `-Check`. The cheat sheet is a regular manual page,
+  `Docs/authoring/cheatsheet.md`.
 - `.skill/reference/` is built from `Docs/` (the cheat sheet, the language, the worked example, pitfalls, controls, diagnostics). After
   editing one of those pages run `pwsh -File .skill/build-reference.ps1`; `-Check` reports drift. A code block whose
-  first line is `// DUI/<path>.dui` (the path under the source folder; the marker keeps its `DUI/` spelling) is a whole
+  first line is `// DreamSource/UI/<path>.dui` is a whole
   file that agents copy: `DreamGUI.MCP.Reference.*` compiles and lays out
   every one and fails on any error or warning, so keep them self-contained (no handler the class must supply).
 - `Docs/Reference/` is generated. Do not edit it. Regenerate with
@@ -130,7 +131,7 @@ Without an engine you can still run `python Tools/Tests/static_checks.py`. Prese
 - Test names are `DreamGUI.<Area>.<Sentence>`. A test that reads pixels carries `NonNullRHI`. Preset floors in
   `Tools/Tests/presets.json` only go up.
 - Unreal Engine 5.8 only; Win64 is the only platform the suite runs on. Android arm64 has had one handset smoke test
-  (`Docs/guides/platforms.md`). There are no engine-version macros.
+  (`Docs/troubleshooting/platforms.md`). There are no engine-version macros.
 - English under `Docs/` is the source. `Docs/zh-CN/` is translated by CI; never edit `Docs/zh-CN/.align/`.
 - A change a project can notice gets a line in `CHANGELOG.md` under `## Unreleased` (`### New`, `### Changed`,
   `### Fixed`). Behaviour changes update the page in `Docs/` that describes them.
@@ -140,9 +141,9 @@ Without an engine you can still run `python Tools/Tests/static_checks.py`. Prese
 ### Where things are documented
 
 - Contributing: `CONTRIBUTING.md`, `Docs/contributing/index.md`
-- Tests and the test host: `Docs/tools/tests.md`, `Tools/Tests/README.md`, `Tools/TestHost/README.md`
-- The language: `Docs/language/overview.md`; diagnostics: `Docs/diagnostics/index.md`
-- Agents: `Docs/tools/ai-agents.md`, `Docs/tools/dreammcp.md`, `.skill/README.md`; scripting: `Docs/tools/scripting.md`
+- Tests and the test host: `Docs/tools/automation-tests.md`, `Tools/Tests/README.md`, `Tools/TestHost/README.md`
+- The language: `Docs/authoring/dui.md`; diagnostics: `Docs/diagnostics/index.md`
+- Agents and scripting: `Docs/tools/mcp-scripting.md`, `.skill/README.md`
 - The published manual: <https://gui.toolchain.64hz.cn>
 
 ## Don't

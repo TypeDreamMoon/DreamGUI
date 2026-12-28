@@ -6,112 +6,112 @@ The canonical English content is organized by topic. Use the links below.
 
 ## From 1.0.0 to 1.1.0
 
-[Read this section](guides/migration.md#from-100-to-110) or follow the [upgrade checklist](guides/upgrading.md#from-100-to-110).
+[Read this section](upgrade/migration.md) or follow the [upgrade checklist](upgrade/migration.md).
 
 ## From 2.1 to 1.0.0
 
-[Read this section](guides/migration.md#from-21-to-100).
+[Read this section](upgrade/migration.md).
 
 ## From 2.0 to 2.1
 
-[Read this section](guides/migration.md#from-20-to-21).
+[Read this section](upgrade/migration.md).
 
 ### Before you upgrade
 
-[Read this section](guides/migration.md#before-you-upgrade).
+[Read this section](upgrade/migration.md).
 
 ### Assets that change as they load
 
-[Read this section](guides/migration.md#assets-that-change-as-they-load).
+[Read this section](upgrade/migration.md).
 
 ### Defaults that changed
 
-[Read this section](guides/migration.md#defaults-that-changed).
+[Read this section](upgrade/migration.md).
 
 ### Switches that put 2.0's behaviour back, or measure the new one
 
-[Read this section](guides/migration.md#switches-that-put-20s-behaviour-back-or-measure-the-new-one).
+[Read this section](upgrade/migration.md).
 
 ### Text
 
-[Read this section](guides/migration.md#text).
+[Read this section](upgrade/migration.md).
 
 ### Fonts
 
-[Read this section](guides/migration.md#fonts).
+[Read this section](upgrade/migration.md).
 
 ### Layout
 
-[Read this section](guides/migration.md#layout).
+[Read this section](upgrade/migration.md).
 
 ### Controls, focus and navigation
 
-[Read this section](guides/migration.md#controls-focus-and-navigation).
+[Read this section](upgrade/migration.md).
 
 ### Input
 
-[Read this section](guides/migration.md#input).
+[Read this section](upgrade/migration.md).
 
 ### Rendering
 
-[Read this section](guides/migration.md#rendering).
+[Read this section](upgrade/migration.md).
 
 ### Animation and tweens
 
-[Read this section](guides/migration.md#animation-and-tweens).
+[Read this section](upgrade/migration.md).
 
 ### Extensions
 
-[Read this section](guides/migration.md#extensions).
+[Read this section](upgrade/migration.md).
 
 ### Servers
 
-[Read this section](guides/migration.md#servers).
+[Read this section](upgrade/migration.md).
 
 ### C++ of your own
 
-[Read this section](guides/migration.md#c-of-your-own).
+[Read this section](upgrade/migration.md).
 
 ### Packaging
 
-[Read this section](guides/migration.md#packaging).
+[Read this section](upgrade/migration.md).
 
 ## 1. Before you open the project
 
-[Read this section](guides/migration.md#1-before-you-open-the-project).
+[Read this section](upgrade/migration.md).
 
 ## 2. Install
 
-[Read this section](guides/migration.md#2-install).
+[Read this section](upgrade/migration.md).
 
 ## 3. What the redirects carry
 
-[Read this section](guides/migration.md#3-what-the-redirects-carry).
+[Read this section](upgrade/migration.md).
 
 ## 4. What no longer exists
 
-[Read this section](guides/migration.md#4-what-no-longer-exists).
+[Read this section](upgrade/migration.md).
 
 ## 5. Behaviour to check
 
-[Read this section](guides/migration.md#5-behaviour-to-check).
+[Read this section](upgrade/migration.md).
 
 ### Input
 
-[Read this section](guides/migration.md#input).
+[Read this section](upgrade/migration.md).
 
 ### Rendering
 
-[Read this section](guides/migration.md#rendering).
+[Read this section](upgrade/migration.md).
 
 ### Seeing it
 
-[Read this section](guides/migration.md#seeing-it).
+[Read this section](upgrade/migration.md).
 
 ## 6. C++ of your own
 
-[Read this section](guides/migration.md#6-c-of-your-own).
+[Read this section](upgrade/migration.md).
 
 ## 7. When something does not come across
 
-[Read this section](guides/migration.md#7-when-something-does-not-come-across).
+[Read this section](upgrade/migration.md).

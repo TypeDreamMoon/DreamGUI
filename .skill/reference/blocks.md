@@ -2,29 +2,125 @@
 
 > This page stands on its own: what an author needs is here, and an agent that cannot open its links loses nothing it
 > needs. The links lead to the online manual for depth. Look names up (DreamMCP's `lookup`, or the symbols in
-> `Intermediate/DreamSource/ui.db`) instead of guessing them. Built from `Docs/language/building-blocks.md` by `.skill/build-reference.ps1`.
-## Building blocks
+> `Intermediate/DreamSource/ui.db`) instead of guessing them. Built from `Docs/authoring/building-blocks.md` by `.skill/build-reference.ps1`.
+The building blocks are the reusable `.dui` components in the DreamGUI example library: each block is a whole file whose colours, font sizes, spacing and control styles all come from a [preset](https://gui.toolchain.64hz.cn/en/docs/authoring/presets/), with the choice made by `Theme.dui` at the source root. After importing with `use`, a component is a node type; [Add to a project](#add-to-project) below gives the file locations and class setup steps, [Interface reference](#interfaces) lists each block's interface, and each block's section gives usage, limits and the complete source. For the five complete screens built from them, see [Starter screens](https://gui.toolchain.64hz.cn/en/docs/authoring/starter-screens/).
 
-Each block below is a whole file: copy it into your project's source folder (`DreamSource/UI/`) at the path its first
-line gives after `DUI/`. They wear the [presets](https://gui.toolchain.64hz.cn/en/docs/dui/presets/) through `Theme.dui` at the root of that folder, so they
-change look with it; copy that file too. Every block
-compiles and lays out with no error and no warning, under every preset, and the two demo screens at the end place them
-all; the three screens turned in 3D stand on their own. The [starter screens](https://gui.toolchain.64hz.cn/en/docs/dui/starter-screens/) are built from them.
+The plugin documentation records that these blocks compile without errors and lay out without problems under all four presets, `Default`, `Ember`, `Signal` and `Paper`; this page has not re-run the checks. After changing a path or content, run `check` and `layout` according to the [check and layout tools](https://gui.toolchain.64hz.cn/en/docs/tools/mcp-scripting/). For the basics of `.dui`, see [Writing interfaces in `.dui` text](https://gui.toolchain.64hz.cn/en/docs/authoring/dui/) and the [cheat sheet](https://gui.toolchain.64hz.cn/en/docs/authoring/cheatsheet/).
 
-What they show, besides themselves:
+<a id="add-to-project"></a>
 
-- **The root of a screen** scales a design canvas to the viewport, so a screen laid out once at 1920 x 1080 fits
-  1280 x 720 and 2560 x 1440 alike.
-- **Decoration never reaches text.** A panel's accent edge, a card's glow and a selected row's wash are drawn first,
-  under the text, in the space the padding keeps free -- never on top of it, never past the panel.
-- **Content that looks real.** The values differ from one another and read like a game's: names, places, counts.
-- **States are shown, not rebuilt.** A selected tab, row or card is the same block with `Selected = true`: the parts
-  that mark it are always there, and `Shown <- Selected` turns them on.
+## Add to a project
 
-### The root of a screen
+<a id="layout-and-theme"></a>
 
+### File layout and `Theme.dui`
+
+These files do not enter a project with the plugin automatically — the `DreamSource/UI/` folder shipped with plugin 1.1.0 holds the four presets and `Examples/ComponentStudio.dui`, while the component sources on this page and the five starter screens are given as documentation (and are also kept under the plugin repository's `Docs/`). Copy the code blocks below into your project's source folder in this layout:
+```text
+DreamSource/UI/
+  Theme.dui
+  Blocks/
+    Skeleton.dui  Panel.dui  StatBar.dui  Tab.dui  ListRow.dui
+    Icon.dui  ItemCard.dui  ItemSlot.dui  HudPlate.dui
+    KeyHint.dui  MenuItem.dui
+  Starter/
+    TitleMenu.dui  Inventory.dui  FieldHud.dui  Journal.dui  Results.dui
 ```
-// DUI/Blocks/Skeleton.dui
+
+`use` paths are relative to the **source root**, not to the current file: `use "Theme.dui" as ui` in `Blocks/Panel.dui` points at `DreamSource/UI/Theme.dui`, and `use "Blocks/Icon.dui" as Icon` points at `DreamSource/UI/Blocks/Icon.dui`. Do not put `Theme.dui` in `Blocks/`. If the source directory moves elsewhere, place this tree under the configured source root as well; see [Source directories and legacy DUI folders](https://gui.toolchain.64hz.cn/en/docs/start/source-directory/).
+
+`Theme.dui` needs only one line, and the namespace is fixed as `ui`:
+```dui
+// DreamSource/UI/Theme.dui
+use "Plugin.DreamGUI:Presets/Default.dui"
+```
+
+Replace `Default` with `Ember`, `Signal` or `Paper` to reskin everything; see [Presets](https://gui.toolchain.64hz.cn/en/docs/authoring/presets/) for each preset's colours, sizes and style names.
+
+<a id="classes"></a>
+
+### Create a class for each file and compile
+
+The `class` line in each file names the widget Blueprint it belongs to, for example `/Game/UI/Blocks/WBP_Panel` for `Blocks/Panel.dui`. `use ... as Panel` resolves to that class, not to the file itself; every file that will be imported with `use` or compiled as a standalone screen needs a corresponding class:
+
+1. Following the path in the `class` line, create a **DreamUI Text User Widget** (`UDreamTextUserWidget`) Blueprint in the Content Browser; create one for each of the five starter screens.
+2. Open the Blueprint, pick the matching `.dui` with **Set Source File...** on the designer toolbar, and compile. For the steps and compile status see [Creating your first text widget Blueprint](https://gui.toolchain.64hz.cn/en/docs/start/first-widget/).
+3. `use` it and place it in the screen.
+```dui
+use "Theme.dui" as ui
+use "Blocks/Panel.dui" as Panel
+use "Blocks/Tab.dui" as Tab
+
+Panel Detail {
+    Kicker = "Rare weapon"
+    Heading = "Ashwood Longbow"
+    AnchorData.AnchorMin = (0.5, 0.5)
+    AnchorData.AnchorMax = (0.5, 0.5)
+    AnchorData.SizeDelta = (720, 560)
+
+    HorizontalBox Tabs {
+        Spacing = 4
+        Tab All {
+            Label = "All"
+            Selected = true
+            @slot Size = (120, 44)
+        }
+    }
+
+    slot Footer {
+        Native.Button Equip : ui.ButtonPrimary {
+            Text : ui.LabelOnAccent { Text = "Equip" }
+        }
+    }
+}
+```
+
+A few things to keep in mind:
+
+- A `use` file that cannot be read, cannot be parsed or imports in a cycle reports `DUI2012`; a `use ... as` alias that cannot resolve its class reports `DUI5018`, usually because the matching Blueprint was not created or the path does not match the `class` line.
+- A mismatch between the `class` line and the Blueprint package path only warns with `DUI6003`, but do not rely on it. When moving or renaming, change the `class` line, the Blueprint path and all `use` lines together.
+- Paths are relative to the source root; moving a block to another directory means updating every `use` line that references it.
+- To borrow a block's technique just once, copy the needed nodes and `style` into your own file: a file compiled into a class can have only one root node, and an alias such as `use "Theme.dui" as ui` cannot be declared twice in the same file.
+
+<a id="interfaces"></a>
+
+## Interface reference
+
+Every block's class sits under `/Game/UI/Blocks/` and is named `WBP_<file name>`; the `class` line in the source is authoritative. Every `props` field can be assigned on an instance or bound one-way with `<-` by the host; events are routed with `->`.
+
+| Block | File (under the source root) | `props` (defaults) | Slots / events |
+|---|---|---|---|
+| [Screen root](#screen-root) | `Blocks/Skeleton.dui` | — | — |
+| [Panel](#panel) | `Blocks/Panel.dui` | `Kicker`, `Heading` | Default slot (body); named slot `Footer` |
+| [Stat bar](#stat-bar) | `Blocks/StatBar.dui` | `Label`, `Value`, `Gain`, `Loss`, `Percent = 0.5` | — |
+| [Tab](#tab) | `Blocks/Tab.dui` | `Label`, `Selected = false` | Event `Picked` |
+| [List row](#list-row) | `Blocks/ListRow.dui` | `Label`, `Detail`, `Value`, `Selected = false` | Named slot `Badge` |
+| [Placeholder icon](#placeholder-icons) | `Blocks/Icon.dui` | `Kind = 0` (0–7) | — |
+| [Item card](#item-card) | `Blocks/ItemCard.dui` | `Name`, `Kind`, `Glyph = 0`, `Count`, `Selected = false` | — |
+| [Item slot](#item-slot) | `Blocks/ItemSlot.dui` | `Glyph = 0`, `Rarity = 0`, `Count`, `Empty = false`, `Selected = false` | — |
+| [HUD plate](#hud-plate) | `Blocks/HudPlate.dui` | `Name`, `Level`, `Health = 0.8`, `Stamina = 0.6` | — |
+| [Key hint](#key-hint) | `Blocks/KeyHint.dui` | `Key`, `Action` | — |
+| [Menu item](#menu-item) | `Blocks/MenuItem.dui` | `Label`, `Note`, `Selected = false` | Event `Picked` |
+
+`Text` props without a default value are empty strings. `ItemCard.Kind` is the category text under the card while `Glyph` is the icon number; `ItemSlot.Glyph` is the `Kind` of its `Icon` in the same way.
+
+<a id="conventions"></a>
+
+## Conventions shared by all blocks
+
+- **Size comes from outside.** Every block's root is `ui.FillParent` and has no size of its own; in a box, size it with a slot line (`@slot Size`, `MinDesiredSize` or `ui.FillSlot`), on a canvas with `AnchorData`. A node with neither an anchor nor a slot is 100×100 (see [Anchors, pivots and sizes](https://gui.toolchain.64hz.cn/en/docs/authoring/layout/#anchors-pivots-and-size)).
+- **Decoration never covers text or leaves the panel.** Accent edges, glows, selection fills and icon parts are drawn before the content or placed in the gap left by padding; layers above a clickable face (such as `Wash` and `Edge` in [the menu item](#menu-item)) set `Raycastable = Disabled`. Do the same when adding your own layers, or clicks will land on the decoration.
+- **Selection is the same block, not another one.** Selected tabs, rows, cards and slots carry `Selected = true`, and the marker parts toggle with `Shown <- Selected`; do not duplicate the block.
+- **Colours and fonts come from the preset.** Blocks hard-code no colours, font sizes or control styles; everything is `@ui.*` or `: ui.*`. Blocks follow automatically when the preset changes (see [Presets and look combinations](#presets)).
+- **Presentation and interaction are separate.** Only `Tab` and `MenuItem` fire `Picked`, and they do not change `Selected` themselves; `ListRow`, `ItemCard`, `ItemSlot` and the rest do not respond to clicks. Selection, clicks and data are the host screen's responsibility.
+
+<a id="screen-root"></a>
+
+## Screen root
+
+`Blocks/Skeleton.dui` is the starting point of every screen: the full-screen backdrop, the `ScaleBox` that scales the 1920×1080 design canvas to the viewport, and the `Design` canvas that holds the content. It has no `props`; the blocks that follow and all the starter screens live on this canvas.
+```dui
+// DreamSource/UI/Blocks/Skeleton.dui
 class /Game/UI/Blocks/WBP_Skeleton
 use "Theme.dui" as ui
 
@@ -57,19 +153,21 @@ Widget Root : ui.FillParent {
 }
 ```
 
-The canvas is what makes a fixed design fit every size. Two things matter. The backdrop is outside the scale box, so it
-fills a viewport of any shape; on a viewport wider than 16 : 9 the canvas stands in the middle with backdrop on both
-sides. And the canvas tells the scale box its size with `@slot Size = (1920, 1080)` as well as its `SizeDelta`:
-without it the scale box measures the canvas by what is inside it, and scales the screen several times too large.
+Key points:
 
-### Panel
+- **The backdrop is outside the scale box.** `Backdrop` is the first child of the root `Overlay` and outside the `ScaleBox`, so on a viewport wider than 16:9 the canvas is centred and the backdrop fills both sides; putting the backdrop inside `Design` leaves blank bars.
+- **The canvas declares its own size.** `Design` writes both `AnchorData.SizeDelta = (1920, 1080)` and `@slot Size = (1920, 1080)`. The `ScaleBox` learns the scale from `@slot Size`; with only `SizeDelta` it measures the canvas by its content and scales the screen off the edges. For the full explanation of scaling a design to the viewport, see [Measurement boundaries in layout](https://gui.toolchain.64hz.cn/en/docs/authoring/layout/#text-and-scroll-measurement).
+- The canvas is a plain `Widget` with no layout container, so its children are positioned with anchors and `AnchoredPosition` Y points up; when you need grouped layout, add an `Overlay`, `VerticalBox` or similar container yourself. For the formulas see [Anchors, pivots and sizes](https://gui.toolchain.64hz.cn/en/docs/authoring/layout/#anchors-pivots-and-size).
+- To change the canvas size, change both places (`SizeDelta` and `@slot Size`); every other position is written in 1920×1080 design pixels.
+- The root uses `ui.FillParent` and receives the screen size once attached to the viewport. Components inside the canvas are positioned with `AnchorData`; for example the `Heading` in the sample is pinned to the top-left with `AnchorMin/Max = (0, 1)`, `Pivot = (0, 1)` and `AnchoredPosition = (112, -72)`.
 
-A panel with a header (a small label over a title), a body and a footer. The body is the default slot: what a host
-nests in the instance goes there, one under another. The footer is a named slot, right-aligned, for the panel's
-buttons.
+<a id="panel"></a>
 
-```
-// DUI/Blocks/Panel.dui
+## Panel
+
+`Blocks/Panel.dui` is a panel with a header, body and footer. `Kicker` is the small label above the title and `Heading` is the title, both bound to props. The body is the default slot: children nested directly in an instance go into the inner vertical box (spacing 14), with margins from the outer padding. The footer is the named slot `Footer`, right-aligned, for buttons.
+```dui
+// DreamSource/UI/Blocks/Panel.dui
 class /Game/UI/Blocks/WBP_Panel
 use "Theme.dui" as ui
 
@@ -119,13 +217,22 @@ Widget Root : ui.FillParent {
 }
 ```
 
-### Stat bar
+Usage and limits:
 
-A label, its value, what a comparison would gain or lose, and a meter. The value and the meter's fill are each
-instance's own.
+- The panel root is `ui.FillParent`. Position and size it on a canvas with anchors, or in a box with `@slot Size` or `ui.FillSlot`.
+- Default-slot content stacks vertically; `@slot HorizontalAlignment = Fill` makes nodes fill the width, and fixed heights use `MinDesiredSize` or `@slot Size`. `ui.FillSlot` suits backgrounds and content that fill the whole block: it removes the node's own 100×100 size and makes the slot fill in both directions.
+- Content in `slot Footer { ... }` goes into a right-aligned `HorizontalBox` (spacing 12) and can hold several buttons directly; the starter screens wrap another `HorizontalBox` inside to set their own spacing. For left alignment or a different arrangement, skip `Footer` and put the content in the body.
+- The header is fixed at two lines. If you do not want a Kicker or need a different title structure, copy the file into a local variant instead of overriding it on every instance.
+- The decorations `Face` and `TopEdge` are drawn before `Column`; `TopEdge` is inset from the rounded corners by 16 px left and right padding. Do not draw the accent edge after the text or push it into the text area.
+- Panels do not clip content; a body taller than the instance draws outside the panel (see [Measurement boundaries in layout](https://gui.toolchain.64hz.cn/en/docs/authoring/layout/#text-and-scroll-measurement)). Give it enough height, or put growing content in a `ScrollBox`.
 
-```
-// DUI/Blocks/StatBar.dui
+<a id="stat-bar"></a>
+
+## Stat bar
+
+`Blocks/StatBar.dui` is a stat line with a label, a value, comparison gains and losses, and a meter. `Gain` and `Loss` are signed text already (such as `"+6"`, `"-4"`); leave them empty to show only the label and meter.
+```dui
+// DreamSource/UI/Blocks/StatBar.dui
 class /Game/UI/Blocks/WBP_StatBar
 use "Theme.dui" as ui
 
@@ -168,12 +275,32 @@ Widget Root : ui.FillParent {
 }
 ```
 
-### Tab
+Usage and limits:
 
-One tab of a tab bar. Place several in a `HorizontalBox`; the selected one says `Selected = true`.
+- Give it a row height in your screen, for example:
+  ```dui
+  StatBar Draw {
+      Label = "Draw weight"
+      Value = "48"
+      Gain = "+6"
+      Percent = 0.64
+      @slot { HorizontalAlignment = Fill  MinDesiredSize = (0, 52) }
+  }
+  ```
 
-```
-// DUI/Blocks/Tab.dui
+  The starter screens reuse it with `style StatRow { @slot { HorizontalAlignment = Fill  MinDesiredSize = (0, 52) } }`.
+- `Percent` is a 0–1 `Number` fed to `Native.ProgressBar`; `Value` is `Text`, not `Number`. To show a dynamic value, bind the props with `<-` in the host; the component's internal `Percent <- Percent` updates along with it.
+- Gains and losses use the preset's `ui.GoodText` and `ui.BadText`; leave them empty when not comparing.
+- The meter is at least 8 px high; for a taller one, change the `MinDesiredSize` on `Meter`'s slot in the block.
+- The whole bar uses the preset's `ui.Meter` (accent colour). For semantically meaningful bars such as health or experience, use `MeterGood`, `MeterBad` or `MeterWarn`; see [HUD plate](#hud-plate).
+
+<a id="tab"></a>
+
+## Tab
+
+`Blocks/Tab.dui` is one tab in a tab bar. Place several `Tab`s in a `HorizontalBox`; the selected instance is marked `Selected = true` and shows a face with a weak accent fill and an underline, while the unselected one shows the quiet face. Clicking either face fires `Picked`.
+```dui
+// DreamSource/UI/Blocks/Tab.dui
 class /Game/UI/Blocks/WBP_Tab
 use "Theme.dui" as ui
 
@@ -205,13 +332,21 @@ Widget Root : ui.FillParent {
 }
 ```
 
-### List row
+Usage and limits:
 
-A row of a list: a badge the host gives, a name over a detail line, and a value on the right. A slot with no layout box
-places what is put in it by its anchors, so the badge fills its hole with `ui.FillParent` (see the demo).
+- Size each tab in its slot, for example `@slot Size = (120, 44)` or a `TabCell` style; the root is `ui.FillParent`, so without a size it takes the default size. The starter screens use 132×44 (inventory), 124×44 (journal) and 120×44 (sample).
+- The host decides selection: set `Selected = true` on exactly one tab. `Picked` takes no arguments and routes per instance, for example `Tab All { Picked -> HandleAll }`; then update each instance's `Selected` in the handler, or use a ViewModel selection index instead. `Tab` never switches selection itself.
+- Route to a function on the screen class; a missing handler or a signature mismatch reports `DUI6004` / `DUI6005`; see [Event routes](https://gui.toolchain.64hz.cn/en/docs/authoring/bindings/#event-routes).
+- If you only need the look and leave page switching to `Native.TabView`, this block still works; if you want page switching as well, use the control's `Native.TabView` directly (see [The DreamUI control library](https://gui.toolchain.64hz.cn/en/docs/authoring/controls/)).
+- The 3 px `ui.AccentBar` underneath and the selected face both toggle via `Shown <- Selected`; deselecting hides both layers.
 
-```
-// DUI/Blocks/ListRow.dui
+<a id="list-row"></a>
+
+## List row
+
+`Blocks/ListRow.dui` is one row in a list: a badge on the left, two lines of text (name and detail) and a value on the right. A selected row gains a weak accent fill and an accent bar on the left.
+```dui
+// DreamSource/UI/Blocks/ListRow.dui
 class /Game/UI/Blocks/WBP_ListRow
 use "Theme.dui" as ui
 
@@ -263,14 +398,29 @@ Widget Root : ui.FillParent {
 }
 ```
 
-### Placeholder icons
+Usage and limits:
 
-Neutral icons drawn from rect blocks, polygons and rings, so a screen looks finished before the art exists: a sword, a
-shield, a potion, a gem, a skill, a coin, a scroll and a key. They take the preset's colours. Swap the block for art
-later; the screens that place it do not change.
+- The root is `ui.FillParent`; give it height in the row's slot (the starter screens use `MinDesiredSize` of 64–72 px). Directly in a `VerticalBox`, write `@slot { HorizontalAlignment = Fill  MinDesiredSize = (0, 72) }`.
+- `Badge` is a slot with **no layout container**, only 12×12: its content is placed by its own anchors, and it accepts a single widget. Use `ui.FillParent` for the badge (the `Dot` style in the starter screens) or set anchors and size yourself; a node with the default 100×100 will overflow the whole row:
+  ```dui
+  style Dot : ui.FillParent { CornerRadius = (1, 1, 1, 1) }
+  ListRow Bell {
+      Label = "The Drowned Bell"; Detail = "Saltmarsh, east of the ferry"; Value = "Lv 12"; Selected = true
+      slot Badge { RectBlock : Dot { BodyColor = @ui.Accent } }
+  }
+  ```
 
-```
-// DUI/Blocks/Icon.dui
+- `Label` uses `ui.Lead` (with the font size changed to body size), `Detail` uses `ui.Caption` coloured `ui.InkSoft`, and `Value` uses `ui.Figure` right-aligned. To show something else, edit the file or make a local variant.
+- This block has no click event. To make the whole row a button, overlay a `Native.Button` on it and route `OnClicked`; when the button sits under decoration layers, set `Raycastable = Disabled` on the decoration (see [Menu item](#menu-item)).
+- Selection is the same row with `Selected`; do not duplicate two rows and alternate them.
+
+<a id="placeholder-icons"></a>
+
+## Placeholder icon
+
+`Blocks/Icon.dui` is a neutral placeholder icon drawn from rectangle blocks, polygons and rings, so a screen looks complete before the art arrives. `Kind` selects which drawing is shown; the icon lives in a 64×64 design box and scales with a `ScaleBox`, so it draws at whatever size the instance gives it.
+```dui
+// DreamSource/UI/Blocks/Icon.dui
 class /Game/UI/Blocks/WBP_Icon
 use "Theme.dui" as ui
 
@@ -481,14 +631,36 @@ Widget Root : ui.FillParent {
 }
 ```
 
-### Item card and item slot
+| `Kind` | Name | Drawing |
+|---|---|---|
+| `0` | Sword | A blade rotated 45°, with guard, grip and pommel |
+| `1` | Shield | A rounded shield rim, face and central boss |
+| `2` | Potion | A round flask, liquid surface, neck and cork |
+| `3` | Gem | A square stone at 45° with a brighter small facet |
+| `4` | Skill | A hexagonal frame, inner core and diamond spark |
+| `5` | Coin | A disc, a thin ring and a vertical mark |
+| `6` | Scroll | A sheet and three lines of writing, the last in the accent colour |
+| `7` | Key | A ring bow, shaft and bit, tilted −45° overall |
 
-A card for a list of things to choose from, and a square for an inventory grid. Each sits its icon in a well, behind a
-soft glow, where nothing can reach the words. The slot's rarity strip is one of five parts, each shown for its own
-value of `Rarity`.
+Usage and limits:
 
-```
-// DUI/Blocks/ItemCard.dui
+- Write `Icon PurseIcon { Kind = 5 }` in an instance and size it with a slot or anchors; the screens use 32 (purse), 48 (rewards), 56 (item slot), 72 (item card), 120 (item details) and 64 (icon demo).
+- It uses preset colours only (`ui.Ink`, `ui.InkFaint`, `ui.Accent`, `ui.Sunken`, `ui.OnAccent`) and references no textures. When replacing it with art later, change the users such as `ItemCard` and `ItemSlot` (swap `Icon` for `Image`), or replace the interior of `Icon.dui` while keeping the `Kind` interface; callers need no change.
+- A `Kind` outside 0–7 draws nothing and leaves only empty space.
+- Parts set `Raycastable = Disabled` and never block clicks.
+- The order of `RectBlock.CornerRadius` is **bottom-right, top-right, top-left, bottom-left** (not clockwise from top-left), and the unit defaults to percent (`1` is a full corner radius); preset panel styles set the mode to `Value` and write pixels. The `Round` style relies on the default percent mode.
+
+<a id="item-card-and-slot"></a>
+
+## Item card and item slot
+
+<a id="item-card"></a>
+
+### Item card
+
+`Blocks/ItemCard.dui` is a card in a list of selectable things: an icon and glow in a well, a name, a category and a count badge in the corner; when selected it switches to the `ui.CardSelected` face.
+```dui
+// DreamSource/UI/Blocks/ItemCard.dui
 class /Game/UI/Blocks/WBP_ItemCard
 use "Theme.dui" as ui
 use "Blocks/Icon.dui" as Icon
@@ -543,8 +715,21 @@ Widget Root : ui.FillParent {
 }
 ```
 
-```
-// DUI/Blocks/ItemSlot.dui
+Usage and limits:
+
+- Size the card in a horizontal box: the starter screens use 168×220 (results loot and demos) and the curved-card sample uses 200×250. For example `ItemCard Garnet : CardCell { Name = "River Garnet"; Kind = "Gem"; Glyph = 3; Count = "x2" }`.
+- `Glyph` is the `Kind` of the `Icon`; `Kind` is the category text under the card; `Count` is written in the bottom-right corner of the icon area (it may be empty); `Name` is the name. Treating `Glyph` as the category and `Kind` as the number is the most common mix-up.
+- The icon sits centred at 72 px in a 112 px high well; the glow stays inside the well and the name and category below, so decoration never covers text. Change the file if you need a larger icon.
+- This block is presentation plus the `Selected` look, with no click event; to make it selectable, overlay a `Native.Button` or wrap it.
+- Long names can overflow the width; after changing copy, run `layout` to check for `DUI8002`.
+
+<a id="item-slot"></a>
+
+### Item slot
+
+`Blocks/ItemSlot.dui` is one cell of an inventory grid: a well, an icon, a rarity strip along the bottom, a count at the top-right and a selection fill.
+```dui
+// DreamSource/UI/Blocks/ItemSlot.dui
 class /Game/UI/Blocks/WBP_ItemSlot
 use "Theme.dui" as ui
 use "Blocks/Icon.dui" as Icon
@@ -590,13 +775,27 @@ Widget Root : ui.FillParent {
 }
 ```
 
-### HUD plate
+Usage and limits:
 
-A HUD group: a name, a level and two meters on a see-through plate. A HUD is drawn over the game, so every group stands
-on a `ui.Plate` and stays readable over a bright sky or a dark cave.
+- The starter screens give grid cells `@slot Size = (104, 104)` and use 76×76 for the quick bar; `rows` tables can write the values directly (in the order `Glyph`, `Rarity`, `Count`):
+  ```dui
+  rows ItemSlot : Cell (Glyph, Rarity, Count) {
+      0, 2, "" { Selected = true };  1, 1, "";  2, 0, "x3"
+  }
+  ```
 
-```
-// DUI/Blocks/HudPlate.dui
+  Empty cells use `ItemSlot : EmptyCell`, where `style EmptyCell : Cell { Empty = true }`.
+- `Rarity` ranges from 0 to 4 and maps to the `Common`, `Uncommon`, `Rare`, `Epic` and `Legendary` rarity strips; `Empty = true` draws no icon or rarity strip, but `Count` is still drawn, so do not pass a count for an empty slot. A `Rarity` outside 0–4 has no strip.
+- `Glyph` is the `Kind` of the `Icon`.
+- Like `ItemCard`, it is a presentation block with no click event; selection is controlled by `Selected`.
+
+<a id="hud-plate"></a>
+
+## HUD plate
+
+`Blocks/HudPlate.dui` is one corner of a HUD: a name, a level and two meters (health and stamina) on a translucent plate. It stands on `ui.Plate`, so it stays readable over a bright sky or a dark cave.
+```dui
+// DreamSource/UI/Blocks/HudPlate.dui
 class /Game/UI/Blocks/WBP_HudPlate
 use "Theme.dui" as ui
 
@@ -639,14 +838,24 @@ Widget Root : ui.FillParent {
 }
 ```
 
-### Key prompt and menu line
+Usage and limits:
 
-A key cap with what it does, for the prompts along the bottom of a screen; and a line of a vertical menu. A node is
-100 x 100 until told otherwise, and a box that sizes itself to its children counts that, so the cap and its label set
-`AnchorData.SizeDelta = (0, 0)` to be as wide as the key's name.
+- Size it and anchor it to a corner of the HUD, for example 380×104, 48 px from the bottom-left; the starter field HUD puts it bottom-left (`AnchorData.AnchorMin/Max = (0, 0)`, `Pivot = (0, 0)`, `AnchoredPosition = (48, 48)`).
+- `Health` and `Stamina` are 0–1 `Number`s using `MeterBad` and `MeterGood` respectively; `Level` is accent-coloured text. The two meters are fixed; for a third, copy the file into a local variant (change the `class` line and its callers).
+- It covers one HUD group only; the full HUD is made of plates and prompts. Do not give it a full-screen backdrop in a real HUD (the field HUD's `Scene` is for preview only).
+- Presentation block; bind the props to character data to update it.
 
-```
-// DUI/Blocks/KeyHint.dui
+<a id="key-hint-and-menu-item"></a>
+
+## Key hint and menu item
+
+<a id="key-hint"></a>
+
+### Key hint
+
+`Blocks/KeyHint.dui` is a key cap plus a line of description, used for prompts along the bottom of a screen or in a HUD.
+```dui
+// DreamSource/UI/Blocks/KeyHint.dui
 class /Game/UI/Blocks/WBP_KeyHint
 use "Theme.dui" as ui
 
@@ -683,8 +892,20 @@ Widget Root : ui.FillParent {
 }
 ```
 
-```
-// DUI/Blocks/MenuItem.dui
+Usage and limits:
+
+- Give it a slot size, for example `KeyHint Pick { Key = "Enter"; Action = "Equip"; @slot Size = (150, 36) }`; the root is `ui.FillParent`, and the default 100×100 will look large. Write multi-key combinations (`"W S"`, `"Q E"`) directly into `Key`.
+- The key cap sizes to its text: both `Cap` and `KeyText` set `AnchorData.SizeDelta = (0, 0)`, otherwise the node's default 100×100 becomes the cap size; the cap is at least 36×32, with 10 px left and right of the label. Keep both sizes at zero when changing the cap style.
+- The description uses `ui.Caption` and `ui.InkSoft`, centred vertically in the remaining space. It takes no input and only prompts.
+- Put several prompts in one row with a `HorizontalBox`; the starter screens put the whole group in a corner of the screen.
+
+<a id="menu-item"></a>
+
+### Menu item
+
+`Blocks/MenuItem.dui` is one line of a vertical menu: a label on the left, a short note on the right and an accent bar when selected. Clicking the whole line fires `Picked`.
+```dui
+// DreamSource/UI/Blocks/MenuItem.dui
 class /Game/UI/Blocks/WBP_MenuItem
 use "Theme.dui" as ui
 
@@ -732,421 +953,122 @@ Widget Root : ui.FillParent {
 }
 ```
 
-### Turned in 3D
+Usage and limits:
 
-Three turns a game screen asks for again and again, each a whole screen. Which way a turn goes is easy to get backwards,
-and a panel meant to face the middle then turns its back on it. These are the signs, checked against the picture:
+- Put it in a `VerticalBox` and give it a row height (60 for the title menu): `style Line { @slot { HorizontalAlignment = Fill  MinDesiredSize = (0, 60) } }`, then `MenuItem Continue : Line { Label = "Continue"; Note = "Chapter III"; Selected = true }`.
+- The clickable face is `Face` underneath (`Native.Button : ui.TabOff`), which fires `Picked` on click; the `Wash` and `Edge` above it on selection are look only and set `Raycastable = Disabled`. Any decoration you add to the line must also ignore the pointer, or clicks will land on the decoration.
+- Only one item is selected: the host maintains `Selected`; `Picked` takes no arguments and routes per instance (`Picked -> HandleContinue`) or is captured at the parent; `MenuItem` never switches selection itself.
+- `Note` may be empty; `ui.TabOff` provides the hover fill, and the selected fill uses `ui.AccentFade` (opacity 0.25).
 
-| The turn | Write | What the picture shows |
-| --- | --- | --- |
-| A panel on the left that faces the middle | `RenderRotation = (0, -14, 0)` | its right edge, the inner one, farther and drawn shorter |
-| A panel on the right that faces the middle | `RenderRotation = (0, 14, 0)` | its left edge, the inner one, farther and drawn shorter |
-| A plane laid back like a table seen from above | `RenderRotation = (-35, 0, 0)` | its top edge farther and narrower |
-| A row of cards that curves toward the player | a negative Yaw left of the middle, positive right of it, largest at the ends; the middle card `0` | each card's inner edge farther; the middle one square to the player |
+<a id="turned-in-3d"></a>
 
-A positive Yaw brings a node's right edge nearer, and a positive Pitch its top edge. `layout` and `preview` say in
-words which way each turned face looks as drawn -- `Panel RosterLeft, on the left: turned 14 degrees: faces toward
-the screen centre (right edge farther)` -- so read that line after every turn.
+## Turned-in-3D examples
 
-```
-// DUI/Blocks/FacingPanels.dui
-class /Game/UI/Blocks/WBP_FacingPanels
-use "Theme.dui" as ui
-use "Blocks/Panel.dui" as Panel
-use "Blocks/ListRow.dui" as ListRow
+Game interfaces repeatedly need three kinds of turn: two side panels facing the centre of the screen, a tabletop seen at a downward angle, and a row of cards curved toward the player. The three screens `Blocks/FacingPanels.dui`, `Blocks/TableTop.dui` and `Blocks/CardArc.dui` in the example library demonstrate these three techniques; they are not `use`-able components, and the key syntax is as follows.
 
-// Two panels that face the middle of the screen, as two team rosters do. A positive Yaw brings a node's right edge
-// nearer, so the panel on the left takes a negative Yaw (its inner, right edge goes back) and the panel on the right a
-// positive one (its inner, left edge goes back). Each turns about its own centre.
-style RowSlot {
-    @slot { HorizontalAlignment = Fill  MinDesiredSize = (0, 64) }
-}
-style Dot : ui.FillParent {
-    CornerRadius = (1, 1, 1, 1)
-}
+| View | Technique | Effect |
+|---|---|---|
+| Left panel facing the centre | `RenderRotation = (0, -14, 0)` | The panel's right edge (the inner side) is farther away and drawn shorter |
+| Right panel facing the centre | `RenderRotation = (0, 14, 0)` | The panel's left edge (the inner side) is farther away and drawn shorter |
+| A tabletop seen from above at an angle, tilted back | `RenderRotation = (-35, 0, 0)` | The top edge is farther away and narrower |
+| A row of cards curved toward the player | Yaw is negative to the left of centre and positive to the right, growing with distance from the centre, and `0` at the centre | Each card's inner edge is farther away, and the middle card faces the player |
+| Move outer cards back / the middle card forward | `RenderTranslation = (60, 0, 0)` / `(-40, 0, 0)` | X is depth: positive pushes away, negative pulls closer |
 
-Widget Root : ui.FillParent {
-    + Overlay { }
-    RectBlock Backdrop : ui.ScreenBackdrop : ui.FillSlot
-    ScaleBox Fit : ui.FillSlot {
-        Stretch = ScaleToFit
-        Widget Design {
-            AnchorData.SizeDelta = (1920, 1080)
-            @slot Size = (1920, 1080)
+`RenderRotation = (Pitch, Yaw, Roll)`: positive Yaw brings the node's right edge closer, and positive Pitch brings the top edge closer. Rotation is around `RenderTransformPivot`; `RenderRotation`, `RenderTranslation` and `RenderScale` affect drawing only and do not enter layout (see [Positions, sizes and render transforms](https://gui.toolchain.64hz.cn/en/docs/authoring/dui/#positions-sizes-and-transforms)). `layout` writes a facing description for faces tilted more than 2° (`faces` and the inline `turned in 3D`); read that line to verify the direction, see [What layout returns](https://gui.toolchain.64hz.cn/en/docs/tools/mcp-scripting/#what-layout-returns).
 
-            Panel RosterLeft {
-                Kicker = "Team one"
-                Heading = "Aurora"
-                AnchorData.AnchorMin = (0, 0.5)
-                AnchorData.AnchorMax = (0, 0.5)
-                AnchorData.Pivot = (0, 0.5)
-                AnchorData.AnchoredPosition = (120, 0)
-                AnchorData.SizeDelta = (440, 480)
-                RenderRotation = (0, -14, 0)
+`CardArc.dui` uses the same card block; the five cards differ only in rotation and translation:
+```dui
+style CardSlot { @slot Size = (200, 250) }
 
-                ListRow A1 : RowSlot {
-                    Label = "Wren Halloway";  Detail = "Vanguard";  Value = "Lv 31"
-                    slot Badge { RectBlock : Dot { BodyColor = @ui.Good } }
-                }
-                ListRow A2 : RowSlot {
-                    Label = "Ossian Marr";  Detail = "Marksman";  Value = "Lv 27"
-                    slot Badge { RectBlock : Dot { BodyColor = @ui.Good } }
-                }
-                ListRow A3 : RowSlot {
-                    Label = "Tamsin Vey";  Detail = "Medic";  Value = "Lv 29"
-                    slot Badge { RectBlock : Dot { BodyColor = @ui.InkFaint } }
-                }
-                ListRow A4 : RowSlot {
-                    Label = "Bram Hollis";  Detail = "Sapper";  Value = "Lv 24"
-                    slot Badge { RectBlock : Dot { BodyColor = @ui.Good } }
-                }
-            }
-
-            Panel RosterRight {
-                Kicker = "Team two"
-                Heading = "Vesper"
-                AnchorData.AnchorMin = (1, 0.5)
-                AnchorData.AnchorMax = (1, 0.5)
-                AnchorData.Pivot = (1, 0.5)
-                AnchorData.AnchoredPosition = (-120, 0)
-                AnchorData.SizeDelta = (440, 480)
-                RenderRotation = (0, 14, 0)
-
-                ListRow B1 : RowSlot {
-                    Label = "Kestrel Dune";  Detail = "Vanguard";  Value = "Lv 30"
-                    slot Badge { RectBlock : Dot { BodyColor = @ui.Good } }
-                }
-                ListRow B2 : RowSlot {
-                    Label = "Ilse Corran";  Detail = "Scout";  Value = "Lv 26"
-                    slot Badge { RectBlock : Dot { BodyColor = @ui.InkFaint } }
-                }
-                ListRow B3 : RowSlot {
-                    Label = "Maro Quill";  Detail = "Marksman";  Value = "Lv 28"
-                    slot Badge { RectBlock : Dot { BodyColor = @ui.Good } }
-                }
-                ListRow B4 : RowSlot {
-                    Label = "Sable Arkwright";  Detail = "Engineer";  Value = "Lv 25"
-                    slot Badge { RectBlock : Dot { BodyColor = @ui.Good } }
-                }
-            }
-        }
+HorizontalBox Arc {
+    Spacing = 40
+    AnchorData.SizeDelta = (1160, 250)
+    ItemCard FarLeft : CardSlot {
+        Name = "Tidecaller"; Kind = "Relic"; Glyph = 3
+        RenderRotation = (0, -24, 0)
+        RenderTranslation = (60, 0, 0)
+    }
+    ItemCard Left : CardSlot {
+        Name = "Ashen Crown"; Kind = "Relic"; Glyph = 4
+        RenderRotation = (0, -12, 0)
+        RenderTranslation = (20, 0, 0)
+    }
+    ItemCard Middle : CardSlot {
+        Name = "Heron Lantern"; Kind = "Relic"; Glyph = 6; Selected = true
+        RenderTranslation = (-40, 0, 0)
+    }
+    ItemCard Right : CardSlot {
+        Name = "Ferryman's Coin"; Kind = "Relic"; Glyph = 5
+        RenderRotation = (0, 12, 0)
+        RenderTranslation = (20, 0, 0)
+    }
+    ItemCard FarRight : CardSlot {
+        Name = "Saltglass Eye"; Kind = "Relic"; Glyph = 2
+        RenderRotation = (0, 24, 0)
+        RenderTranslation = (60, 0, 0)
     }
 }
 ```
 
-```
-// DUI/Blocks/TableTop.dui
-class /Game/UI/Blocks/WBP_TableTop
-use "Theme.dui" as ui
+`FacingPanels.dui` anchors two 440×480 `Panel`s at the left and right midpoints (`AnchoredPosition = (120, 0)` and `(-120, 0)`), with `RenderRotation = (0, -14, 0)` on the left and `(0, 14, 0)` on the right, each containing four `ListRow`s. `TableTop.dui` places a 1240×680 board at `(0, -60)` with an overall `RenderRotation = (-35, 0, 0)`; the board's six `Region` cards (`ui.Card`, one of them `ui.CardSelected`) tilt with the plane in their own plane.
 
-// A plane laid back like a table seen from above at an angle. A negative Pitch takes the top edge away, so the far
-// rows recede and draw narrower; a positive one would tip the top edge toward the player. Everything on the board is
-// in its plane and leans with it.
-style Region {
-    AnchorData.AnchorMin = (0.5, 0.5)
-    AnchorData.AnchorMax = (0.5, 0.5)
-    AnchorData.Pivot = (0.5, 0.5)
-    AnchorData.SizeDelta = (240, 132)
-    + Overlay { }
-}
-style RegionName : ui.Lead {
-    HAlign = Center
-    @slot { HorizontalAlignment = Fill  VerticalAlignment = Center  Padding = (12, 0, 12, 0) }
-}
+<a id="demo-screens"></a>
 
-Widget Root : ui.FillParent {
-    + Overlay { }
-    RectBlock Backdrop : ui.ScreenBackdrop : ui.FillSlot
-    ScaleBox Fit : ui.FillSlot {
-        Stretch = ScaleToFit
-        Widget Design {
-            AnchorData.SizeDelta = (1920, 1080)
-            @slot Size = (1920, 1080)
+## Demo screens
 
-            Text Heading : ui.Heading {
-                Text = "Campaign Table"
-                AnchorData.AnchorMin = (0, 1)
-                AnchorData.AnchorMax = (0, 1)
-                AnchorData.Pivot = (0, 1)
-                AnchorData.AnchoredPosition = (112, -72)
-                AnchorData.SizeDelta = (800, 56)
-            }
+Two more full-screen files arrange the blocks together so you can review all styles and preset combinations at once: `Blocks/PanelsDemo.dui` is a `Panel` with an introduction, three `StatBar`s and footer buttons plus a list panel with three `Tab`s and five `ListRow`s; `Blocks/ItemsDemo.dui` is a `HudPlate`, a row of six `ItemCard`s and a row of eight `Icon` kinds. They are not `use`-able components, and their layout follows the same block usage; for one visual check page that gathers every block, you can put one together from the blocks above following this structure. The five starter screens show more complete combinations; see [Starter screens](https://gui.toolchain.64hz.cn/en/docs/authoring/starter-screens/).
 
-            Widget Board {
-                AnchorData.SizeDelta = (1240, 680)
-                AnchorData.AnchoredPosition = (0, -60)
-                RenderRotation = (-35, 0, 0)
+<a id="common-mistakes"></a>
 
-                RectBlock Table : ui.Panel : ui.FillParent
-                Widget Saltmarsh : Region {
-                    AnchorData.AnchoredPosition = (-380, 150)
-                    RectBlock SaltmarshFace : ui.Card : ui.FillSlot
-                    Text SaltmarshName : RegionName { Text = "Saltmarsh" }
-                }
-                Widget Greyhook : Region {
-                    AnchorData.AnchoredPosition = (0, 150)
-                    RectBlock GreyhookFace : ui.CardSelected : ui.FillSlot
-                    Text GreyhookName : RegionName { Text = "Greyhook Pass" }
-                }
-                Widget Reedbank : Region {
-                    AnchorData.AnchoredPosition = (380, 150)
-                    RectBlock ReedbankFace : ui.Card : ui.FillSlot
-                    Text ReedbankName : RegionName { Text = "Reedbank" }
-                }
-                Widget Ferry : Region {
-                    AnchorData.AnchoredPosition = (-380, -150)
-                    RectBlock FerryFace : ui.Card : ui.FillSlot
-                    Text FerryName : RegionName { Text = "Old Ferry" }
-                }
-                Widget Ironmonger : Region {
-                    AnchorData.AnchoredPosition = (0, -150)
-                    RectBlock IronmongerFace : ui.Card : ui.FillSlot
-                    Text IronmongerName : RegionName { Text = "Ironmonger's Row" }
-                }
-                Widget HeronFen : Region {
-                    AnchorData.AnchoredPosition = (380, -150)
-                    RectBlock HeronFenFace : ui.Card : ui.FillSlot
-                    Text HeronFenName : RegionName { Text = "Heron Fen" }
-                }
-            }
-        }
-    }
-}
-```
+## Editing, common mistakes and diagnostics
 
-```
-// DUI/Blocks/CardArc.dui
-class /Game/UI/Blocks/WBP_CardArc
-use "Theme.dui" as ui
-use "Blocks/ItemCard.dui" as ItemCard
+The order for changing a block:
 
-// A row of cards that curves toward the player: every card faces the middle, the outer ones turned the most, and the
-// middle card square to the player and a little nearer. Left of the middle the Yaw is negative (a card's inner, right
-// edge goes back), right of it positive. A positive RenderTranslation X sets the outer cards back; a negative one
-// brings the middle card forward.
-style CardSlot {
-    @slot Size = (200, 250)
-}
+1. **Change the look** by editing `Theme.dui` at the source root first; to change a block's structure, edit the copy in your project — every screen that `use`s it changes too. To affect only one screen, copy to a new name, change the `class` line and create a new class, then have that screen `use` the new file.
+2. **Connect data** by assigning props or binding with `<-`; cells in `rows` are written values, not bindings.
+3. **Add interaction** with `Picked -> Handler` or `OnClicked -> Handler`; the handler must be on the screen class. To forward the event outward, declare `events { ... }` and then `emit`.
+4. **Check the paths**: the `class` line, the Blueprint path and the `use` path must agree.
+5. **Re-check**: `check` → `compile` → `layout` (use `sizes` to test several viewports) → `preview`; see [Check and layout tools](https://gui.toolchain.64hz.cn/en/docs/tools/mcp-scripting/).
 
-Widget Root : ui.FillParent {
-    + Overlay { }
-    RectBlock Backdrop : ui.ScreenBackdrop : ui.FillSlot
-    ScaleBox Fit : ui.FillSlot {
-        Stretch = ScaleToFit
-        Widget Design {
-            AnchorData.SizeDelta = (1920, 1080)
-            @slot Size = (1920, 1080)
+| Symptom | Cause | Fix |
+|---|---|---|
+| The whole screen is scaled up or overflows the viewport | The design canvas lacks `@slot Size`, or only `SizeDelta` was changed | Write `(1920, 1080)` in both; see [Screen root](#screen-root). |
+| No backdrop on the sides of a wide viewport | `Backdrop` was put inside `ScaleBox` | Move it outside `ScaleBox`, before `Design`. |
+| Badge or slot content becomes 100×100 and overflows | Slots without a layout box place content by anchors, and a node defaults to 100×100 | Use `ui.FillParent` for the badge (such as `Dot`), or set anchors and size yourself. |
+| Rows or tabs are the wrong size | The root is `ui.FillParent` and the slot gives no size | Give `@slot Size` or `MinDesiredSize`. |
+| Clicking a menu item does nothing | A decoration layer took the hit, or `Picked` is not routed | Set `Raycastable = Disabled` on the decoration; write `Picked -> Handler` on the instance. |
+| Selection state does not change | Clicking does not change props | Change `Selected` in the host handler and ensure only one is `true`. |
+| `DUI8008` or `DUI8009` | Decoration leaves the card or is drawn over text | Adjust padding and sizes; when overflow is intentional, add the `Bleed` tag to the node; see [Layout failures](https://gui.toolchain.64hz.cn/en/docs/authoring/layout/#layout-failures). |
+| `DUI2012` or `DUI5018` | The file cannot be read or the component class does not exist | Check the source root and `use` paths; create a Blueprint for the file from its `class` line. |
+| Colours do not change after switching presets | The block hard-codes colours or sizes, or only the host screen's `use` line was changed | Use `@ui.*`; edit `Theme.dui` at the source root (see [Presets and look combinations](#presets)). |
+| `DUI4003` | A resource was put in a tuple, for example `Padding = (@ui.Gap4, 0, @ui.Gap4, 0)` | A resource is a complete value; write literal numbers, or use the style's `Padding`. |
+| Table data updates have no effect | Cells in `rows` are written values | Use `for` / `each` for dynamic lists, or make rows components with prop bindings; see [`rows`](https://gui.toolchain.64hz.cn/en/docs/authoring/dui/#rows). |
 
-            Text Heading : ui.Heading {
-                Text = "Choose a Relic"
-                HAlign = Center
-                AnchorData.AnchorMin = (0.5, 1)
-                AnchorData.AnchorMax = (0.5, 1)
-                AnchorData.Pivot = (0.5, 1)
-                AnchorData.AnchoredPosition = (0, -120)
-                AnchorData.SizeDelta = (800, 56)
-            }
+Layout diagnostics are produced only when laying out for a given viewport (`layout` / `preview`) and never fail compilation; for all codes and causes see [Diagnostics](https://gui.toolchain.64hz.cn/en/docs/diagnostics/).
 
-            HorizontalBox Arc {
-                Spacing = 40
-                AnchorData.SizeDelta = (1160, 250)
-                ItemCard FarLeft : CardSlot {
-                    Name = "Tidecaller";  Kind = "Relic";  Glyph = 3
-                    RenderRotation = (0, -24, 0)
-                    RenderTranslation = (60, 0, 0)
-                }
-                ItemCard Left : CardSlot {
-                    Name = "Ashen Crown";  Kind = "Relic";  Glyph = 4
-                    RenderRotation = (0, -12, 0)
-                    RenderTranslation = (20, 0, 0)
-                }
-                ItemCard Middle : CardSlot {
-                    Name = "Heron Lantern";  Kind = "Relic";  Glyph = 6;  Selected = true
-                    RenderTranslation = (-40, 0, 0)
-                }
-                ItemCard Right : CardSlot {
-                    Name = "Ferryman's Coin";  Kind = "Relic";  Glyph = 5
-                    RenderRotation = (0, 12, 0)
-                    RenderTranslation = (20, 0, 0)
-                }
-                ItemCard FarRight : CardSlot {
-                    Name = "Saltglass Eye";  Kind = "Relic";  Glyph = 2
-                    RenderRotation = (0, 24, 0)
-                    RenderTranslation = (60, 0, 0)
-                }
-            }
-        }
-    }
-}
-```
+<a id="presets"></a>
 
-### Two demo screens
+## Presets and look combinations
 
-The panel, stat bars, tabs and list rows on one screen; the item cards, every icon and the HUD plate on another.
+The preset names each block uses are listed below (for the full list see [Presets](https://gui.toolchain.64hz.cn/en/docs/authoring/presets/)):
 
-```
-// DUI/Blocks/PanelsDemo.dui
-class /Game/UI/Blocks/WBP_PanelsDemo
-use "Theme.dui" as ui
-use "Blocks/Panel.dui" as Panel
-use "Blocks/StatBar.dui" as StatBar
-use "Blocks/Tab.dui" as Tab
-use "Blocks/ListRow.dui" as ListRow
+| Block | Preset styles and resources used |
+|---|---|
+| Screen root | `ScreenBackdrop`, `Heading`, `FillParent`, `FillSlot` |
+| Panel | `Panel`, `AccentFade`, `Overline`, `Title`, `Divider`, `FillParent`, `FillSlot` |
+| Stat bar | `Body`, `Figure`, `GoodText`, `BadText`, `Meter`, `SizeBody` |
+| Tab | `TabOn`, `TabOff`, `Label`, `LabelQuiet`, `AccentBar`, `FillParent`, `FillSlot` |
+| List row | `CardSelected`, `AccentBar`, `Lead`, `Caption`, `InkSoft`, `Figure`, `FillParent`, `FillSlot` |
+| Placeholder icon | `Ink`, `InkFaint`, `Accent`, `Sunken`, `OnAccent`, `FillParent` |
+| Item card | `Card`, `CardSelected`, `Well`, `Glow`, `Lead`, `Caption`, `Ink`, `InkSoft`, `SizeBody`, `FillParent`, `FillSlot` |
+| Item slot | `Well`, `CardSelected`, `Caption`, `Ink`, `Common`, `Uncommon`, `Rare`, `Epic`, `Legendary`, `FillParent`, `FillSlot` |
+| HUD plate | `Plate`, `Lead`, `AccentText`, `MeterBad`, `MeterGood`, `SizeBody`, `FillParent`, `FillSlot` |
+| Key hint | `KeyCap`, `Label`, `Caption`, `InkSoft`, `SizeCaption`, `FillParent`, `FillSlot` |
+| Menu item | `TabOff`, `AccentFade`, `AccentBar`, `Lead`, `Caption`, `InkSoft`, `FillParent`, `FillSlot` |
 
-style RowSlot {
-    @slot { HorizontalAlignment = Fill  MinDesiredSize = (0, 68) }
-}
-// A slot with no layout box places what is put in it by its anchors: fill the hole, or it keeps its own size.
-style Dot : ui.FillParent {
-    CornerRadius = (1, 1, 1, 1)
-}
+- Reskinning only changes the preset name in `Theme.dui`; every block and screen that gets `ui` through it changes together. **Changing only the host screen's own `use` line is not enough**: block files each write `use "Theme.dui" as ui` and still take the preset from the source root.
+- To make your own preset: copy a preset to the source root (do not put it in `<source root>/Presets/`, which would shadow the plugin's preset of the same name), keep the name it declares, change the values, then point `Theme.dui` at it.
+- Layout sizes in the blocks are written for the 1920×1080 design canvas; scaling is handled by the root's `ScaleBox`, so do not calculate scale again inside each block.
+- Control styles for buttons, progress bars, tabs and so on are set to `StyleSource = Inline` by the presets, so they apply even when the project has a style sheet; for the difference between project-level style sheets and `.dui` preset libraries see [Control styles and style sheets](https://gui.toolchain.64hz.cn/en/docs/authoring/styles/).
 
-Widget Root : ui.FillParent {
-    + Overlay { }
-    RectBlock Backdrop : ui.ScreenBackdrop : ui.FillSlot
-    ScaleBox Fit : ui.FillSlot {
-        Stretch = ScaleToFit
-        Widget Design {
-            AnchorData.SizeDelta = (1920, 1080)
-            @slot Size = (1920, 1080)
-
-            Panel Gear {
-                Kicker = "Equipment"
-                Heading = "Ashwood Longbow"
-                AnchorData.AnchorMin = (0, 0.5)
-                AnchorData.AnchorMax = (0, 0.5)
-                AnchorData.Pivot = (0, 0.5)
-                AnchorData.AnchoredPosition = (120, 0)
-                AnchorData.SizeDelta = (560, 540)
-
-                Text Blurb : ui.Body {
-                    Text = "Drawn from a single stave of seasoned ash. Light enough to carry all day."
-                    bAutoWrapText = true
-                    OverflowType = VerticalOverflow
-                    @slot HorizontalAlignment = Fill
-                }
-                StatBar Draw { Label = "Draw weight";  Value = "48";  Percent = 0.64;  @slot { HorizontalAlignment = Fill  MinDesiredSize = (0, 52) } }
-                StatBar Reach { Label = "Range";  Value = "62 m";  Percent = 0.78;  @slot { HorizontalAlignment = Fill  MinDesiredSize = (0, 52) } }
-                StatBar Speed { Label = "Handling";  Value = "31";  Percent = 0.31;  @slot { HorizontalAlignment = Fill  MinDesiredSize = (0, 52) } }
-                slot Footer {
-                    HorizontalBox Actions {
-                        Spacing = 12
-                        Native.Button Compare : ui.ButtonSecondary { Text : ui.Label { Text = "Compare" } }
-                        Native.Button Equip : ui.ButtonPrimary { Text : ui.LabelOnAccent { Text = "Equip" } }
-                    }
-                }
-            }
-
-            Widget Journal {
-                AnchorData.AnchorMin = (0, 0.5)
-                AnchorData.AnchorMax = (0, 0.5)
-                AnchorData.Pivot = (0, 0.5)
-                AnchorData.AnchoredPosition = (760, 0)
-                AnchorData.SizeDelta = (640, 540)
-                + Overlay { }
-                RectBlock JournalFace : ui.Panel : ui.FillSlot
-                VerticalBox JournalColumn : ui.FillSlot {
-                    Padding = (24, 20, 24, 24)
-                    Spacing = 16
-                    HorizontalBox Tabs {
-                        Spacing = 4
-                        Tab Active { Label = "Active";  Selected = true;  @slot Size = (120, 44) }
-                        Tab Done { Label = "Done";  @slot Size = (120, 44) }
-                        Tab Lore { Label = "Lore";  @slot Size = (120, 44) }
-                    }
-                    VerticalBox Rows {
-                        Spacing = 6
-                        @slot HorizontalAlignment = Fill
-                        ListRow Q1 : RowSlot {
-                            Label = "The Drowned Bell";  Detail = "Saltmarsh, east of the ferry";  Value = "Lv 12";  Selected = true
-                            slot Badge { RectBlock : Dot { BodyColor = @ui.Accent } }
-                        }
-                        ListRow Q2 : RowSlot {
-                            Label = "A Debt in Copper";  Detail = "Ironmonger's Row";  Value = "Lv 9"
-                            slot Badge { RectBlock : Dot { BodyColor = @ui.Good } }
-                        }
-                        ListRow Q3 : RowSlot {
-                            Label = "Lanterns for the Pass";  Detail = "Greyhook Pass";  Value = "Lv 15"
-                            slot Badge { RectBlock : Dot { BodyColor = @ui.Warn } }
-                        }
-                        ListRow Q4 : RowSlot {
-                            Label = "The Ferryman's Coin";  Detail = "Old ferry landing";  Value = "Lv 11"
-                            slot Badge { RectBlock : Dot { BodyColor = @ui.InkFaint } }
-                        }
-                        ListRow Q5 : RowSlot {
-                            Label = "Where the Herons Nest";  Detail = "Reedbank";  Value = "Lv 13"
-                            slot Badge { RectBlock : Dot { BodyColor = @ui.InkFaint } }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-```
-
-```
-// DUI/Blocks/ItemsDemo.dui
-class /Game/UI/Blocks/WBP_ItemsDemo
-use "Theme.dui" as ui
-use "Blocks/ItemCard.dui" as ItemCard
-use "Blocks/HudPlate.dui" as HudPlate
-use "Blocks/Icon.dui" as Icon
-
-style CardSlot {
-    @slot Size = (168, 220)
-}
-style IconCell {
-    @slot Size = (64, 64)
-}
-
-Widget Root : ui.FillParent {
-    + Overlay { }
-    RectBlock Backdrop : ui.ScreenBackdrop : ui.FillSlot
-    ScaleBox Fit : ui.FillSlot {
-        Stretch = ScaleToFit
-        Widget Design {
-            AnchorData.SizeDelta = (1920, 1080)
-            @slot Size = (1920, 1080)
-
-            HudPlate Vitals {
-                Name = "Wren Halloway"
-                Level = "Lv 14"
-                Health = 0.72
-                Stamina = 0.45
-                AnchorData.AnchorMin = (0, 0)
-                AnchorData.AnchorMax = (0, 0)
-                AnchorData.Pivot = (0, 0)
-                AnchorData.AnchoredPosition = (48, 48)
-                AnchorData.SizeDelta = (360, 104)
-            }
-
-            HorizontalBox Cards {
-                Spacing = 16
-                AnchorData.SizeDelta = (1136, 220)
-                AnchorData.AnchoredPosition = (0, 60)
-                ItemCard A : CardSlot { Name = "Longbow";  Kind = "Weapon";  Selected = true }
-                ItemCard B : CardSlot { Name = "Buckler";  Kind = "Armour";  Glyph = 1 }
-                ItemCard C : CardSlot { Name = "Fen Tonic";  Kind = "Consumable";  Glyph = 2;  Count = "x3" }
-                ItemCard D : CardSlot { Name = "River Garnet";  Kind = "Gem";  Glyph = 3 }
-                ItemCard E : CardSlot { Name = "Second Wind";  Kind = "Skill";  Glyph = 4 }
-                ItemCard F : CardSlot { Name = "Crowns";  Kind = "Currency";  Glyph = 5;  Count = "1,240" }
-            }
-
-            HorizontalBox Icons {
-                Spacing = 24
-                AnchorData.SizeDelta = (704, 64)
-                AnchorData.AnchoredPosition = (0, -200)
-                Icon I1 : IconCell { Kind = 0 }
-                Icon I2 : IconCell { Kind = 1 }
-                Icon I3 : IconCell { Kind = 2 }
-                Icon I4 : IconCell { Kind = 3 }
-                Icon I5 : IconCell { Kind = 4 }
-                Icon I6 : IconCell { Kind = 5 }
-                Icon I7 : IconCell { Kind = 6 }
-                Icon I8 : IconCell { Kind = 7 }
-            }
-        }
-    }
-}
-```
+For the complete source of the five screens and per-screen adaptation notes, see [Starter screens](https://gui.toolchain.64hz.cn/en/docs/authoring/starter-screens/).
