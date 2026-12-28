@@ -47,7 +47,7 @@ compile saves. `-Json` prints the whole result instead.
 
 For a CI gate without any engine endpoint, the commandlet compiles a manifest of widgets:
 `UnrealEditor-Cmd.exe <Project>.uproject -run=DreamUICompileWidgets -Manifest=DreamSource/UI/widgets.json` (see the plugin's
-`Docs/tools/scripting.md`).
+`Docs/tools/mcp-scripting.md`).
 
 ## Rules
 

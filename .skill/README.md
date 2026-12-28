@@ -1,7 +1,7 @@
 # .skill — DreamGUI agent skills
 
 Skills for an AI agent writing `.dui` screens in a game project that has DreamGUI. Each `SKILL.md` is plain Markdown:
-any agent can read it and run the same steps. With a [DreamMCP](../Docs/tools/dreammcp.md) server connected the steps
+any agent can read it and run the same steps. With a [DreamMCP](../Docs/tools/mcp-scripting.md) server connected the steps
 call the `dream_gui` tool; without one they run `dui.ps1`.
 
 | Skill | Use it when |
@@ -15,7 +15,7 @@ call the `dream_gui` tool; without one they run `dui.ps1`.
 | `dui.ps1` | `check <file>` / `check -All` / `compile <file>` / `layout <file>` / `info`: the endpoint's actions from the command line. It uses an editor that already serves the project, or starts a headless host for the call. Exit 0 clean, 1 source errors, 2 not run |
 | `sync-skills.ps1` | publishes the skills and `reference/` into the project's `.claude/skills/` (as `dream-gui-*` and `dream-gui-reference`), where Claude Code loads them; `-Check` reports a stale copy, `-Prune` removes what has no source |
 | `build-reference.ps1` | builds `reference/` from `Docs/`; `-Check` reports drift |
-| `reference/` | the pages an agent reads first, each standing alone (its links lead to the online manual): `dui.md` the language, `example.md`, `pitfalls.md`, `controls.md`, `diagnostics.md`. DreamMCP serves them through its `reference` action |
+| `reference/` | the pages an agent reads first, each standing alone (its links lead to the online manual): `dui.md` the language, `cheatsheet.md`, `example.md`, `pitfalls.md`, `controls.md`, `presets.md`, `blocks.md`, `screens.md` and `diagnostics.md`. DreamMCP serves them through its `reference` action |
 
 Publish once per project, from the project root:
 

@@ -4,147 +4,147 @@ The canonical English content is organized by topic. Use the links below.
 
 ## Where a file lives
 
-[Read this section](language/overview.md#where-a-file-lives).
+[Read this section](authoring/dui.md).
 
 ## File structure
 
-[Read this section](language/overview.md#file-structure).
+[Read this section](authoring/dui.md).
 
 ## Nodes and ids
 
-[Read this section](language/nodes-and-values.md#nodes-and-ids).
+[Read this section](authoring/dui.md).
 
 ### Nodes with no id
 
-[Read this section](language/nodes-and-values.md#nodes-with-no-id).
+[Read this section](authoring/dui.md).
 
 ## Node types
 
-[Read this section](language/nodes-and-values.md#node-types).
+[Read this section](authoring/dui.md).
 
 ## Properties and values
 
-[Read this section](language/nodes-and-values.md#properties-and-values).
+[Read this section](authoring/dui.md).
 
 ### Values
 
-[Read this section](language/nodes-and-values.md#values).
+[Read this section](authoring/dui.md).
 
 ## Slot lines: `@slot` and `@fill`
 
-[Read this section](language/slots-and-components.md#slot-lines-slot-and-fill).
+[Read this section](authoring/dui.md).
 
 ## Components: `+ Class`
 
-[Read this section](language/slots-and-components.md#components--class).
+[Read this section](authoring/dui.md).
 
 ## Styles
 
-[Read this section](language/styles-and-resources.md#styles).
+[Read this section](authoring/dui.md).
 
 ## Resources
 
-[Read this section](language/styles-and-resources.md#resources).
+[Read this section](authoring/dui.md).
 
 ## `use`
 
-[Read this section](language/use.md#use).
+[Read this section](authoring/dui.md).
 
 ## Writing a component
 
-[Read this section](language/components.md#writing-a-component).
+[Read this section](authoring/dui.md).
 
 ### `props`
 
-[Read this section](language/components.md#props).
+[Read this section](authoring/dui.md).
 
 ### `events` and `emit`
 
-[Read this section](language/components.md#events-and-emit).
+[Read this section](authoring/dui.md).
 
 ### Slots
 
-[Read this section](language/components.md#slots).
+[Read this section](authoring/dui.md).
 
 ## View models
 
-[Read this section](language/viewmodels.md#view-models).
+[Read this section](authoring/bindings.md).
 
 ### Where the object comes from
 
-[Read this section](language/viewmodels.md#where-the-object-comes-from).
+[Read this section](authoring/bindings.md).
 
 ### Writing a view model
 
-[Read this section](language/viewmodels.md#writing-a-view-model).
+[Read this section](authoring/bindings.md).
 
 ## Bindings and routes
 
-[Read this section](language/bindings.md#bindings-and-routes).
+[Read this section](authoring/bindings.md).
 
 ### `<-` drives a property
 
-[Read this section](language/bindings.md#--drives-a-property).
+[Read this section](authoring/bindings.md).
 
 ### `->`, `+=` and `=` route an event
 
-[Read this section](language/bindings.md#---and--route-an-event).
+[Read this section](authoring/bindings.md).
 
 ### `<->` mirrors both ways
 
-[Read this section](language/bindings.md#--mirrors-both-ways).
+[Read this section](authoring/bindings.md).
 
 ### `Shown`
 
-[Read this section](language/bindings.md#shown).
+[Read this section](authoring/bindings.md).
 
 ### Reflection-based binding at run time
 
-[Read this section](language/bindings.md#reflection-based-binding-at-run-time).
+[Read this section](authoring/bindings.md).
 
 #### Responsive appearance with `UDreamResponsiveBehaviour`
 
-[Read this section](language/bindings.md#responsive-appearance-with-udreamresponsivebehaviour).
+[Read this section](authoring/bindings.md).
 
 ## `if` and `else`
 
-[Read this section](language/control-flow.md#if-and-else).
+[Read this section](authoring/dui.md).
 
 ## `for` and `each`
 
-[Read this section](language/control-flow.md#for-and-each).
+[Read this section](authoring/dui.md).
 
 ### `for`: copies in the panel
 
-[Read this section](language/control-flow.md#for-copies-in-the-panel).
+[Read this section](authoring/dui.md).
 
 ### `each`: a list view's cells
 
-[Read this section](language/control-flow.md#each-a-list-views-cells).
+[Read this section](authoring/dui.md).
 
 ### The rules both keep
 
-[Read this section](language/control-flow.md#the-rules-both-keep).
+[Read this section](authoring/dui.md).
 
 ## `rows`: a table of instances
 
-[Read this section](language/rows.md#rows-a-table-of-instances).
+[Read this section](authoring/dui.md).
 
 ## Timelines
 
-[Read this section](language/timelines.md#timelines).
+[Read this section](features/animation.md).
 
 ## What the designer writes back
 
-[Read this section](language/write-back.md#what-the-designer-writes-back).
+[Read this section](authoring/designer.md).
 
 ### From designer values back to text
 
-[Read this section](language/write-back.md#from-designer-values-back-to-text).
+[Read this section](authoring/designer.md).
 
 ### Where the text lives: `UDreamUIDocument`
 
-[Read this section](language/write-back.md#where-the-text-lives-udreamuidocument).
+[Read this section](authoring/designer.md).
 
 ## Diagnostics
 
@@ -152,4 +152,4 @@ The canonical English content is organized by topic. Use the links below.
 
 ## A worked example
 
-[Read this section](language/example.md#a-worked-example).
+[Read this section](authoring/dui.md).

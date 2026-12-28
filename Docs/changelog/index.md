@@ -3,7 +3,7 @@ title: Changelog
 description: DreamGUI 1.1.0 features, performance work, behaviour changes and fixes, followed by earlier releases and the original development builds.
 ---
 
-[1.1.0 release notes](1.1.0.md) · [Upgrade from 1.0.0](../guides/upgrading.md) · [Migrate older assets](../guides/migration.md)
+[1.1.0 release notes](release-1-1-0.md) · [Upgrade from 1.0.0](../upgrade/migration.md) · [Migrate older assets](../upgrade/migration.md)
 
 DreamGUI 1.0.0 was the first public version. The earlier 2.0.0 and 2.1.0 development builds predate it. The integer version in the plugin descriptor advances from 100 to 110 in this release.
 
@@ -19,59 +19,59 @@ Released 27 December 2026 for Unreal Engine 5.8. The [development log](https://g
 
 #### Building screens and components
 
-- [Visual states](../language/visual-states.md) let a widget combine independent groups such as focus, equipment and quality. Bind a group to a view model, interrupt a transition and preview the result in Designer before writing it back to `.dui`.
-- [Component Studio](../tools/component-studio.md) runs two instances of the same component side by side. Give each a viewport, language, input device and sample data, step the animation and compare a capture with a baseline.
-- Declare [view models](../language/viewmodels.md) in the `viewmodels` block. FieldNotify bindings subscribe to the fields they read, including members on C++ user widgets. A changed list item can update its own row, and a recycled row routes events to its current item.
-- Use `@tag` to find widgets, `@slot Size` to set both desired size limits, and named fields for struct values. [Styles](../language/styles-and-resources.md) compose left to right. Event routes accept `+=` for multicast and `=` for single-cast delegates alongside `->`.
+- [Visual states](../features/animation.md) let a widget combine independent groups such as focus, equipment and quality. Bind a group to a view model, interrupt a transition and preview the result in Designer before writing it back to `.dui`.
+- [Component Studio](../tools/editor-debugging.md) runs two instances of the same component side by side. Give each a viewport, language, input device and sample data, step the animation and compare a capture with a baseline.
+- Declare [view models](../authoring/bindings.md) in the `viewmodels` block. FieldNotify bindings subscribe to the fields they read, including members on C++ user widgets. A changed list item can update its own row, and a recycled row routes events to its current item.
+- Use `@tag` to find widgets, `@slot Size` to set both desired size limits, and named fields for struct values. [Styles](../authoring/dui.md) compose left to right. Event routes accept `+=` for multicast and `=` for single-cast delegates alongside `->`.
 - **Create Dream Widget** exposes spawn properties, including `.dui` props. Add a widget to the viewport or a player's screen, then call a part's functions directly from the widget pin. Compilation checks that the part still exists.
 - [Import Figma selections and layered PSD or PSB files](../tools/design-import.md) as editable widget sources, textures and Blueprints. Extract reusable Figma styles, map supported layer effects and preview local edits that would conflict on reimport.
-- Start with four interchangeable [presets](../language/presets.md), [building blocks](../language/building-blocks.md) for flat and tilted layouts, or complete [starter screens](../language/starter-screens.md). The [troubleshooting guide](../guides/pitfalls.md) links common symptoms to fixes.
+- Start with four interchangeable [presets](../authoring/presets.md), [building blocks](../authoring/building-blocks.md) for flat and tilted layouts, or complete [starter screens](../authoring/starter-screens.md). The [troubleshooting guide](../troubleshooting/diagnostics.md) links common symptoms to fixes.
 
 #### Spatial UI and XR
 
-- Place [interaction zones](../guides/spatial-interaction.md) on actors, sockets, bones and mesh surfaces. Use [3D Designer](../tools/spatial-designer.md) to move, snap and preview them in the level. Seven layouts and a callout solver place labels around objects.
-- [Object inspection](../concepts/world-space.md) supports rigid mesh picking, camera-facing anchors, batched dimension guides and staggered ring menus. `ProjectWorldToAnchoredPosition` converts a world point into a canvas position.
-- `UDreamScreenWidgetComponent` and `ADreamScreenWidgetActor` project a [world marker](../concepts/screen-space-markers.md) onto its owning player's screen, including split-screen views.
-- [Smart World](../guides/smart-world.md) can keep a marker's identity while switching among an interactive widget, batched geometry and hardware instances. [Panel scheduling](../guides/world-performance.md) adds distance-based detail, pooling, label clustering and a shared world ray index.
-- Attach [XR panels](../guides/xr-panels.md) to a wrist or let them float. Use planes, cylinders, static meshes or a stereo layer with a plane fallback. [Aim, fingertip and gaze input](../guides/xr-input.md) route through the local player. Each eye uses its own depth and view rectangle.
+- Place [interaction zones](../spatial/world-space.md) on actors, sockets, bones and mesh surfaces. Use [3D Designer](../tools/editor-debugging.md) to move, snap and preview them in the level. Seven layouts and a callout solver place labels around objects.
+- [Object inspection](../spatial/world-space.md) supports rigid mesh picking, camera-facing anchors, batched dimension guides and staggered ring menus. `ProjectWorldToAnchoredPosition` converts a world point into a canvas position.
+- `UDreamScreenWidgetComponent` and `ADreamScreenWidgetActor` project a [world marker](../spatial/world-space.md) onto its owning player's screen, including split-screen views.
+- [Smart World](../spatial/world-space.md) can keep a marker's identity while switching among an interactive widget, batched geometry and hardware instances. [Panel scheduling](../spatial/world-space.md) adds distance-based detail, pooling, label clustering and a shared world ray index.
+- Attach [XR panels](../spatial/xr.md) to a wrist or let them float. Use planes, cylinders, static meshes or a stereo layer with a plane fallback. [Aim, fingertip and gaze input](../spatial/xr.md) route through the local player. Each eye uses its own depth and view rectangle.
 
 #### Motion, typography and input
 
-- [Motion](../concepts/motion.md) adds retargetable springs, item-keyed layout transitions, staggered entrances and projected shared elements. Tween offsets, rotations or a complete pose while preserving the widget's layout.
-- Bake and load per-language [glyph packs](../guides/text-production.md), warm known strings and survey text bounds. Missing glyph warnings identify the code point and font. Text supports upright columns, ruby, live inline widgets and explicit character reveals.
+- [Motion](../features/animation.md) adds retargetable springs, item-keyed layout transitions, staggered entrances and projected shared elements. Tween offsets, rotations or a complete pose while preserving the widget's layout.
+- Bake and load per-language [glyph packs](../features/glyph-packs.md), warm known strings and survey text bounds. Missing glyph warnings identify the code point and font. Text supports upright columns, ruby, live inline widgets and explicit character reveals.
 - Expandable areas and ring menus accept custom fonts. Controls expose native C++ events alongside their Blueprint events.
 - `GetOnInputActivateEvent()` reports when editing begins or ends. `UUIButton::GetClickEventData()` exposes the triggering pointer during a click. Drag visuals and tooltips can receive their operation or source at creation.
 - Action bar buttons invoke the displayed action. `TapNavigation` schedules a single step, repeat can follow game time, and setting the indicator duration to zero snaps focus immediately. `bIgnoreMouseUntilItMoves` prevents a parked mouse from taking hover on opening.
 
 #### Rendering and effects
 
-- [Rectangle instancing](../concepts/rendering.md) batches compatible runs, including adjacent world canvases. A shared GPU clock can drive rotation, scale, colour and pulses while hit testing follows the pose. Large canvases narrow ray queries with conservative bounds.
+- [Rectangle instancing](../features/rendering.md) batches compatible runs, including adjacent world canvases. A shared GPU clock can drive rotation, scale, colour and pulses while hit testing follows the pose. Large canvases narrow ray queries with conservative bounds.
 - `OpenScreenBudgeted` loads and builds a screen across frames and supports cancellation before handoff. On supported RHIs, DreamGUI submits its graphics pipelines to the engine's PSO cache for each target format and sample count.
 - HDR output composites UI in linear light at paper white before PQ or scRGB encoding. Edge anti-aliasing smooths mesh outlines on screen and render targets, including rotated images. Projects and individual visuals can override it.
-- [Clip masks](../concepts/clip-masks.md) accept shapes, textures and procedural patterns. Invert a mask, reverse its progression, animate a [subtree reveal](../concepts/mask-transitions.md) or clip a widget to the sibling below it.
-- Choose among 27 [blend modes](../concepts/blend-modes-and-groups.md). Composite a subtree with one opacity, mask and blend mode using `UDreamLayerGroup`, or blend the retained texture of a retainer box.
-- Apply [adjustment layers, map-driven blur, glass and stylize effects](../concepts/backdrop-effects.md). Smoothly combine rectangles by union, subtraction or intersection, use the resulting silhouette for glass and animate individual stylize parameters by name.
-- Use [layer styles](../concepts/layer-styles.md) for shadows, glows, strokes and overlays. Add pointer lighting, card tilt and holographic foil. Light settings share a common API, and effects can be switched off without removing their settings.
-- [Mesh modifiers](../concepts/warp-and-text-on-path.md) support fifteen warp styles, spring-driven deformation and text on paths. Modifier stages separate character changes, mesh deformation and subsequent effects.
-- [Niagara visuals](../concepts/niagara.md) draw supported CPU particle emitters on DreamGUI canvases. Direct meshes can draw multiple segments with separate draw calls and use canvas shading, clipping and blend states.
-- Rectangle bodies and borders support [multi-stop gradients](../concepts/gradients.md). Text and rectangles also accept `reflected-gradient(…)`, which mirrors the gradient around its centre line.
+- [Clip masks](../features/rendering.md) accept shapes, textures and procedural patterns. Invert a mask, reverse its progression, animate a [subtree reveal](../features/mask-transitions.md) or clip a widget to the sibling below it.
+- Choose among 27 [blend modes](../features/rendering.md). Composite a subtree with one opacity, mask and blend mode using `UDreamLayerGroup`, or blend the retained texture of a retainer box.
+- Apply [adjustment layers, map-driven blur, glass and stylize effects](../features/rendering.md). Smoothly combine rectangles by union, subtraction or intersection, use the resulting silhouette for glass and animate individual stylize parameters by name.
+- Use [layer styles](../features/rendering.md) for shadows, glows, strokes and overlays. Add pointer lighting, card tilt and holographic foil. Light settings share a common API, and effects can be switched off without removing their settings.
+- [Mesh modifiers](../features/rendering.md) support fifteen warp styles, spring-driven deformation and text on paths. Modifier stages separate character changes, mesh deformation and subsequent effects.
+- [Niagara visuals](../features/rendering.md) draw supported CPU particle emitters on DreamGUI canvases. Direct meshes can draw multiple segments with separate draw calls and use canvas shading, clipping and blend states.
+- Rectangle bodies and borders support [multi-stop gradients](../features/rendering.md). Text and rectangles also accept `reflected-gradient(…)`, which mirrors the gradient around its centre line.
 
 #### Designer and diagnostics
 
-- Rotate widgets and edit gradients, masks, glass, shadows and lights in the viewport. Add custom [property handles](../guides/property-meta.md) through a provider or `DreamGUI_Handle` metadata. Scripts can read and set the design canvas size.
+- Rotate widgets and edit gradients, masks, glass, shadows and lights in the viewport. Add custom [property handles](../tools/property-meta.md) through a provider or `DreamGUI_Handle` metadata. Scripts can read and set the design canvas size.
 - Sample a rendered colour with the eyedropper, keep a project palette and save reusable presets. The Layer Style dialog previews edits and supports copying, pasting and writing lists of effect settings back to `.dui`.
 - **Add Component** filters components by the selected widget's capabilities. Details panels group layer controls, use metadata to place properties, and preview blend modes on hover before committing a choice.
-- [Profiler](../tools/profiler.md) records a world's frame history, binding costs, dirty properties and batch decisions. Freeze on a slow frame and export JSON. [Runtime Inspector](../tools/runtime-inspector.md) follows hits, capture, focus and event handling back to the widget and its source.
-- [DreamMCP](../tools/dreammcp.md) checks, compiles, lays out and previews `.dui` screens. Diagnostics `DUI8001`–`DUI8010` cover placement and readability, including labels across shape boundaries and tilted panels. A [cheat sheet](../cheatsheet.md) and machine-readable diagnostics share the compiler's code list.
-- Use `DreamUICompileWidgets` for a build manifest, `.skill/dui.ps1` for individual checks and the bundled [authoring guides](../tools/ai-agents.md) for editor assistance. `Tools/Get-DreamGUIEnvironment.ps1` collects version and environment details for bug reports.
-- [Platform notes](../guides/platforms.md) cover Win64 and Android arm64, including earlier handset and Quest 3 runs. The compatibility header isolates differences for older engine branches. Bundled assets are saved with UE 5.8.
+- [Profiler](../tools/editor-debugging.md) records a world's frame history, binding costs, dirty properties and batch decisions. Freeze on a slow frame and export JSON. [Runtime Inspector](../tools/editor-debugging.md) follows hits, capture, focus and event handling back to the widget and its source.
+- [DreamMCP](../tools/mcp-scripting.md) checks, compiles, lays out and previews `.dui` screens. Diagnostics `DUI8001`–`DUI8010` cover placement and readability, including labels across shape boundaries and tilted panels. A [cheat sheet](../authoring/cheatsheet.md) and machine-readable diagnostics share the compiler's code list.
+- Use `DreamUICompileWidgets` for a build manifest, `.skill/dui.ps1` for individual checks and the bundled [authoring guides](../tools/mcp-scripting.md#ai-agents) for editor assistance. `Tools/Get-DreamGUIEnvironment.ps1` collects version and environment details for bug reports.
+- [Platform notes](../troubleshooting/platforms.md) cover Win64 and Android arm64, including earlier handset and Quest 3 runs. The compatibility header isolates differences for older engine branches. Bundled assets are saved with UE 5.8.
 
 ### Changed
 
 #### Source files, bindings and upgrades
 
-- The default [source directory](../getting-started/project-layout.md) is `DreamSource/UI/`. Projects with only `DUI/` can still use it. If both exist, DreamGUI reads `DreamSource/UI/`. Shader and Niagara definitions move to `DreamSource/Shader/` and `DreamSource/FX/`. Generated asset paths stay the same.
-- A `.dui` Blueprint can load its saved hierarchy when the source is unchanged. [Editor symbols and diagnostics](../tools/vscode.md) now live in `Intermediate/DreamSource/ui.db`. The bridge uses `Intermediate/DreamSource/UI/Bridge/`.
+- The default [source directory](../start/install.md) is `DreamSource/UI/`. Projects with only `DUI/` can still use it. If both exist, DreamGUI reads `DreamSource/UI/`. Shader and Niagara definitions move to `DreamSource/Shader/` and `DreamSource/FX/`. Generated asset paths stay the same.
+- A `.dui` Blueprint can load its saved hierarchy when the source is unchanged. [Editor symbols and diagnostics](../tools/mcp-scripting.md#vscode-symbols-and-diagnostics) now live in `Intermediate/DreamSource/ui.db`. The bridge uses `Intermediate/DreamSource/UI/Bridge/`.
 - After recompilation, bindings backed entirely by FieldNotify update on notification. C++ setters must broadcast changes. Use `DreamUI.Binding.Dump` to inspect bindings or `DreamUI.Binding.ForcePoll 1` to compare polling.
 - **Create Dream Widget** replaces **Create Dream Widget Of Class** in the Blueprint menu. Existing graphs still compile. Python scripts should replace calls to `create_dream_widget_of_class`.
 - A property tween replaces an earlier tween on the same property. Call `SetReplacesEarlierTweens(false)` when they must coexist. Sequences retain their own timing. Card tilt composes with authored transforms, and `.dui` timelines can key `RenderOpacity`.
@@ -90,7 +90,7 @@ Released 27 December 2026 for Unreal Engine 5.8. The [development log](https://g
 
 - Large screens index registration, selection, layout requests and pending starts. Already loaded settings assets are reused. Building an editor hit index reads individual visual slots while preserving hit order.
 - Virtual lists retain valid bindings when the visible window stays put. A long jump in a fixed-size recycling view skips unseen intermediate items. Use `DreamGUI.Scroll.SkipUnseenLines 0` to keep per-line callbacks. Looping views still visit each line.
-- [Changing digits](../concepts/text.md#incremental-layout) can reuse a single line's layout and caret positions. The shaper still processes the full string. Changes to advances, offsets, font coverage or atlas state trigger a fresh layout.
+- [Changing digits](../features/text.md) can reuse a single line's layout and caret positions. The shaper still processes the full string. Changes to advances, offsets, font coverage or atlas state trigger a fresh layout.
 - Rectangle tint updates are separate from shape updates. Shape records share uploads within a world, unclipped canvases share an empty texture and stable world roots can retain draw calls while moving.
 - Android has a separate `AndroidAsyncGlyphSyncBudgetPerFrame` for full outline fields. The default of zero sends that work to the font worker while visible text can still receive immediate ink.
 - The Content Browser exposes DreamGUI Widget near the top of its Add menu. Designer groups the palette by purpose, places layout settings before appearance and cycles handle sets with Tab. `DUI4005` suggests the correct alignment name for text and slots.
@@ -130,7 +130,7 @@ Released 27 December 2026 for Unreal Engine 5.8. The [development log](https://g
 
 Everything of the 2.1.0 development build, and the `.dui` language grown into what screens are written in: components
 written in `.dui` alone, `use … as`, `if`, `for`, `rows`, shorter layout; the reference for all of it; and the fixes the
-first two showcase screens found. Projects on 2.1.0 open unchanged (see [Upgrading](../guides/upgrading.md), “From 2.1
+first two showcase screens found. Projects on 2.1.0 open unchanged (see [Upgrading](../upgrade/migration.md), “From 2.1
 to 1.0.0”), except for assets that still loaded through a redirect: the plugin ships none any more.
 
 ### Removed
@@ -139,7 +139,7 @@ to 1.0.0”), except for assets that still loaded through a redirect: the plugin
   vocabulary, from the control and event renames and from the module split — are gone, and the engine no longer
   applies any of them to a project that mounts the plugin. The plugin's own assets and the test fixtures name the
   current types. An asset saved against an old name is resaved once with 2.1.0's block borrowed into the project's
-  `Config/DefaultEngine.ini` ([Upgrading](../guides/upgrading.md#from-21-to-100)). The four `DreamGUI.Packaging`
+  `Config/DefaultEngine.ini` ([Upgrading](../upgrade/migration.md)). The four `DreamGUI.Packaging`
   tests that held the redirect file went with it, and `DreamGUI.Packaging.ThePluginShipsNoCoreRedirects` keeps a
   `[CoreRedirects]` section from coming back unnoticed.
 - **The old-asset fixtures saved before the module split.** They loaded only through the redirects; the test host's
@@ -158,7 +158,7 @@ to 1.0.0”), except for assets that still loaded through a redirect: the plugin
   may end in a block for what that row needs beyond the columns. The designer writes a column's value back into its cell
   and refuses, with the reason, what a row's line cannot spell ([DUI7004](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7004)). New
   codes [DUI2020](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx#dui2020) MalformedRows and
-  [DUI3023](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui3xxx#dui3023) DuplicateRowKey (a warning). See [`rows`](../language/rows.md).
+  [DUI3023](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui3xxx#dui3023) DuplicateRowKey (a warning). See [`rows`](../authoring/dui.md).
 - **Components by a short name in `.dui`.** `@Row Row1 { }` is a node whose type is named by the `Asset` entry `Row` of
   a `resources` block — this file's, or one a `use` brought in — so a family of components is named once, in the
   library that styles it, and each screen writes `@Row` instead of the asset path on every line. An entry that is
@@ -167,21 +167,21 @@ to 1.0.0”), except for assets that still loaded through a redirect: the plugin
   `class` line, or the Blueprint whose Source File it is — and `use /Game/UI/WBP_Row as Row` a class with no `.dui`;
   `Row Row1 { }` is then an instance. `use "Lib.dui" as nier` on a library enters its styles, resources and component
   names under `nier.` (`: nier.Label`, `@nier.Ink`, `nier.Row`), so two libraries can be used side by side, and the
-  `use … as` lines of a library travel with it. `@Row` keeps working. See [`use`](../language/use.md).
+  `use … as` lines of a library travel with it. `@Row` keeps working. See [`use`](../authoring/dui.md).
 - **Components written in `.dui` alone.** A file declares what its class offers its hosts: `props { Text Label }`
   (Blueprint variables, with defaults, which a host sets or binds — `Label <- GetName()` — even though they have no
   setter; a C++ parent's property of the same name is used), `events { Picked(Number Index) }` (event dispatchers,
   raised with `OnClick -> emit Picked(Index)` and routed by a host like any event), and slots that carry a layout and a
   style and can be marked `default` — the slot nested content goes to, in place of a `GetDefaultSlotName` override. A
-  host fills a named slot with `slot Detail { … }` inside the instance. See [Components](../language/components.md).
+  host fills a named slot with `slot Detail { … }` inside the instance. See [Components](../authoring/dui.md).
 - **Shorter layout in `.dui`.** A layout container is a node type (`VerticalBox Column { Spacing = 29 }`), a node
   nobody refers to needs no id (`HorizontalBox { … }`), slot lines group into `@slot { … }`, `@fill` / `@fill 2` stand
   for the two written most, and a style can carry `+ Component` blocks and slot lines, so a kind of column is one name.
 - **`if` and `for` in `.dui`.** `if Cond { } else if … { } else { }` shows one branch's widgets at a time (each gets a
   `Shown` bound to its branch; a hidden branch keeps its state), `Shown <- Expr` is visibility as a yes or no on every
   widget (`UDreamWidget::Shown`), and `for Item in Items { … }` makes one copy of its template per item inside any
-  panel, where `each` keeps filling a virtualized list view. See [Control flow](../language/control-flow.md).
-- **The language reference.** `Docs/DuiLanguage.md` — on this site, the [`.dui` section](../language/overview.md) —
+  panel, where `each` keeps filling a virtualized list view. See [Control flow](../authoring/dui.md).
+- **The language reference.** `Docs/DuiLanguage.md` — on this site, the [`.dui` section](../authoring/dui.md) —
   describes the whole of `.dui`: file structure, types, values, styles, `use`, components, bindings, the control
   statements, timelines, with a table of every diagnostic ([Diagnostics](../diagnostics/index.md)). The editor's symbol
   dump (`DUI/.dui-symbols.json`) lists the keywords, the container types and their properties for an editor's
@@ -192,7 +192,7 @@ to 1.0.0”), except for assets that still loaded through a redirect: the plugin
   component's named slot is written into that slot's fill. What no line spells is said rather than written: a
   visibility an `if` decides and a shorthand that cannot take the change are
   [DUI7004](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7004), a value from a style's component
-  [DUI7005](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7005). See [Write-back](../language/write-back.md).
+  [DUI7005](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7005). See [Write-back](../authoring/designer.md).
 - **Render-transform tweens.** `UDreamWidget::RenderTranslationTo`, `RenderOffsetTo` (on the canvas plane, depth
   kept), `RenderScaleTo` and `RenderAngleTo` move, scale and turn what is drawn, never the layout: the tweens for a
   widget a panel places, whose anchored position and size the panel writes back on its next pass.
@@ -390,15 +390,15 @@ gamepad navigation, and what it takes to ship. `DreamGUI.uplugin` is version 3. 
 - Only Win64 has been built and run: the editor and the automation suite, and a packaged Development game once the
   release gate has run the test host's packaged text smoke test. Mac, Linux, iOS and Android are listed by the
   descriptor but have never been compiled (the README's Platforms section says so instead of “Builds: yes”; see
-  [Platforms](../guides/platforms.md)).
+  [Platforms](../troubleshooting/platforms.md)).
 - The UI manager no longer starts in a dedicated server's worlds (a play-in-editor server included): no canvases, no
   renderer, no paint rows.
 
 ### Documentation and tools
 
-- `Docs/FontsAndPackaging.md` ([Fonts and packaging](../guides/fonts-and-packaging.md)): colour emoji fonts, three
+- `Docs/FontsAndPackaging.md` ([Fonts and packaging](../features/glyph-packs.md)): colour emoji fonts, three
   ways to package a font file, the ICU packaging preset and what degrades without it.
-- `Docs/Migration.md` has a section for moving from 2.0 to 2.1 ([Upgrading](../guides/upgrading.md)).
+- `Docs/Migration.md` has a section for moving from 2.0 to 2.1 ([Upgrading](../upgrade/migration.md)).
 - msdfgen's MIT licence ships with the plugin, beside its source.
 - The test host has a packaged text smoke test, part of the release gate: a probe in its game module writes what a
   packaged game draws, and `Tools/Tests/compare_text_smoke.py` holds it to the same build run on uncooked content.
@@ -407,9 +407,9 @@ gamepad navigation, and what it takes to ship. `DreamGUI.uplugin` is version 3. 
 - The render benchmark measures small text with coverage on and off under seven kinds of motion; the text parity run
   measures stroke edges, ink in linear light and grey against Slate, and reports gradient fills beside Chrome's
   `background-clip: text`.
-- `Tools/Bench` holds the benchmarks and the scripts that read their profiles ([Benchmarks](../tools/bench.md)); the
+- `Tools/Bench` holds the benchmarks and the scripts that read their profiles ([Benchmarks](../tools/automation-tests.md#benchmarks)); the
   test runner has presets, a nightly script and a coverage table of which control is tested with which input
-  ([Tests](../tools/tests.md)).
+  ([Tests](../tools/automation-tests.md)).
 
 ### Changes to know about
 
@@ -417,7 +417,7 @@ Upgrading from 2.0 changes some defaults and behaviour: the default font (texts 
 and the pad acting on the focus rather than the hover, the focus look, player indices, scroll bars and lists as Tab
 stops, the effect alpha of faded outlined text, how field text composites its layers, MSAA blending, line breaking by
 the game's culture, and the 64-byte vertex with its new `UV4` channel for anyone with custom shaders or mesh modifiers.
-They are listed in [Upgrading](../guides/upgrading.md), “From 2.0 to 2.1”.
+They are listed in [Upgrading](../upgrade/migration.md), “From 2.0 to 2.1”.
 
 ## 2.0.0 (development build)
 
@@ -440,5 +440,5 @@ The modular release (2026-09-29).
   be authored as text (`.dui`), with timelines, routes and styles.
 - **Layout** along the lines of Blink and Yoga, with the UMG-shaped panels; the Lex layout family is gone.
 - **Removed**: the root Blueprints, `UDreamWidgetPresenterComponent`, the world-space raycaster source family, and the
-  settings and console variables that put old renderer behaviour back. See [Migration](../guides/migration.md),
+  settings and console variables that put old renderer behaviour back. See [Migration](../upgrade/migration.md),
   “What no longer exists”.

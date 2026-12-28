@@ -45,7 +45,7 @@ AI 工具写出的 `.dui` 编不过，或用了不存在的名字？请用「AI 
   ```
 
   它的默认值是维护者本机的，所以四个值都要传。细节见
-  [Tools/TestHost/README.md](Tools/TestHost/README.md) 和 [自动化测试](Docs/tools/tests.md)。
+  [Tools/TestHost/README.md](Tools/TestHost/README.md) 和 [自动化测试](Docs/tools/automation-tests.md)。
 - 宿主脚本和测试运行器默认拒绝 C 盘。机器只有 C 盘时，设 `DREAMGUI_ALLOW_DRIVE_C=1`。
 - 测试运行器会先编译宿主再测。编译整个编辑器 target，永远不要用 `-Module=`。
 
@@ -71,7 +71,7 @@ pwsh -NoProfile -File Tools/Tests/Invoke-DreamGUITests.ps1 -Project "<Project>/<
   永远不要手改。
 - **模块归属。** 新增或移动的运行时文件，在 `Tools/Tests/module-owners.csv` 里加上它的一行。
 - **测试。** 新测试命名为 `DreamGUI.<Area>.<Sentence>`。加了测试就调高 `Tools/Tests/presets.json` 里该预设的下限。
-- **属性 meta。** 新的 meta 标签一律以 `DreamGUI_` 开头（[属性 meta 标签](Docs/guides/property-meta.md)）。
+- **属性 meta。** 新的 meta 标签一律以 `DreamGUI_` 开头（[属性 meta 标签](Docs/tools/property-meta.md)）。
 - **编辑器界面文字。** 字符串用 `LOCTEXT`。中文翻译在 `DLoc/`，用 DreamLoc 维护。你加了或改了界面文字而没有用
   DreamLoc，请在 pull request 里说明。
 

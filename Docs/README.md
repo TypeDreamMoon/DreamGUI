@@ -5,22 +5,20 @@
 English documents in this directory are the canonical plugin sources. The website generates its English pages from
 these files; Chinese translations are maintained under `zh-CN/` in this plugin and published once merged into this plugin.
 
-| Section | Start here |
+| Chapter | Start here |
 | --- | --- |
-| Overview | [DreamGUI](index.md) |
-| Getting started | [Installation](getting-started/installation.md), [first screen](getting-started/first-screen.md), [workflow](getting-started/workflow.md) |
-| Concepts | [Widgets](concepts/widgets.md), [widget tree](concepts/widget-tree.md), [rendering](concepts/rendering.md), [input](concepts/input.md) |
-| Language | [.dui reference](language/index.md), [bindings](language/bindings.md), [designer write-back](language/write-back.md) |
-| Controls | [Control catalogue](controls/index.md), [styles](controls/styles.md), [UMG comparison](controls/umg-parity.md) |
-| Guides | [Fonts and packaging](guides/fonts-and-packaging.md), [migration](guides/migration.md), [upgrading](guides/upgrading.md), [platforms](guides/platforms.md), [common pitfalls](guides/pitfalls.md) |
-| Components | [Visual states](language/visual-states.md), [motion](concepts/motion.md), [Component Studio](tools/component-studio.md), [design import](tools/design-import.md), [multilingual text](guides/text-production.md) |
-| Spatial UI | [Smart World](guides/smart-world.md), [XR panels](guides/xr-panels.md), [interaction zones](guides/spatial-interaction.md), [anchors and picking](guides/spatial-anchors.md), [layouts](guides/spatial-layouts.md), [callouts](guides/spatial-callouts.md), [3D Designer](tools/spatial-designer.md) |
-| Profiling | [Recording and export](tools/profiler.md), [Profiler panel](tools/profiler-panel.md), [Runtime Inspector](tools/runtime-inspector.md) |
-| Tools | [Designer](tools/designer.md), [debugging](tools/debugging.md), [tests](tools/tests.md), [scripting](tools/scripting.md), [AI agents](tools/ai-agents.md), [DreamMCP endpoint](tools/dreammcp.md) |
+| Overview | [Overview](index.md) |
+| Getting started | [Install the plugin and configure a project](start/install.md), [Project Settings and default assets](start/settings.md), [Source directories and legacy DUI folders](start/source-directory.md), [Keyboard character input and input modes](start/keyboard-input.md), [Create your first text widget Blueprint](start/first-widget.md) |
+| Authoring interfaces | [Write interfaces in .dui text](authoring/dui.md), [The designer and text](authoring/designer.md), [Layout](authoring/layout.md), [Control library](authoring/controls.md), [Styles and style sheets](authoring/styles.md), [Event routes, bindings and view models](authoring/bindings.md), [Convert to .dui](authoring/convert-to-dui.md), [Widget tree](authoring/widget-tree.md), [.dui cheat sheet](authoring/cheatsheet.md), [Interface presets](authoring/presets.md), [Building blocks](authoring/building-blocks.md), [Starter screens](authoring/starter-screens.md) |
+| Interaction, text and animation | [Input](features/input.md), [Text](features/text.md), [Glyph packs](features/glyph-packs.md), [Lyrics](features/lyrics.md), [Animation](features/animation.md), [Rendering](features/rendering.md), [Meshes and sprites](features/sprites-and-meshes.md), [Mask transitions](features/mask-transitions.md), [Multiplayer](features/multiplayer.md), [UMG interop](features/umg-interop.md) |
+| Spatial UI and XR | [Spatial UI and world space](spatial/world-space.md), [XR](spatial/xr.md) |
+| Editor tools and engineering | [Editor tools](tools/editor-debugging.md), [DreamMCP and scripting](tools/mcp-scripting.md), [Design import](tools/design-import.md), [Automation tests](tools/automation-tests.md), [Property meta tags](tools/property-meta.md) |
+| Limits and troubleshooting | [Diagnostics and logs](troubleshooting/diagnostics.md), [Packaging and platforms](troubleshooting/platforms.md) |
+| Upgrading, migration and uninstallation | [Upgrade and migration](upgrade/migration.md), [Uninstall and cleanup](upgrade/uninstall.md) |
+| Release history | [1.1.0 changes](changelog/release-1-1-0.md), [Full changelog](changelog/index.md) |
 | Contributing | [Reporting problems, building, the test gate](contributing/index.md) |
 | Reference | [Generated class reference](Reference/index.md) |
-| Diagnostics | [Overview](diagnostics/index.md), [diagnostic catalogue](diagnostics/codes.md) |
-| Changes | [DreamGUI 1.1.0 release notes](changelog/1.1.0.md), [version history](changelog/index.md), [upgrade guide](guides/upgrading.md) |
+| Diagnostics | [Overview](diagnostics/index.md), [Diagnostic catalogue](diagnostics/codes.md) |
 
 ## Maintaining these documents
 

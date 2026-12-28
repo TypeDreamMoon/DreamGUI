@@ -3,7 +3,7 @@ title: 更新日志
 description: DreamGUI 1.1.0 的新功能、性能优化、行为变化和问题修复，以及历次正式版和早期开发版的记录。
 ---
 
-[1.1.0 发行说明](1.1.0.md) · [从 1.0.0 升级](../guides/upgrading.md) · [迁移旧版资产](../guides/migration.md)
+[1.1.0 发行说明](release-1-1-0.md) · [从 1.0.0 升级](../upgrade/migration.md) · [迁移旧版资产](../upgrade/migration.md)
 
 DreamGUI 1.0.0 是首个公开版本。2.0.0 和 2.1.0 都是早于它的开发版。本次发布将插件描述文件中的整数版本号从 100 提升到 110。
 
@@ -27,30 +27,30 @@ DreamGUI 1.0.0 是首个公开版本。2.0.0 和 2.1.0 都是早于它的开发�
 
 #### 编写界面和组件
 
-- 借助[视觉状态](../language/visual-states.md)，同一个控件可以组合焦点、装备、品质等相互独立的状态组。可以把状态组绑定到视图模型，中断进行中的过渡，并在设计器里预览结果后写回 `.dui`。
-- [组件工作室（Component Studio）](../tools/component-studio.md)并排运行同一组件的两个实例。可以分别设置视口、语言、输入设备和示例数据，逐步播放动画，再对比截图和基准图。
-- 在 `viewmodels` 块里声明[视图模型](../language/viewmodels.md)。FieldNotify 绑定会订阅读取的字段，包括 C++ 用户控件上的成员。列表条目变化时可以只更新对应行，复用行的事件也会发给它当前显示的条目。
-- 用 `@tag` 查找控件，用 `@slot Size` 同时设置期望尺寸的两项限制，用命名字段给结构体赋值。[样式](../language/styles-and-resources.md)从左至右叠加。除 `->` 外，事件路由现在也支持用 `+=` 连接多播委托、用 `=` 连接单播委托。
+- 借助[视觉状态](../features/animation.md)，同一个控件可以组合焦点、装备、品质等相互独立的状态组。可以把状态组绑定到视图模型，中断进行中的过渡，并在设计器里预览结果后写回 `.dui`。
+- [组件工作室（Component Studio）](../tools/editor-debugging.md)并排运行同一组件的两个实例。可以分别设置视口、语言、输入设备和示例数据，逐步播放动画，再对比截图和基准图。
+- 在 `viewmodels` 块里声明[视图模型](../authoring/bindings.md)。FieldNotify 绑定会订阅读取的字段，包括 C++ 用户控件上的成员。列表条目变化时可以只更新对应行，复用行的事件也会发给它当前显示的条目。
+- 用 `@tag` 查找控件，用 `@slot Size` 同时设置期望尺寸的两项限制，用命名字段给结构体赋值。[样式](../authoring/dui.md)从左至右叠加。除 `->` 外，事件路由现在也支持用 `+=` 连接多播委托、用 `=` 连接单播委托。
 - **Create Dream Widget** 节点会显示创建时可设置的属性，包括 `.dui` 中的 props。把控件添加到视口或玩家屏幕后，可以从控件引脚直接调用部件函数。编译器会检查对应部件是否仍然存在。
 - [导入 Figma 选区和分层 PSD 或 PSB 文件](../tools/design-import.md)，生成可编辑的控件源文件、纹理和蓝图。可以提取可复用的 Figma 样式，映射支持的图层效果，并在重新导入前预览哪些本地改动会产生冲突。
-- 可以从四套可切换的[预设](../language/presets.md)、适合平面或倾斜布局的[组合模块](../language/building-blocks.md)、完整的[起步界面](../language/starter-screens.md)开始。[故障排查指南](../guides/pitfalls.md)按常见现象列出解决办法。
+- 可以从四套可切换的[预设](../authoring/presets.md)、适合平面或倾斜布局的[组合模块](../authoring/building-blocks.md)、完整的[起步界面](../authoring/starter-screens.md)开始。[故障排查指南](../troubleshooting/diagnostics.md)按常见现象列出解决办法。
 
 <a id="spatial-ui-and-xr"></a>
 
 #### 空间界面和 XR
 
-- 把[交互区域](../guides/spatial-interaction.md)放到 Actor、插槽、骨骼或网格表面，在关卡中用 [3D Designer](../tools/spatial-designer.md) 移动、吸附和预览。七种布局和标注求解器可以围绕物体排布标签。
-- [物体检视](../concepts/world-space.md)支持刚性网格拾取、朝向相机的锚点、批量尺寸辅助线和错时展开的环形菜单。`ProjectWorldToAnchoredPosition` 可以将世界坐标点转换成画布坐标。
-- `UDreamScreenWidgetComponent` 和 `ADreamScreenWidgetActor` 可以将[世界标记](../concepts/screen-space-markers.md)投影到所属玩家的屏幕，也适用于分屏视图。
-- [Smart World](../guides/smart-world.md) 可以在可交互控件、合批几何体和硬件实例之间切换，同时保留同一标记的身份。[面板调度](../guides/world-performance.md)支持按距离选择细节层级、面板复用、标签聚类和共享的世界空间射线索引。
-- [XR 面板](../guides/xr-panels.md)可固定在手腕上或悬浮在空中。可选平面、圆柱面、静态网格或能回退到平面的立体图层。[射线、指尖和注视输入](../guides/xr-input.md)由本地玩家路由。双眼分别使用各自的深度和视图矩形。
+- 把[交互区域](../spatial/world-space.md)放到 Actor、插槽、骨骼或网格表面，在关卡中用 [3D Designer](../tools/editor-debugging.md) 移动、吸附和预览。七种布局和标注求解器可以围绕物体排布标签。
+- [物体检视](../spatial/world-space.md)支持刚性网格拾取、朝向相机的锚点、批量尺寸辅助线和错时展开的环形菜单。`ProjectWorldToAnchoredPosition` 可以将世界坐标点转换成画布坐标。
+- `UDreamScreenWidgetComponent` 和 `ADreamScreenWidgetActor` 可以将[世界标记](../spatial/world-space.md)投影到所属玩家的屏幕，也适用于分屏视图。
+- [Smart World](../spatial/world-space.md) 可以在可交互控件、合批几何体和硬件实例之间切换，同时保留同一标记的身份。[面板调度](../spatial/world-space.md)支持按距离选择细节层级、面板复用、标签聚类和共享的世界空间射线索引。
+- [XR 面板](../spatial/xr.md)可固定在手腕上或悬浮在空中。可选平面、圆柱面、静态网格或能回退到平面的立体图层。[射线、指尖和注视输入](../spatial/xr.md)由本地玩家路由。双眼分别使用各自的深度和视图矩形。
 
 <a id="motion-typography-and-input"></a>
 
 #### 动效、排版与输入
 
-- [Motion](../concepts/motion.md) 增加了可在运行中改变目标的弹簧动画、按条目标识跟踪的布局过渡、错时入场和共享元素投影。可以为偏移、旋转或整套姿态添加补间，同时保持控件布局。
-- 按语言烘焙和加载[字形包](../guides/text-production.md)，预热已知字符串并检查文字边界。缺字警告会指出码点和字体。文字支持直排、注音、实时内嵌控件和主动设置的逐字显示。
+- [Motion](../features/animation.md) 增加了可在运行中改变目标的弹簧动画、按条目标识跟踪的布局过渡、错时入场和共享元素投影。可以为偏移、旋转或整套姿态添加补间，同时保持控件布局。
+- 按语言烘焙和加载[字形包](../features/glyph-packs.md)，预热已知字符串并检查文字边界。缺字警告会指出码点和字体。文字支持直排、注音、实时内嵌控件和主动设置的逐字显示。
 - 可展开区域和环形菜单支持自定义字体。控件同时提供原生 C++ 事件和蓝图事件。
 - `GetOnInputActivateEvent()` 报告编辑开始和结束的时机。点击期间可通过 `UUIButton::GetClickEventData()` 取得触发点击的指针。拖动时显示的控件和工具提示可以在创建时接收拖放操作或来源控件。
 - 操作栏按钮可以直接执行显示的操作。`TapNavigation` 安排单步导航，重复输入可以跟随游戏时间。将指示器时长设为零即可立即切换焦点。`bIgnoreMouseUntilItMoves` 可防止静止的鼠标在界面打开时抢占悬停状态。
@@ -59,28 +59,28 @@ DreamGUI 1.0.0 是首个公开版本。2.0.0 和 2.1.0 都是早于它的开发�
 
 #### 渲染与特效
 
-- [矩形实例化](../concepts/rendering.md)能合批连续且兼容的矩形，也能跨相邻的世界空间画布合批。共享的 GPU 时钟可以驱动旋转、缩放、颜色和脉冲变化，命中检测会跟随动画姿态。大型画布通过保守包围范围缩小射线查询范围。
+- [矩形实例化](../features/rendering.md)能合批连续且兼容的矩形，也能跨相邻的世界空间画布合批。共享的 GPU 时钟可以驱动旋转、缩放、颜色和脉冲变化，命中检测会跟随动画姿态。大型画布通过保守包围范围缩小射线查询范围。
 - `OpenScreenBudgeted` 可以分帧加载和创建界面，在交付给调用方之前可取消。在支持的 RHI 上，DreamGUI 会按目标格式和采样数将图形管线提交到引擎的 PSO 缓存。
 - HDR 输出先在线性光空间按纸白亮度合成界面，再编码为 PQ 或 scRGB。边缘抗锯齿可以平滑屏幕和渲染目标上的网格轮廓，包括旋转后的图像。可在项目级或单个视觉元素上覆盖设置。
-- [裁剪蒙版](../concepts/clip-masks.md)支持形状、纹理和程序生成的图案。可以反相蒙版、反转变化方向、让[整棵子树逐渐显现](../concepts/mask-transitions.md)，也可以用下方的同级控件裁剪当前控件。
-- 可选 27 种[混合模式](../concepts/blend-modes-and-groups.md)。使用 `UDreamLayerGroup` 为整棵子树统一设置不透明度、蒙版和混合模式，或直接混合 Retainer Box 缓存的纹理。
-- 可应用[调整图层、贴图驱动的模糊、玻璃和风格化效果](../concepts/backdrop-effects.md)。矩形可以平滑地求并集、差集或交集，得到的轮廓可用作玻璃形状。风格化参数支持按名称单独制作动画。
-- 用[图层样式](../concepts/layer-styles.md)添加阴影、发光、描边和叠加效果。还可添加指针光照、卡片倾斜和全息箔效果。光照设置共用一套 API，关闭效果时可以保留参数。
-- [网格修改器](../concepts/warp-and-text-on-path.md)支持 15 种扭曲方式、弹簧驱动的变形和沿路径排布的文字。字符调整、网格变形和后续效果分阶段执行。
-- [Niagara 视觉元素](../concepts/niagara.md)可以在 DreamGUI 画布上绘制受支持的 CPU 粒子发射器。直接绘制的网格可以分段提交，每段单独绘制，并使用画布的着色、裁剪与混合状态。
-- 矩形填充和边框支持[多色标渐变](../concepts/gradients.md)。文字和矩形也支持 `reflected-gradient(…)`，使渐变以中心线为轴镜像对称。
+- [裁剪蒙版](../features/rendering.md)支持形状、纹理和程序生成的图案。可以反相蒙版、反转变化方向、让[整棵子树逐渐显现](../features/mask-transitions.md)，也可以用下方的同级控件裁剪当前控件。
+- 可选 27 种[混合模式](../features/rendering.md)。使用 `UDreamLayerGroup` 为整棵子树统一设置不透明度、蒙版和混合模式，或直接混合 Retainer Box 缓存的纹理。
+- 可应用[调整图层、贴图驱动的模糊、玻璃和风格化效果](../features/rendering.md)。矩形可以平滑地求并集、差集或交集，得到的轮廓可用作玻璃形状。风格化参数支持按名称单独制作动画。
+- 用[图层样式](../features/rendering.md)添加阴影、发光、描边和叠加效果。还可添加指针光照、卡片倾斜和全息箔效果。光照设置共用一套 API，关闭效果时可以保留参数。
+- [网格修改器](../features/rendering.md)支持 15 种扭曲方式、弹簧驱动的变形和沿路径排布的文字。字符调整、网格变形和后续效果分阶段执行。
+- [Niagara 视觉元素](../features/rendering.md)可以在 DreamGUI 画布上绘制受支持的 CPU 粒子发射器。直接绘制的网格可以分段提交，每段单独绘制，并使用画布的着色、裁剪与混合状态。
+- 矩形填充和边框支持[多色标渐变](../features/rendering.md)。文字和矩形也支持 `reflected-gradient(…)`，使渐变以中心线为轴镜像对称。
 
 <a id="designer-and-diagnostics"></a>
 
 #### 设计器与诊断
 
-- 在视口中旋转控件、编辑渐变、蒙版、玻璃、阴影和灯光。可以通过提供程序或 `DreamGUI_Handle` 元数据添加自定义[属性手柄](../guides/property-meta.md)。脚本可以读取和设置设计画布的尺寸。
+- 在视口中旋转控件、编辑渐变、蒙版、玻璃、阴影和灯光。可以通过提供程序或 `DreamGUI_Handle` 元数据添加自定义[属性手柄](../tools/property-meta.md)。脚本可以读取和设置设计画布的尺寸。
 - 使用吸管拾取渲染结果中的颜色，维护项目调色板并保存可复用预设。图层样式对话框支持实时预览、复制、粘贴，也能把效果设置列表写回 `.dui`。
 - **Add Component** 会按所选控件的能力筛选组件。详情面板按组展示图层选项，通过元数据排列属性，鼠标悬停时可以先预览混合模式再确认。
-- [性能分析器](../tools/profiler.md)按世界记录帧历史、绑定开销、标记为需要更新的属性和合批决策。可停在耗时较长的帧并导出 JSON。[运行时检查器](../tools/runtime-inspector.md)可沿命中、指针捕获、焦点和事件处理路径追踪到控件及其源文件。
-- [DreamMCP](../tools/dreammcp.md) 支持检查、编译、布局和预览 `.dui` 界面。诊断码 `DUI8001` 至 `DUI8010` 覆盖位置和可读性问题，包括标签越过形状边界以及面板倾斜的情况。[速查表](../cheatsheet.md)和机器可读的诊断数据与编译器共用同一套诊断码。
-- 用 `DreamUICompileWidgets` 处理构建清单，用 `.skill/dui.ps1` 逐项检查，也可以在编辑器中参考随附的[编写指南](../tools/ai-agents.md)。提交问题报告时，用 `Tools/Get-DreamGUIEnvironment.ps1` 收集版本和环境信息。
-- [平台说明](../guides/platforms.md)涵盖 Win64 和 Android arm64，并列出此前手机和 Quest 3 的运行记录。旧版引擎之间的差异集中在兼容性头文件中。随附资产由 UE 5.8 保存。
+- [性能分析器](../tools/editor-debugging.md)按世界记录帧历史、绑定开销、标记为需要更新的属性和合批决策。可停在耗时较长的帧并导出 JSON。[运行时检查器](../tools/editor-debugging.md)可沿命中、指针捕获、焦点和事件处理路径追踪到控件及其源文件。
+- [DreamMCP](../tools/mcp-scripting.md) 支持检查、编译、布局和预览 `.dui` 界面。诊断码 `DUI8001` 至 `DUI8010` 覆盖位置和可读性问题，包括标签越过形状边界以及面板倾斜的情况。[速查表](../authoring/cheatsheet.md)和机器可读的诊断数据与编译器共用同一套诊断码。
+- 用 `DreamUICompileWidgets` 处理构建清单，用 `.skill/dui.ps1` 逐项检查，也可以在编辑器中参考随附的[编写指南](../tools/mcp-scripting.md#ai-agents)。提交问题报告时，用 `Tools/Get-DreamGUIEnvironment.ps1` 收集版本和环境信息。
+- [平台说明](../troubleshooting/platforms.md)涵盖 Win64 和 Android arm64，并列出此前手机和 Quest 3 的运行记录。旧版引擎之间的差异集中在兼容性头文件中。随附资产由 UE 5.8 保存。
 
 <a id="changed"></a>
 
@@ -90,8 +90,8 @@ DreamGUI 1.0.0 是首个公开版本。2.0.0 和 2.1.0 都是早于它的开发�
 
 #### 源文件、绑定与升级
 
-- 默认[源目录](../getting-started/project-layout.md)为 `DreamSource/UI/`。只有 `DUI/` 的项目仍可继续使用旧目录。两个目录同时存在时，DreamGUI 读取 `DreamSource/UI/`。着色器和 Niagara 定义分别移到 `DreamSource/Shader/` 和 `DreamSource/FX/`，生成的资产路径保持不变。
-- 如果源文件没有变化，`.dui` 蓝图可以加载上次保存的控件层级。[编辑器符号和诊断信息](../tools/vscode.md)现在保存在 `Intermediate/DreamSource/ui.db`，桥接程序使用 `Intermediate/DreamSource/UI/Bridge/`。
+- 默认[源目录](../start/install.md)为 `DreamSource/UI/`。只有 `DUI/` 的项目仍可继续使用旧目录。两个目录同时存在时，DreamGUI 读取 `DreamSource/UI/`。着色器和 Niagara 定义分别移到 `DreamSource/Shader/` 和 `DreamSource/FX/`，生成的资产路径保持不变。
+- 如果源文件没有变化，`.dui` 蓝图可以加载上次保存的控件层级。[编辑器符号和诊断信息](../tools/mcp-scripting.md#vscode-symbols-and-diagnostics)现在保存在 `Intermediate/DreamSource/ui.db`，桥接程序使用 `Intermediate/DreamSource/UI/Bridge/`。
 - 重新编译后，完全依赖 FieldNotify 的绑定在收到通知时更新。C++ 设置函数必须广播变更。用 `DreamUI.Binding.Dump` 检查绑定，或用 `DreamUI.Binding.ForcePoll 1` 对比轮询方式。
 - 蓝图菜单里的 **Create Dream Widget Of Class** 已由 **Create Dream Widget** 取代。已有图表仍可编译。Python 脚本需要替换对 `create_dream_widget_of_class` 的调用。
 - 新建属性补间会替换同一属性上较早的补间。要保留两者，请调用 `SetReplacesEarlierTweens(false)`。序列仍按自身时间安排播放。卡片倾斜会叠加在原有变换上，`.dui` 时间轴可以为 `RenderOpacity` 添加关键帧。
@@ -114,7 +114,7 @@ DreamGUI 1.0.0 是首个公开版本。2.0.0 和 2.1.0 都是早于它的开发�
 
 - 大型界面为注册、选择、布局请求和等待启动的对象建立索引。已经加载的设置资产可直接复用。编辑器构建命中索引时按视觉元素的槽位分别读取，同时保持命中顺序。
 - 可见范围没有移动时，虚拟列表会保留有效绑定。固定尺寸的复用视图大幅跳转时会跳过始终不可见的中间项。需要逐行回调时请设置 `DreamGUI.Scroll.SkipUnseenLines 0`。循环视图仍逐行遍历。
-- [数字变化](../concepts/text.md#incremental-layout)时可复用单行布局和插入光标位置。文字塑形仍会处理整个字符串。字形前进量、偏移、字体覆盖范围或图集状态发生变化时会重新排版。
+- [数字变化](../features/text.md)时可复用单行布局和插入光标位置。文字塑形仍会处理整个字符串。字形前进量、偏移、字体覆盖范围或图集状态发生变化时会重新排版。
 - 矩形的着色和形状分别更新。同一世界内的形状记录可以合并上传，没有裁剪的画布共用空纹理。结构稳定的世界空间根节点可以在移动时保留绘制调用。
 - Android 通过独立的 `AndroidAsyncGlyphSyncBudgetPerFrame` 设置完整轮廓距离场的生成预算。默认值为零，相关工作交给字体后台线程，可见文字仍可立即显示。
 - 内容浏览器的“添加”菜单把 DreamGUI Widget 放到了靠前的位置。设计器按用途对控件面板分组，布局设置排在外观之前，按 Tab 可切换编辑手柄组。`DUI4005` 会提示文字和插槽应使用的对齐属性名。
@@ -162,13 +162,13 @@ DreamGUI 1.0.0 是首个公开版本。2.0.0 和 2.1.0 都是早于它的开发�
 
 ## 1.0.0
 
-包含 2.1.0 开发版的全部内容，外加 `.dui` 语言长成了能用来写界面的样子：只用 `.dui` 写的组件、`use … as`、`if`、`for`、`rows`、更短的布局写法；覆盖这一切的参考；以及最早两个展示界面发现的问题的修复。2.1.0 上的项目打开后不需要任何改动（见[升级](../guides/upgrading.md)里的“从 2.1 到 1.0.0”），只有仍靠重定向才能加载的资产例外：插件不再带任何重定向。
+包含 2.1.0 开发版的全部内容，外加 `.dui` 语言长成了能用来写界面的样子：只用 `.dui` 写的组件、`use … as`、`if`、`for`、`rows`、更短的布局写法；覆盖这一切的参考；以及最早两个展示界面发现的问题的修复。2.1.0 上的项目打开后不需要任何改动（见[升级](../upgrade/migration.md)里的“从 2.1 到 1.0.0”），只有仍靠重定向才能加载的资产例外：插件不再带任何重定向。
 
 <a id="removed"></a>
 
 ### 移除
 
-- **CoreRedirects。** `Config/DefaultDreamGUI.ini` 和它的 763 条重定向——来自 LGUI 和 LexUI 的、来自 prefab 词汇的、来自控件和事件改名的、来自模块拆分的——都没了，引擎不再对挂载这个插件的项目应用其中任何一条。插件自己的资产和测试夹具都写着现在的类型名。按旧名字保存的资产，要把 2.1.0 的那一段借进项目的 `Config/DefaultEngine.ini`，重存一次（见[升级](../guides/upgrading.md#from-21-to-100)）。守着这个重定向文件的四个 `DreamGUI.Packaging` 测试随它一起去掉了，`DreamGUI.Packaging.ThePluginShipsNoCoreRedirects` 则保证 `[CoreRedirects]` 段不会悄悄回来。
+- **CoreRedirects。** `Config/DefaultDreamGUI.ini` 和它的 763 条重定向——来自 LGUI 和 LexUI 的、来自 prefab 词汇的、来自控件和事件改名的、来自模块拆分的——都没了，引擎不再对挂载这个插件的项目应用其中任何一条。插件自己的资产和测试夹具都写着现在的类型名。按旧名字保存的资产，要把 2.1.0 的那一段借进项目的 `Config/DefaultEngine.ini`，重存一次（见[升级](../upgrade/migration.md)）。守着这个重定向文件的四个 `DreamGUI.Packaging` 测试随它一起去掉了，`DreamGUI.Packaging.ThePluginShipsNoCoreRedirects` 则保证 `[CoreRedirects]` 段不会悄悄回来。
 - **模块拆分之前保存的旧资产夹具。** 它们只靠重定向才能加载；测试宿主的 `DreamGUIFixtures` 现在由 1.0.0 保存，是之后的版本都要能继续加载的基线。
 - **`Tools/ModuleSplit/generate_split_redirects.py`**，它负责把一次拆分的重定向追加进那个文件。现在它叫 `moved_types.py`：列出一次拆分挪走的类型，加 `--redirects` 时打印一段给项目自己的配置用的重定向，不往插件的配置里写任何东西。`retarget_script_paths.py` 从它拿类型名。
 
@@ -176,14 +176,14 @@ DreamGUI 1.0.0 是首个公开版本。2.0.0 和 2.1.0 都是早于它的开发�
 
 ### 新增
 
-- **`rows`：`.dui` 中的一张实例表。** `rows Row : ListRow (Label, Description) { "City Ruins", "…" … }` 只写一次类型、样式和属性名，然后每个实例一行——同一个组件出现 N 次、只差几个值，设置页或菜单项列表就是这样构成的。表被读成它的每一行所代表的普通未命名子节点，所以下游什么都没变。每一行按它的第一个值命名（`Page_0__Row_City_Ruins`），因此插入行或调整行的顺序不会动到其他行的 id 和本地化键。一行可以以一个块结尾，写这一行在列之外还需要的东西。设计器会把一列的值写回它的单元格，而一行写不出来的东西会被拒绝并说明原因（[DUI7004](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7004)）。新增诊断码 [DUI2020](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx#dui2020) MalformedRows 和 [DUI3023](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui3xxx#dui3023) DuplicateRowKey（警告）。见 [`rows`](../language/rows.md)。
+- **`rows`：`.dui` 中的一张实例表。** `rows Row : ListRow (Label, Description) { "City Ruins", "…" … }` 只写一次类型、样式和属性名，然后每个实例一行——同一个组件出现 N 次、只差几个值，设置页或菜单项列表就是这样构成的。表被读成它的每一行所代表的普通未命名子节点，所以下游什么都没变。每一行按它的第一个值命名（`Page_0__Row_City_Ruins`），因此插入行或调整行的顺序不会动到其他行的 id 和本地化键。一行可以以一个块结尾，写这一行在列之外还需要的东西。设计器会把一列的值写回它的单元格，而一行写不出来的东西会被拒绝并说明原因（[DUI7004](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7004)）。新增诊断码 [DUI2020](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui2xxx#dui2020) MalformedRows 和 [DUI3023](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui3xxx#dui3023) DuplicateRowKey（警告）。见 [`rows`](../authoring/dui.md)。
 - **在 `.dui` 里用短名字引用组件。** `@Row Row1 { }` 是一个节点，它的类型由某个 `resources` 块里的 `Asset` 条目 `Row` 指定——本文件的，或者 `use` 带进来的——这样一族组件只在给它们定样式的库里命名一次，每个界面写 `@Row`，而不必每一行都写资产路径。条目缺失、不是 `Asset`、或者指向的不是用户控件，都会如实报出。
-- **`use … as` 在 `.dui` 里。** `use "Components/Row.dui" as Row` 指名一个组件文件编译成的类——它的 `class` 行写的那个，或者把它当 Source File 的那个蓝图——`use /Game/UI/WBP_Row as Row` 则指名一个没有 `.dui` 的类；之后 `Row Row1 { }` 就是一个实例。对库写 `use "Lib.dui" as nier`，会把它的样式、资源和组件名放到 `nier.` 下面（`: nier.Label`、`@nier.Ink`、`nier.Row`），这样两个库可以并排使用；库里的 `use … as` 行会随库一起带过来。`@Row` 照样可用。见 [`use`](../language/use.md)。
-- **只用 `.dui` 写的组件。** 一个文件声明它的类向宿主提供什么：`props { Text Label }` （蓝图变量，可带默认值，宿主可以设置它，也可以绑定它——`Label <- GetName()`——尽管它们没有 setter；C++ 父类上的同名属性会被直接使用）、`events { Picked(Number Index) }`（事件分发器，用 `OnClick -> emit Picked(Index)` 引发，宿主像路由任何事件一样路由它），以及带布局和样式、可以标为 `default` 的 slot——嵌套进来的内容会进入它，取代对 `GetDefaultSlotName` 的重写。宿主在实例里用 `slot Detail { … }` 填充一个命名 slot。见[组件](../language/components.md)。
+- **`use … as` 在 `.dui` 里。** `use "Components/Row.dui" as Row` 指名一个组件文件编译成的类——它的 `class` 行写的那个，或者把它当 Source File 的那个蓝图——`use /Game/UI/WBP_Row as Row` 则指名一个没有 `.dui` 的类；之后 `Row Row1 { }` 就是一个实例。对库写 `use "Lib.dui" as nier`，会把它的样式、资源和组件名放到 `nier.` 下面（`: nier.Label`、`@nier.Ink`、`nier.Row`），这样两个库可以并排使用；库里的 `use … as` 行会随库一起带过来。`@Row` 照样可用。见 [`use`](../authoring/dui.md)。
+- **只用 `.dui` 写的组件。** 一个文件声明它的类向宿主提供什么：`props { Text Label }` （蓝图变量，可带默认值，宿主可以设置它，也可以绑定它——`Label <- GetName()`——尽管它们没有 setter；C++ 父类上的同名属性会被直接使用）、`events { Picked(Number Index) }`（事件分发器，用 `OnClick -> emit Picked(Index)` 引发，宿主像路由任何事件一样路由它），以及带布局和样式、可以标为 `default` 的 slot——嵌套进来的内容会进入它，取代对 `GetDefaultSlotName` 的重写。宿主在实例里用 `slot Detail { … }` 填充一个命名 slot。见[组件](../authoring/dui.md)。
 - **`.dui` 里更短的布局写法。** 布局容器是一种节点类型（`VerticalBox Column { Spacing = 29 }`），没人引用的节点不需要 id（`HorizontalBox { … }`），slot 行可以归进 `@slot { … }`，`@fill` / `@fill 2` 代表最常写的那两种，样式可以携带 `+ Component` 块和 slot 行，于是一类列只需要一个名字。
-- **`if` 和 `for` 在 `.dui` 里。** `if Cond { } else if … { } else { }` 每次只显示一个分支的控件（每个控件都绑定一个代表它所在分支的 `Shown`；隐藏的分支保留自己的状态），`Shown <- Expr` 是每个控件都有的、用是或否表示的可见性（`UDreamWidget::Shown`），`for Item in Items { … }` 在任何面板里为每一项复制一份模板，而 `each` 继续负责填充虚拟化的列表视图。见[控制流](../language/control-flow.md)。
-- **语言参考。** `Docs/DuiLanguage.md`——在本站就是 [`.dui` 一节](../language/overview.md)—— 描述了 `.dui` 的全部内容：文件结构、类型、值、样式、`use`、组件、绑定、控制语句、时间轴，并附有每一个诊断码的表（[诊断码](../diagnostics/index.md)）。编辑器的符号导出（`DUI/.dui-symbols.json`）列出关键字、容器类型及其属性，供编辑器做补全。
-- **设计器能写回新语法。** 一次编辑会落到持有那个值的行上，不管节点的类型是怎么写的；有 `@slot { … }` 块时写进块里；没有 id 的节点按为它生成的 id 定位。在设计器里新建的节点，用文件为它的类起的别名来写，或者写成它的容器类型；拖进组件命名 slot 的内容，写进那个 slot 的填充里。没有哪一行写着的东西，会说明而不是硬写：由 `if` 决定的可见性、承接不了这次改动的简写是 [DUI7004](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7004)，来自样式组件的值是 [DUI7005](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7005)。见[写回](../language/write-back.md)。
+- **`if` 和 `for` 在 `.dui` 里。** `if Cond { } else if … { } else { }` 每次只显示一个分支的控件（每个控件都绑定一个代表它所在分支的 `Shown`；隐藏的分支保留自己的状态），`Shown <- Expr` 是每个控件都有的、用是或否表示的可见性（`UDreamWidget::Shown`），`for Item in Items { … }` 在任何面板里为每一项复制一份模板，而 `each` 继续负责填充虚拟化的列表视图。见[控制流](../authoring/dui.md)。
+- **语言参考。** `Docs/DuiLanguage.md`——在本站就是 [`.dui` 一节](../authoring/dui.md)—— 描述了 `.dui` 的全部内容：文件结构、类型、值、样式、`use`、组件、绑定、控制语句、时间轴，并附有每一个诊断码的表（[诊断码](../diagnostics/index.md)）。编辑器的符号导出（`DUI/.dui-symbols.json`）列出关键字、容器类型及其属性，供编辑器做补全。
+- **设计器能写回新语法。** 一次编辑会落到持有那个值的行上，不管节点的类型是怎么写的；有 `@slot { … }` 块时写进块里；没有 id 的节点按为它生成的 id 定位。在设计器里新建的节点，用文件为它的类起的别名来写，或者写成它的容器类型；拖进组件命名 slot 的内容，写进那个 slot 的填充里。没有哪一行写着的东西，会说明而不是硬写：由 `if` 决定的可见性、承接不了这次改动的简写是 [DUI7004](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7004)，来自样式组件的值是 [DUI7005](https://gui.toolchain.64hz.cn/en/docs/diagnostics/dui7xxx#dui7005)。见[写回](../authoring/designer.md)。
 - **渲染变换补间。** `UDreamWidget::RenderTranslationTo`、`RenderOffsetTo`（在画布平面上，保留深度）、 `RenderScaleTo` 和 `RenderAngleTo` 移动、缩放、旋转的是画出来的东西，从不动布局：它们是给由面板摆放的控件用的补间，这类控件的锚定位置和尺寸会在面板下一次排布时被写回。
 - **控件可以拒绝焦点环。** `UUISelectable::bUseFocusRing`（默认开启；运行时用 `SetUseFocusRing`）为那些自身外观已经能标示焦点的控件关掉项目的焦点环。焦点移到这样的控件上时，焦点环会被收起，而不是留在焦点离开的那个控件上；一个界面上所有控件都拒绝它时，焦点环根本不会被创建。`NavigationSelectionClass` 没有设置时，现在表示处处都没有焦点环，并且不会在每次焦点变化时报一条警告。
 - **限制一帧推进补间的幅度。** `DreamTween.MaxStepSeconds`（控制台变量；0 即关闭，也是默认值）：比它更长的一帧——界面在加载资产、新文字的第一次绘制——只把世界驱动的补间推进这个上限，于是在这种卡顿之前刚开始的入场动画会从停下的地方接着播，而不是直接跳到结尾。手动推进从不受限制。
@@ -258,26 +258,26 @@ DreamGUI 1.0.0 是首个公开版本。2.0.0 和 2.1.0 都是早于它的开发�
 
 ### 平台与服务器
 
-- 只有 Win64 被构建和运行过：编辑器和自动化测试套件，以及在发布门运行过测试宿主的打包文字冒烟测试之后的 Development 打包游戏。Mac、Linux、iOS 和 Android 列在插件描述文件里，但从未被编译过（README 的 Platforms 一节如今这样说明，而不是写“Builds: yes”；见[平台](../guides/platforms.md)）。
+- 只有 Win64 被构建和运行过：编辑器和自动化测试套件，以及在发布门运行过测试宿主的打包文字冒烟测试之后的 Development 打包游戏。Mac、Linux、iOS 和 Android 列在插件描述文件里，但从未被编译过（README 的 Platforms 一节如今这样说明，而不是写“Builds: yes”；见[平台](../troubleshooting/platforms.md)）。
 - UI 管理器不再在专用服务器的世界里启动（包括编辑器内运行的服务器）：没有画布，没有渲染器，没有绘制行。
 
 <a id="documentation-and-tools"></a>
 
 ### 文档与工具
 
-- `Docs/FontsAndPackaging.md`（[字体与打包](../guides/fonts-and-packaging.md)）：彩色 emoji 字体、打包字体文件的三种方式、ICU 打包预设，以及没有它时会退化的东西。
-- `Docs/Migration.md` 新增了从 2.0 迁到 2.1 的一节（[升级](../guides/upgrading.md)）。
+- `Docs/FontsAndPackaging.md`（[字体与打包](../features/glyph-packs.md)）：彩色 emoji 字体、打包字体文件的三种方式、ICU 打包预设，以及没有它时会退化的东西。
+- `Docs/Migration.md` 新增了从 2.0 迁到 2.1 的一节（[升级](../upgrade/migration.md)）。
 - msdfgen 的 MIT 许可证随插件一起发布，放在它的源码旁边。
 - 测试宿主有一个打包文字冒烟测试，是发布门的一部分：它的游戏模块里的一个探针记录打包游戏画出了什么，`Tools/Tests/compare_text_smoke.py` 把它与在未烘焙内容上运行的同一构建对照。
 - `Tools/ModuleSplit/check_game_includes.py` 还能找出：文件用到了却没有包含其定义的引擎宏和全局变量、游戏会编译的代码里的编辑器头文件，以及依赖编辑器模块的运行时 `Build.cs` 文件。
 - 渲染基准测试在七种运动下分别测量开启和关闭覆盖率时的小字号文字；文字对照运行测量笔画边缘、线性光下的墨量以及相对 Slate 的灰度，并把渐变填充与 Chrome 的 `background-clip: text` 并排报告。
-- `Tools/Bench` 存放基准测试和读取它们性能数据的脚本（[基准测试](../tools/bench.md)）；测试运行器有预设、一个夜间脚本，以及一张说明每个控件用哪种输入测试过的覆盖表（[测试](../tools/tests.md)）。
+- `Tools/Bench` 存放基准测试和读取它们性能数据的脚本（[基准测试](../tools/automation-tests.md#benchmarks)）；测试运行器有预设、一个夜间脚本，以及一张说明每个控件用哪种输入测试过的覆盖表（[测试](../tools/automation-tests.md)）。
 
 <a id="changes-to-know-about"></a>
 
 ### 需要留意的变化
 
-从 2.0 升级会改变一些默认值和行为：默认字体（文字会重新排版）、小字号文字的渲染、Tab、按键和手柄作用于焦点而不是悬停、焦点外观、玩家索引、滚动条和列表作为 Tab 停靠点、淡出的描边文字的效果透明度、文本框文字合成各层的方式、MSAA 混合、按游戏文化断行，以及对使用自定义着色器或网格修改器的人来说，带有新 `UV4` 通道的 64 字节顶点。它们都列在[升级](../guides/upgrading.md)的“从 2.0 到 2.1”里。
+从 2.0 升级会改变一些默认值和行为：默认字体（文字会重新排版）、小字号文字的渲染、Tab、按键和手柄作用于焦点而不是悬停、焦点外观、玩家索引、滚动条和列表作为 Tab 停靠点、淡出的描边文字的效果透明度、文本框文字合成各层的方式、MSAA 混合、按游戏文化断行，以及对使用自定义着色器或网格修改器的人来说，带有新 `UV4` 通道的 64 字节顶点。它们都列在[升级](../upgrade/migration.md)的“从 2.0 到 2.1”里。
 
 <a id="200-development-build"></a>
 
@@ -291,4 +291,4 @@ DreamGUI 1.0.0 是首个公开版本。2.0.0 和 2.1.0 都是早于它的开发�
 - **渲染**：画布不创建材质实例，通过渲染线程代理回答它的材质的参数；渲染目标画布由它自己的一个渲染命令绘制；屏幕效果通过渲染图贴图上的同一条路径读写屏幕。
 - **控件蓝图** 取代了 prefab 资产模型；设计器参照 UMG 的重建；控件的层级可以用文本（`.dui`）编写，带时间轴、路由和样式。
 - **布局**沿着 Blink 和 Yoga 的思路实现，配有 UMG 形状的面板；Lex 布局族被移除。
-- **移除**：根蓝图、`UDreamWidgetPresenterComponent`、世界空间射线检测源一族，以及那些恢复旧渲染器行为的设置和控制台变量。见[迁移](../guides/migration.md)里的“已经不存在的”一节。
+- **移除**：根蓝图、`UDreamWidgetPresenterComponent`、世界空间射线检测源一族，以及那些恢复旧渲染器行为的设置和控制台变量。见[迁移](../upgrade/migration.md)里的“已经不存在的”一节。

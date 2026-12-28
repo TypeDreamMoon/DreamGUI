@@ -33,7 +33,7 @@ project's `Plugins` folder. Questions and ideas go to
 
 | Folder | What it holds |
 | --- | --- |
-| `Source/` | The thirteen modules: eight runtime, four editor-side (`UncookedOnly`) and the test module ([module layers](../getting-started/project-layout.md#module-layers)) |
+| `Source/` | The thirteen modules: eight runtime, four editor-side (`UncookedOnly`) and the test module ([module layers](../start/install.md)) |
 | `Shaders/`, `Config/`, `Content/`, `Resources/` | What the modules load: shaders, default settings, fonts and other assets, icons and the UMG parity tables |
 | `Docs/` | This manual. English is the source; `Docs/zh-CN/` is its translation |
 | `Tools/Tests/` | The test runner, its presets, the static checks |
@@ -41,13 +41,13 @@ project's `Plugins` folder. Questions and ideas go to
 | `DLoc/` | The editor UI's translations, kept with DreamLoc |
 | `ThirdParty/` | msdfgen, committed as a single-file copy, so a plain clone builds |
 
-The whole layout is under [What is in the plugin folder](../getting-started/project-layout.md#what-is-in-the-plugin-folder).
+The whole layout is under [What is in the plugin folder](../start/install.md).
 
 ## Building
 
 You need Unreal Engine 5.8 (source or launcher), PowerShell 7.2 or later, Python 3.8 or later and git. Win64 is the
 only platform the suite runs on. Build in a project that has the checkout as `Plugins/DreamGUI`; the
-[test host](../tools/tests.md#the-test-host) is a minimal one, with the plugin as a git worktree of your clone:
+[test host](../tools/automation-tests.md) is a minimal one, with the plugin as a git worktree of your clone:
 
 ```text
 pwsh -NoProfile -File Tools/TestHost/New-DreamGUITestHost.ps1 -Root <host folder> -RepoPath <your clone> -Branch <your branch> -Detach -EngineRoot <engine root>
@@ -68,7 +68,7 @@ It runs the static checks, builds, checks the module manifest, and runs the head
 Close every editor of that project first. Exit code `0` is green, `1` is red, `2` means the run could not be judged.
 It prints one line that starts with `RESULT`: paste that line into the pull request. The other presets (`Rhi` for
 the pixel tests, `Designer`, `Pie`, `All`), the report, known issues and the static checks' rules are on
-[The automation suite](../tools/tests.md). `python Tools/Tests/static_checks.py` runs the static checks alone,
+[The automation suite](../tools/automation-tests.md). `python Tools/Tests/static_checks.py` runs the static checks alone,
 without an engine.
 
 ## What to update with a change
@@ -83,7 +83,7 @@ without an engine.
 - A new or moved runtime file: its row in `Tools/Tests/module-owners.csv`.
 - New tests: a name of the form `DreamGUI.<Area>.<Sentence>`, and a higher floor for the preset in
   `Tools/Tests/presets.json`.
-- A new property meta tag: the `DreamGUI_` prefix ([Property meta tags](../guides/property-meta.md)).
+- A new property meta tag: the `DreamGUI_` prefix ([Property meta tags](../tools/property-meta.md)).
 
 ## Docs and translations
 
@@ -96,7 +96,7 @@ the edit. `Docs/zh-CN/.align/` records which English paragraph each Chinese one 
 
 They are welcome on the same terms as any other. Name the tool and model in the pull request, paste the `RESULT` line
 of the test run, and review every line before you submit: the person who opens the pull request is responsible for
-it. Bulk AI-generated pull requests without test evidence are closed. [Working with AI agents](../tools/ai-agents.md)
+it. Bulk AI-generated pull requests without test evidence are closed. [Working with AI agents](../tools/mcp-scripting.md#ai-agents)
 describes what an agent has to work with.
 
 ## License and conduct

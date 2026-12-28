@@ -1960,8 +1960,8 @@ IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamMCPReferenceExamplesTest,
 
 /**
  * The pages an agent is told to copy from (.skill/reference/, built from Docs/): every code block whose first line is
- * `// DUI/<path>.dui` is a whole file, and the files of all the pages are one project -- the starter screens place the
- * building blocks, and both take their look from `DUI/Theme.dui` on the presets page. Each is written out at its path,
+ * `// DreamSource/UI/<path>.dui` is a whole file, and the files of all the pages are one project -- the starter screens place the
+ * building blocks, and both take their look from `DreamSource/UI/Theme.dui` on the presets page. Each is written out at its path,
  * its class lines moved under the test's own root and its `use` lines pointed at the files written; each file with a
  * class line compiles with no error and no warning, and each that no other file places as a component lays out with none.
  * When the files name a preset of the plugin's (`Plugin.DreamGUI:Presets/Default.dui`), they are written and checked
@@ -2022,18 +2022,18 @@ bool FDreamMCPReferenceExamplesTest::RunTest(const FString& Parameters)
 				++End;
 			}
 			const FString First = Index + 1 < End ? Lines[Index + 1].TrimStartAndEnd() : FString();
-			if (First.StartsWith(TEXT("// DUI/")) && First.EndsWith(TEXT(".dui")))
+			if (First.StartsWith(TEXT("// DreamSource/UI/")) && First.EndsWith(TEXT(".dui")))
 			{
 				FString Body;
 				for (int32 Line = Index + 1; Line < End; ++Line)
 				{
 					Body += Lines[Line] + TEXT("\n");
 				}
-				const FString Path = First.RightChop(7);
+				const FString Path = First.RightChop(18);
 				if (const FString* Earlier = PageOfFile.Find(Path))
 				{
 					const TPair<FString, FString>* Same = Files.FindByPredicate([&Path](const TPair<FString, FString>& InFile) { return InFile.Key == Path; });
-					TestTrue(FString::Printf(TEXT("DUI/%s on %s is the same file as on %s"), *Path, *Page, **Earlier), Same != nullptr && Same->Value == Body);
+					TestTrue(FString::Printf(TEXT("DreamSource/UI/%s on %s is the same file as on %s"), *Path, *Page, **Earlier), Same != nullptr && Same->Value == Body);
 				}
 				else
 				{
@@ -2106,8 +2106,8 @@ bool FDreamMCPReferenceExamplesTest::RunTest(const FString& Parameters)
 				continue;
 			}
 			FileCount += Preset.IsEmpty() ? 1 : 0;
-			const FString What = Preset.IsEmpty() ? FString::Printf(TEXT("%s: DUI/%s"), *PageOfFile[File.Key], *File.Key)
-				: FString::Printf(TEXT("%s: DUI/%s with the %s preset"), *PageOfFile[File.Key], *File.Key, *Preset);
+			const FString What = Preset.IsEmpty() ? FString::Printf(TEXT("%s: DreamSource/UI/%s"), *PageOfFile[File.Key], *File.Key)
+				: FString::Printf(TEXT("%s: DreamSource/UI/%s with the %s preset"), *PageOfFile[File.Key], *File.Key, *Preset);
 			const TSharedPtr<FJsonObject> Compiled = Run(TEXT("compile"), Written[File.Key]);
 			const FString CompileProblems = Problems(Compiled);
 			TestTrue(FString::Printf(TEXT("%s compiles (%s)"), *What, *Field(Compiled, TEXT("summary"))), Field(Compiled, TEXT("outcome")) == TEXT("ok"));
