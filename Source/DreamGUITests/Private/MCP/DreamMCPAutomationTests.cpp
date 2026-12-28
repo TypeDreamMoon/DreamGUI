@@ -1954,6 +1954,52 @@ bool FDreamMCPPreviewStatsTest::RunTest(const FString& Parameters)
 
 // ------------------------------------------------------------------------------------------------- reference
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamMCPPostProcessExampleTest,
+	"DreamGUI.MCP.Reference.ThePostProcessExampleCompilesAndLaysOut",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamMCPPostProcessExampleTest::RunTest(const FString& Parameters)
+{
+	const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindPlugin(TEXT("DreamGUI"));
+	if (!TestTrue(TEXT("the plugin is found"), Plugin.IsValid()))
+	{
+		return false;
+	}
+	FString Page;
+	const FString Path = Plugin->GetBaseDir() / TEXT("Docs/features/rendering.md");
+	if (!TestTrue(TEXT("the rendering guide is readable"), FFileHelper::LoadFileToString(Page, *Path)))
+	{
+		return false;
+	}
+	Page.ReplaceInline(TEXT("\r\n"), TEXT("\n"));
+	const FString Header = TEXT("```dui\nclass /Game/UI/WBP_PostProcessCopy\n");
+	const int32 Start = Page.Find(Header, ESearchCase::CaseSensitive);
+	if (!TestTrue(TEXT("the guide has the capture example"), Start != INDEX_NONE))
+	{
+		return false;
+	}
+	const int32 Body = Start + Header.Len();
+	const int32 End = Page.Find(TEXT("\n```"), ESearchCase::CaseSensitive, ESearchDir::FromStart, Body);
+	if (!TestTrue(TEXT("the example is complete"), End > Body))
+	{
+		return false;
+	}
+
+	// Let the editor compile under the test mount so no Blueprint is saved in the project.
+	FScopedSources Sources;
+	FTestEndpoint Test(*this, EEndpointMode::Editor);
+	const FString File = Sources.Write(TEXT("PostProcessCopy"), Page.Mid(Body, End - Body));
+	const FString Args = FString::Printf(TEXT("{\"file\":\"%s\",\"sizes\":\"640x360, 1280x720\"}"), *JsonString(File));
+	const auto Result = ResultOf(RunToEnd(*this, Test.Endpoint, CallBody(TEXT("layout"), Args, TEXT("post-process-copy"))));
+	TestEqual(*Field(Result, TEXT("summary")), Field(Result, TEXT("outcome")), FString(TEXT("ok")));
+	for (const TSharedPtr<FJsonValue>& Value : ArrayField(Result, TEXT("diagnostics")))
+	{
+		const auto Issue = Value->AsObject();
+		TestEqual(*Field(Issue, TEXT("message")), Field(Issue, TEXT("severity")), FString(TEXT("info")));
+	}
+	return true;
+}
+
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(FDreamMCPReferenceExamplesTest,
 	"DreamGUI.MCP.Reference.EveryCompleteExampleCompilesAndLaysOutClean",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)

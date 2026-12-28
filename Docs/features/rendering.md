@@ -462,7 +462,85 @@ Strength 10, 20, 30, 50, 70, 100 corresponds to block sizes 2, 5, 10, 26, 50, 10
 
 If `UDreamBackgroundBlur` or another post-process visual is inside a container drawn separately (`GroupOpacity` less than 1, `GroupBlendMode` not `Alpha`, `GroupMask` set, `Isolation = Isolated`, or inside a clipping that clips to the layer below), it reads that group's texture, which holds only what the group has drawn so far, and cannot see the scene behind the group; the blur then produces a flat gray. To get the intended effect, move the effect outside the group, cover the area with a sibling element behind it, and use a `Kind = Texture` `StrengthMap` with the group's mask texture as strength. The container's own `ClipMask` is applied pixel by pixel when drawing the container and does not make the container a separate group, so effects inside the container can still see the backdrop and are clipped by that mask; the container's own `RenderOpacity` is not group opacity either — only the group's `GroupOpacity` is.
 
-`PostProcessRenderElement` and `PostProcessRenderElement_Text` do the reverse: they capture the result image computed by a post-process and display it as a piece of geometry. They have one mandatory precondition: the target post-process's `RenderType` must be `RenderTarget` and `bUseFullSize` must be false; otherwise the element displays nothing and reports no error. `PostProcessRenderElement`'s `UV0` is the rectangle UV, `UV1` is left to the vertex format; it performs the world-to-post-process transform through the four matrix parameters `DreamUI_World2PostProcess_Row1` to `Row4`. `PostProcessRenderElement_Text` is not its subclass but inherits `UDreamText`, and its `.dui` tag has one fewer underscore than the class name.
+<a id="post-process-render-element"></a>
+
+### Display a captured effect in another widget
+
+Draw the background first, then the effect that captures it, then the element that displays its output. Give the effect a non-empty rectangle, set `RenderType = RenderTarget` and leave `bUseFullSize = false`. In the example below the left panel keeps a sharp blue/gold boundary. The copy on the right shows the blurred boundary.
+
+Save this as `DreamSource/UI/PostProcessCopy.dui` and follow [the first widget walkthrough](../start/first-widget.md) using the class on the first line. `PostProcess = SourceBlur` takes the bare node ID. The compiler resolves it to the node's post-process visual. Omit quotes, `@` and path prefixes.
+
+```dui
+class /Game/UI/WBP_PostProcessCopy
+
+Widget Root {
+    AnchorData.AnchorMin = (0, 0)
+    AnchorData.AnchorMax = (1, 1)
+    AnchorData.SizeDelta = (0, 0)
+
+    RectBlock BlueHalf {
+        AnchorData.AnchoredPosition = (-170, 0)
+        AnchorData.SizeDelta = (100, 160)
+        BodyColor = #2060E0
+    }
+    RectBlock GoldHalf {
+        AnchorData.AnchoredPosition = (-70, 0)
+        AnchorData.SizeDelta = (100, 160)
+        BodyColor = #FFB020
+    }
+    BackgroundBlur SourceBlur {
+        AnchorData.AnchoredPosition = (-120, 0)
+        AnchorData.SizeDelta = (200, 160)
+        RenderType = RenderTarget
+        bUseFullSize = false
+        BlurStrength = 12
+        ApplyAlphaToBlur = false
+    }
+    PostProcessRenderElement CopyPreview {
+        AnchorData.AnchoredPosition = (120, 0)
+        AnchorData.SizeDelta = (200, 160)
+        PostProcess = SourceBlur
+    }
+}
+```
+
+At runtime, `SetRenderType(RenderTarget)` on a registered visual with a usable size publishes its assigned or automatic target immediately. The pixels arrive when the effect renders. If layout has not given the widget a size yet, wait for layout before reading `GetOutputRenderTarget()`. Switching to `Screen` or full size detaches the output. Switching back restores capture without a resize.
+
+<a id="post-process-material"></a>
+
+#### Choose the texture parameter
+
+| .dui tag | Material property | Texture Sample Parameter 2D | How it gets the result |
+| --- | --- | --- | --- |
+| `PostProcessRenderElement` | `Material` | `DreamUI_MainTexture` | The canvas binds the draw's main texture. Leave the material unset to display the entire target with `UV0`. |
+| `PostProcessRenderElementText` | `OverrideMaterial` | `DreamUI_PostProcessTexture` | The text visual sets the texture on its dynamic material instance. Keep the font's glyph coverage and compute capture UVs below. |
+
+For the rectangle, add `Material = /Game/UI/M_PostProcessCopy` inside `CopyPreview` after creating that material or a material instance at this path. Use the exact parameter name in the table or the sample can keep its default texture. Multiply sampled RGB by `VertexColor.rgb`. For a panel whose opacity follows the widget, use `VertexColor.a` for opacity. Multiplying by the captured alpha as well can fade the edges. Follow the [premultiplication rules](#premultiply) for the chosen renderer.
+
+The text tag maps to `UDreamPostProcessRenderElement_Text`, a subclass of `UDreamText`. Its `UV3` carries text data such as fill progress. It does not supply capture coordinates.
+
+<a id="post-process-uv"></a>
+
+#### Align a material with the source rectangle
+
+Use `UV0` for the side-by-side rectangle above. For a lens or text placed over the source, sample the same world point instead. Both visuals supply four vector parameters. Their RGB channels hold the rows of the source widget's inverse world transform. Alpha carries rectangle data, so using the four vectors as a homogeneous transform gives the wrong result.
+
+| Vector Parameter | RGB input to Custom | Alpha input to Custom |
+| --- | --- | --- |
+| `DreamUI_World2PostProcess_Row1` | `R1` | `SizeX` (width) |
+| `DreamUI_World2PostProcess_Row2` | `R2` | `SizeY` (height) |
+| `DreamUI_World2PostProcess_Row3` | `R3` | `MinX` (local left) |
+| `DreamUI_World2PostProcess_Row4` | `R4` (translation) | `MinY` (local bottom) |
+
+Connect each RGB output as a `float3` and its A output separately as a scalar. Connect Absolute World Position to `WP`. Paste the HLSL below into the Custom node, set its output to `Float2` and wire it to the texture sample's UVs. In widget space X is depth, Y runs right and Z runs up. Subtract the pivot-dependent bottom left, divide by size and flip V because the top of the target is V = 0.
+
+```text
+float2 localYZ = WP.x * R1.yz + WP.y * R2.yz + WP.z * R3.yz + R4.yz;
+float2 uv = (localYZ - float2(MinX, MinY)) / max(float2(SizeX, SizeY), 1e-6);
+return float2(uv.x, 1.0 - uv.y);
+```
+
+The source's top left, centre and bottom right should yield `(0, 0)`, `(0.5, 0.5)` and `(1, 1)`. Outside its rectangle the UVs can fall outside 0–1. Mask those pixels if the effect should stop at the edge.
 
 <a id="mesh-modifiers"></a>
 
@@ -554,7 +632,7 @@ The palette lists Niagara System under Effects and Niagara Trigger under Compone
 
 - **Custom materials.** Only materials shaded through `MF_DreamUI_Shade` (or calling `DreamUI_CalculateClipData`) read DreamGUI clip data; elements drawn directly in the material without this path are not constrained by masks, clipping or group fade, and 1.1.0 warns. Gradient text materials that do not go through `MF_DreamUI_Shade` fall back to vertex color.
 - **Backend differences.** Engine `WorldSpace` canvases do not draw background effects or post-process elements; backdrop-reading blend modes draw as `Normal`, layer groups draw as pass-through, and warnings are issued; places that rely on a group layer below (text, containers, etc.) do not clip in world space and warn; edge anti-aliasing applies only to screen-space and render target canvases; HDR linear compositing works only with active HDR output.
-- **Silent failures.** `PostProcessRenderElement` / `PostProcessRenderElement_Text` display nothing and report no error when the post-process is not `RenderTarget` or `bUseFullSize` is true; `HitTest = Mask` treats unreadable textures as white and warns; a third texture mask on the same clip chain is ignored; Niagara's GPU, Mesh and lightweight emitters are not drawn and appear only in renderer reports; when the vertex budget is insufficient, copy-type modifiers skip copies and report an error only once.
+- **Silent failures.** [`PostProcessRenderElement` and `PostProcessRenderElementText`](#post-process-render-element) receive no capture when the source uses screen or full-size mode; `HitTest = Mask` treats unreadable textures as white and warns; a third texture mask on the same clip chain is ignored; Niagara's GPU, Mesh and lightweight emitters are not drawn and appear only in renderer reports; when the vertex budget is insufficient, copy-type modifiers skip copies and report an error only once.
 - **Material parameters.** The canvas does not write your material instances; parameters are answered by the render-thread proxy. Parameters modified after the first draw are collected again only after the instance's own render proxy is rebuilt, so expect this timing when changing material instance parameters at runtime.
 - **World space and effects.** World-space canvases have no uniform pixel size, and edge anti-aliasing depends on MSAA; background-type effects on `WorldSpace_DreamUI` read canvas content but cannot read the scene behind the group; groups, backdrop-reading modes and single-element groups split passes; when a world-space root moves, only sections with stable structure can be kept.
 

@@ -12,9 +12,8 @@ class UMaterialInstanceDynamic;
 /**
  * This component will grab post-process result image and display here.
  * NOTE!!! This only valid when target PostProcess RenderType is set to RenderTarget and bUseFullSize is set to false.
- * UV channel:
- *		UV0 ~ UV2: Check DreamText
- *		UV3: TextureCoordinate for sampling PostProcess RenderTarget
+ * The override material samples DreamUI_PostProcessTexture using the DreamUI_World2PostProcess_Row1
+ * through Row4 parameters. UV3 is text data. See Docs/features/rendering.md#post-process-uv.
  */
 UCLASS(ClassGroup = (DreamGUI), Blueprintable)
 class DREAMGUIEXTENSIONS_API UDreamPostProcessRenderElement_Text : public UDreamText
