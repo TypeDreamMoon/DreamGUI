@@ -320,7 +320,7 @@ void UDreamStaticMesh::CreateGeometry()
 
 	PostFillMeshData();
 
-	Mesh->SetupDirectMeshRenderSection(MeshSectionPtr, bNeedExpandMeshSection, ReplaceMaterial);
+	Mesh->SetupDirectMeshRenderSection(MeshSectionPtr, bNeedExpandMeshSection, GetMaterial());
 }
 
 void UDreamStaticMesh::OnRenderCanvasChanged(UDreamCanvas* InOldCanvas, UDreamCanvas* InNewCanvas)
@@ -380,7 +380,7 @@ void UDreamStaticMesh::PostEditChangeProperty(FPropertyChangedEvent& PropertyCha
 		{
 			if (Mesh.IsValid() && MeshSection.IsValid())
 			{
-				Mesh->SetDirectMeshRenderSectionMaterial(MeshSection.Pin().Get(), ReplaceMaterial);
+				Mesh->SetDirectMeshRenderSectionMaterial(MeshSection.Pin().Get(), GetMaterial());
 			}
 			else
 			{
@@ -518,7 +518,7 @@ void UDreamStaticMesh::SetReplaceMaterial(UMaterialInterface* Value)
 		ReplaceMaterial = Value;
 		if (Mesh.IsValid() && MeshSection.IsValid())
 		{
-			Mesh->SetDirectMeshRenderSectionMaterial(MeshSection.Pin().Get(), ReplaceMaterial);
+			Mesh->SetDirectMeshRenderSectionMaterial(MeshSection.Pin().Get(), GetMaterial());
 		}
 		else
 		{
