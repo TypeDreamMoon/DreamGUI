@@ -462,7 +462,85 @@ block = (strength / 100)^2 * 100 + 1     // 像素；0 或更小不绘制
 
 `UDreamBackgroundBlur` 或其他后处理视觉如果位于一个被单独绘制的容器内（`GroupOpacity` 小于 1、`GroupBlendMode` 不是 `Alpha`、设置了 `GroupMask`、`Isolation = Isolated`，或处在剪贴到下方图层的裁剪里），读取的是该组的纹理，其中只有组到目前为止绘制的内容，看不到组后面的场景，模糊会得到一片平坦的灰色。把效果移到组外、用一个位于其后的同级元素覆盖该区域，并用 `Kind = Texture` 的 `StrengthMap` 以组的遮罩纹理作为强度，通常能得到想要的效果。容器自身的 `ClipMask` 是在绘制容器时逐像素应用的，不会让容器变成单独的组，容器里的效果仍能看到背景并被该遮罩裁剪；容器自己的 `RenderOpacity` 也不是组的不透明度，只有组的 `GroupOpacity` 才是。
 
-`PostProcessRenderElement` 与 `PostProcessRenderElement_Text` 反过来把后处理算出的结果图像抓回来，作为一块几何显示。它们有一个必须满足的前提：目标后处理的 `RenderType` 必须是 `RenderTarget`，且 `bUseFullSize` 为 false；不满足时元素什么都不显示，而且不报错。`PostProcessRenderElement` 的 `UV0` 是矩形 UV，`UV1` 留给顶点格式；它通过 `DreamUI_World2PostProcess_Row1` 到 `Row4` 四个矩阵参数完成世界到后处理的变换。`PostProcessRenderElement_Text` 不是它的子类，而是继承 `UDreamText`，`.dui` 标签比类名少一个下划线。
+<a id="post-process-render-element"></a>
+
+### 在另一个控件里显示后处理结果
+
+先画背景，再画负责捕获的后处理效果，最后画显示结果的元素。给源效果设置有效的矩形，指定 `RenderType = RenderTarget` 和 `bUseFullSize = false`。下面的例子中，左侧面板的蓝黄分界保持清晰，右侧副本的分界会变模糊。
+
+将示例保存为 `DreamSource/UI/PostProcessCopy.dui`，按[第一个控件教程](../start/first-widget.md)使用首行指定的类。`PostProcess = SourceBlur` 直接填写节点 ID，编译器会找到该节点的后处理视觉组件。省略引号、`@` 和路径前缀。
+
+```dui
+class /Game/UI/WBP_PostProcessCopy
+
+Widget Root {
+    AnchorData.AnchorMin = (0, 0)
+    AnchorData.AnchorMax = (1, 1)
+    AnchorData.SizeDelta = (0, 0)
+
+    RectBlock BlueHalf {
+        AnchorData.AnchoredPosition = (-170, 0)
+        AnchorData.SizeDelta = (100, 160)
+        BodyColor = #2060E0
+    }
+    RectBlock GoldHalf {
+        AnchorData.AnchoredPosition = (-70, 0)
+        AnchorData.SizeDelta = (100, 160)
+        BodyColor = #FFB020
+    }
+    BackgroundBlur SourceBlur {
+        AnchorData.AnchoredPosition = (-120, 0)
+        AnchorData.SizeDelta = (200, 160)
+        RenderType = RenderTarget
+        bUseFullSize = false
+        BlurStrength = 12
+        ApplyAlphaToBlur = false
+    }
+    PostProcessRenderElement CopyPreview {
+        AnchorData.AnchoredPosition = (120, 0)
+        AnchorData.SizeDelta = (200, 160)
+        PostProcess = SourceBlur
+    }
+}
+```
+
+运行时，如果视觉组件已经注册且控件尺寸有效，调用 `SetRenderType(RenderTarget)` 会立即提供指定的或自动创建的渲染目标。像素内容要等效果渲染后才会写入。如果控件尚无有效尺寸，请等待布局完成再读取 `GetOutputRenderTarget()`。切换到 `Screen` 或全尺寸模式会断开输出。切回来即可恢复捕获，无需调整大小。
+
+<a id="post-process-material"></a>
+
+#### 选择纹理参数
+
+| .dui 标签 | 材质属性 | Texture Sample Parameter 2D | 结果来源 |
+| --- | --- | --- | --- |
+| `PostProcessRenderElement` | `Material` | `DreamUI_MainTexture` | 画布绑定本次绘制的主纹理。材质留空时，矩形用 `UV0` 显示完整的渲染目标。 |
+| `PostProcessRenderElementText` | `OverrideMaterial` | `DreamUI_PostProcessTexture` | 文本视觉组件将结果纹理设置到自己的动态材质实例上。保留字体的字形覆盖率，按下文计算采样 UV。 |
+
+如果要给矩形设置自定义材质，先创建材质或材质实例，再在 `CopyPreview` 内加上 `Material = /Game/UI/M_PostProcessCopy`，路径按实际资产填写。采样参数名必须与表格完全一致，否则可能仍采样默认纹理。用采样颜色的 RGB 乘以 `VertexColor.rgb`。面板透明度跟随控件时，使用 `VertexColor.a` 作为不透明度。再乘一次捕获纹理的 Alpha 可能使边缘变淡。颜色输出遵循对应渲染器的[预乘规则](#premultiply)。
+
+文本标签对应的类是 `UDreamPostProcessRenderElement_Text`，继承自 `UDreamText`。它的 `UV3` 承载填充进度等文本数据，不能用作后处理采样坐标。
+
+<a id="post-process-uv"></a>
+
+#### 让材质与源矩形逐点对齐
+
+上面的并排副本使用 `UV0`。如果要让镜片或文字叠在源区域上并采样相同的世界位置，两个视觉组件都会提供四个向量参数。每行的 RGB 保存源控件世界变换的逆变换矩阵中对应行的前三个分量。Alpha 保存矩形数据，把这四个向量直接当作齐次变换矩阵会算错。
+
+| Vector Parameter | 接入 Custom 的 RGB | 接入 Custom 的 Alpha |
+| --- | --- | --- |
+| `DreamUI_World2PostProcess_Row1` | `R1` | `SizeX`（宽） |
+| `DreamUI_World2PostProcess_Row2` | `R2` | `SizeY`（高） |
+| `DreamUI_World2PostProcess_Row3` | `R3` | `MinX`（局部左边界） |
+| `DreamUI_World2PostProcess_Row4` | `R4`（平移） | `MinY`（局部下边界） |
+
+各向量的 RGB 输出接为 `float3`，A 输出单独接为标量。将 Absolute World Position 接到 `WP`。将下方 HLSL 粘贴到 Custom 节点，输出类型设为 `Float2`，接到纹理采样节点的 UVs。控件局部坐标的 X 表示深度，Y 向右，Z 向上。先减去由枢轴决定的左下角坐标，再除以宽高。渲染目标顶边的 V 为 0，所以最后要翻转 V。
+
+```text
+float2 localYZ = WP.x * R1.yz + WP.y * R2.yz + WP.z * R3.yz + R4.yz;
+float2 uv = (localYZ - float2(MinX, MinY)) / max(float2(SizeX, SizeY), 1e-6);
+return float2(uv.x, 1.0 - uv.y);
+```
+
+源矩形左上角、中心和右下角应分别得到 `(0, 0)`、`(0.5, 0.5)` 和 `(1, 1)`。矩形外的 UV 可能超出 0 到 1 的范围。如果效果应在边缘截止，请遮掉这些像素。
 
 <a id="mesh-modifiers"></a>
 
@@ -554,7 +632,7 @@ block = (strength / 100)^2 * 100 + 1     // 像素；0 或更小不绘制
 
 - **自定义材质。** 只有通过 `MF_DreamUI_Shade` 着色（或调用 `DreamUI_CalculateClipData`）的材质才读取 DreamGUI 的裁剪数据；直接在材质里画而不走这条路的元素不会被遮罩、裁剪或组淡出约束，1.1.0 会给出警告。渐变文字不走 `MF_DreamUI_Shade` 的材质改用顶点色。
 - **后端差异。** 引擎 `WorldSpace` 画布不绘制背景效果与后处理元素，读取背后画面的混合模式按 `Normal` 画、图层组按穿透画并告警；需要借助组的下方图层（文本、容器等）在世界空间不会剪贴并告警；边缘抗锯齿只作用于屏幕空间与渲染目标画布；HDR 线性合成只在激活的 HDR 输出上生效。
-- **静默失败。** `PostProcessRenderElement`/`PostProcessRenderElement_Text` 在后处理不是 `RenderTarget` 或 `bUseFullSize` 为 true 时什么都不显示也不报错；`HitTest = Mask` 遇到不可读纹理时按白色计算并警告；同一条裁剪链上的第三个纹理遮罩被忽略；Niagara 的 GPU 发射器、Mesh 与轻量发射器不会绘制，只在渲染器报告中出现；顶点预算不足时复制型修改器跳过副本并只报一次错。
+- **静默失败。** [`PostProcessRenderElement` 和 `PostProcessRenderElementText`](#post-process-render-element) 在源效果使用屏幕或全尺寸模式时无法取得捕获结果；`HitTest = Mask` 遇到不可读纹理时按白色计算并警告；同一条裁剪链上的第三个纹理遮罩被忽略；Niagara 的 GPU 发射器、Mesh 与轻量发射器不会绘制，只在渲染器报告中出现；顶点预算不足时复制型修改器跳过副本并只报一次错。
 - **材质参数。** 画布不写你的材质实例，参数由渲染线程代理应答；首次绘制后修改的参数，要等实例自己的渲染代理重建后才会重新收集，因此运行中改材质实例参数时要预期这一生效时机。
 - **世界空间与效果。** 世界空间画布没有统一的像素尺寸，边缘抗锯齿依赖 MSAA；背景类效果在 `WorldSpace_DreamUI` 上读取画布内容，但读不到组后的场景；组、读背景模式和单元素组会拆 pass，移动世界空间根时只有结构稳定的区段能保留。
 

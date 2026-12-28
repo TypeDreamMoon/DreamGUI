@@ -20,6 +20,9 @@
 #include "UObject/UnrealType.h"
 
 #include "Extensions/Effects/DreamBackgroundBlur.h"
+#include "Extensions/DreamPostProcessRenderElement.h"
+#include "Extensions/DreamPostProcessRenderElement_Text.h"
+#include "Core/DreamUIGeometry.h"
 #include "Extensions/Effects/DreamBackgroundPixelate.h"
 #include "Core/Components/DreamCanvas.h"
 #include "Core/DreamGUISettings.h"
@@ -567,6 +570,132 @@ bool FDreamRhiPixelateSampleTest::RunTest(const FString& Parameters)
 		CheckPixel(Stage, OutsideLeft, Red, TEXT("the red half, outside the pixelated rect"));
 		CheckPixel(Stage, OutsideRight, Blue, TEXT("the blue half, outside the pixelated rect"));
 	});
+	EnqueueTearDown(Stage);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRhiSwitchPostProcessOutputTest,
+	"DreamGUI.RHI.SwitchPostProcessOutputWithoutMovingTheSource",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamRhiSwitchPostProcessOutputTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRenderStabilityTestLocal;
+
+	FStageRef Stage = BeginStage(*this);
+	if (!Stage->IsUsable())
+	{
+		Stage->TearDown();
+		return false;
+	}
+	UDreamWidget* Left = Stage->AddBlock(TEXT("Backdrop"), FVector2D(128, 256), FVector2D(-64, 0), Red);
+	Stage->AddBlock(TEXT("RightHalf"), FVector2D(128, 256), FVector2D(64, 0), Blue);
+	const FVector2D Size(64, 64);
+	UDreamWidget* Source = Stage->AddWidget(TEXT("SourceBlur"), Size, FVector2D(-64, 0));
+	UDreamWidget* Preview = Stage->AddWidget(TEXT("CopyPreview"), Size, FVector2D(64, 0));
+	UDreamBackgroundBlur* Blur = Source->CreateNewVisual<UDreamBackgroundBlur>();
+	UDreamPostProcessRenderElement* Copy = Preview->CreateNewVisual<UDreamPostProcessRenderElement>();
+	FWeakObjectProperty* Link = FindFProperty<FWeakObjectProperty>(UDreamPostProcessRenderElement::StaticClass(), TEXT("PostProcess"));
+	if (!TestNotNull(TEXT("a source blur"), Blur) || !TestNotNull(TEXT("a preview"), Copy) || !TestNotNull(TEXT("the source property"), Link))
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Link->SetObjectPropertyValue_InContainer(Copy, Blur);
+	Blur->SetBlurStrength(5.0f);
+	const FIntPoint Centre = Stage->PixelOf(Preview, FVector2D::ZeroVector);
+
+	// Let both visuals settle before switching. No size, transform or material changes to wake them up.
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([this, Stage, Centre, Blur]()
+	{
+		CheckPixel(Stage, Centre, Blue, TEXT("the screen effect has no copy"));
+		TestNull(TEXT("screen mode has no target"), Blur->GetOutputRenderTarget());
+		Blur->SetRenderType(EDreamBackgroundBlurRenderType::RenderTarget);
+		TestNotNull(TEXT("the switch publishes its target immediately"), Blur->GetOutputRenderTarget());
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre, Blur]()
+	{
+		CheckPixel(Stage, Centre, Red, TEXT("the preview displays the captured left half"));
+		Blur->SetUseFullSize(true);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([this, Copy, Blur, Left]()
+	{
+		TestNull(TEXT("full size stops capturing"), Blur->GetOutputRenderTarget());
+		TestTrue(TEXT("full size removes the old preview quad"), Copy->GetGeometry()->Vertices.IsEmpty());
+		// A stale texture would still show red even if the preview quad came back.
+		Left->GetVisual()->SetColor(Green);
+		Blur->SetUseFullSize(false);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre, Blur]()
+	{
+		CheckPixel(Stage, Centre, Green, TEXT("returning to the widget rect captures the new colour"));
+		Blur->SetRenderType(EDreamBackgroundBlurRenderType::Screen);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre, Blur]()
+	{
+		CheckPixel(Stage, Centre, Blue, TEXT("switching to screen drops the old copy"));
+		Blur->SetRenderType(EDreamBackgroundBlurRenderType::RenderTarget);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre]() { CheckPixel(Stage, Centre, Green, TEXT("the same preview works again")); });
+	EnqueueTearDown(Stage);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRhiPostProcessTextOutputTest,
+	"DreamGUI.RHI.PostProcessTextReleasesTheCaptureWhenTheSourceReturnsToScreen",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamRhiPostProcessTextOutputTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRenderStabilityTestLocal;
+	FStageRef Stage = BeginStage(*this);
+	if (!Stage->IsUsable())
+	{
+		Stage->TearDown();
+		return false;
+	}
+	UDreamWidget* Source = Stage->AddWidget(TEXT("Blur"), FVector2D(64, 64), FVector2D(-64, 0));
+	UDreamWidget* Label = Stage->AddWidget(TEXT("Label"), FVector2D(100, 64), FVector2D(64, 0));
+	auto* Blur = Source->CreateNewVisual<UDreamBackgroundBlur>();
+	auto* Text = Label->CreateNewVisual<UDreamPostProcessRenderElement_Text>();
+	auto* Link = FindFProperty<FWeakObjectProperty>(UDreamPostProcessRenderElement_Text::StaticClass(), TEXT("PostProcess"));
+	UMaterialInterface* Material = Stage->GetCanvas()->GetDefaultMaterial();
+	if (!TestNotNull(TEXT("the blur"), Blur) || !TestNotNull(TEXT("the text"), Text)
+		|| !TestNotNull(TEXT("the source property"), Link) || !TestNotNull(TEXT("the material"), Material))
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Link->SetObjectPropertyValue_InContainer(Text, Blur);
+	Text->SetText(FText::FromString(TEXT("UI")));
+	Text->SetOverrideMaterial(Material);
+	Blur->SetRenderType(EDreamBackgroundBlurRenderType::RenderTarget);
+	const auto CheckBinding = [this, Text](UTexture* Expected)
+	{
+		auto* Instance = Cast<UMaterialInstanceDynamic>(Text->GetGeometry()->Material.Get());
+		if (TestNotNull(TEXT("the text's private material"), Instance))
+		{
+			TestEqual(TEXT("the material samples only the active capture"),
+				Instance->K2_GetTextureParameterValue(TEXT("DreamUI_PostProcessTexture")), Expected);
+		}
+	};
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([this, Blur, CheckBinding]()
+	{
+		TestNotNull(TEXT("an initial output"), Blur->GetOutputRenderTarget());
+		CheckBinding(Blur->GetOutputRenderTarget());
+		Blur->SetRenderType(EDreamBackgroundBlurRenderType::Screen);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([CheckBinding]() { CheckBinding(nullptr); });
 	EnqueueTearDown(Stage);
 	return true;
 }

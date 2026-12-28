@@ -9,7 +9,10 @@ DreamGUI 1.0.0 was the first public version. The earlier 2.0.0 and 2.1.0 develop
 
 ## Unreleased
 
-No changes recorded since 1.1.0.
+### Fixed
+
+- A post-process switched to `RenderTarget` at runtime now provides an output immediately when its widget has a usable size.
+  `PostProcessRenderElement` updates without a resize. Switching to `Screen` or full size detaches the output until local capture resumes.
 
 ## 1.1.0
 

@@ -18,6 +18,7 @@
 #include "Core/DreamUITextData.h"
 #include "Core/DreamWidgetTree.h"
 #include "Engine/Texture2D.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "Event/DreamPointerEventData.h"
 #include "Extensions/DreamStaticMesh.h"
@@ -295,6 +296,85 @@ bool FDreamImagePreferredSizeTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("an unpacked sprite abstains across, so the layout falls back to the authored rect"),
 		Image->GetPreferredWidth() < 0.0f);
 	TestTrue(TEXT("and down"), Image->GetPreferredHeight() < 0.0f);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamPostProcessOutputSwitchTest,
+	"DreamGUI.Render.PostProcessOutputFollowsModeAndSize",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamPostProcessOutputSwitchTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamVisualRenderPathTestLocal;
+
+	FScopedGameWorld TestWorld;
+	UDreamWidget* Widget = NewObject<UDreamWidget>(TestWorld.World);
+	Widget->SetWidth(200.0f);
+	Widget->SetHeight(120.0f);
+	Widget->OnRegister();
+	UDreamBackgroundBlur* Blur = Widget->CreateNewVisual<UDreamBackgroundBlur>();
+	if (!TestNotNull(TEXT("a blur visual"), Blur))
+	{
+		Widget->DestroyWidget();
+		return false;
+	}
+	int32 Notifications = 0;
+	const FDelegateHandle Listener = Blur->GetRenderTargetChangedEvent().AddLambda([this, Blur, &Notifications](UTextureRenderTarget2D* Output)
+	{
+		++Notifications;
+		TestEqual(TEXT("the getter agrees with the event"), Blur->GetOutputRenderTarget(), Output);
+	});
+	using EMode = EDreamBackgroundBlurRenderType;
+	TestNull(TEXT("screen mode starts empty"), Blur->GetOutputRenderTarget());
+	Blur->SetRenderType(EMode::RenderTarget);
+	UTextureRenderTarget2D* First = Blur->GetOutputRenderTarget();
+	if (TestNotNull(TEXT("no resize is needed to allocate"), First))
+	{
+		TestEqual(TEXT("initial width"), First->SizeX, 200);
+		TestEqual(TEXT("initial height"), First->SizeY, 120);
+	}
+	Blur->SetRenderType(EMode::RenderTarget);
+	Blur->SetUseFullSize(false);
+	TestEqual(TEXT("one broadcast, including repeated setters"), Notifications, 1);
+
+	Blur->SetUseFullSize(true);
+	TestNull(TEXT("full-size rendering has no output"), Blur->GetOutputRenderTarget());
+	Widget->SetWidth(201.0f);
+	Blur->SetUseFullSize(false);
+	TestEqual(TEXT("a local capture resumes on the same target"), Blur->GetOutputRenderTarget(), First);
+	if (First)
+	{
+		TestEqual(TEXT("capture resumes at the new width"), First->SizeX, 201);
+	}
+	Blur->SetRenderType(EMode::Screen);
+	TestNull(TEXT("the old result is not exposed on screen"), Blur->GetOutputRenderTarget());
+	Blur->SetUseFullSize(true);
+	Blur->SetRenderType(EMode::RenderTarget);
+	TestNull(TEXT("a mode change cannot override full size"), Blur->GetOutputRenderTarget());
+	TestEqual(TEXT("only active output changes are announced"), Notifications, 4);
+
+	// A project asset takes precedence over a cached automatic texture.
+	UTextureRenderTarget2D* Assigned = NewObject<UTextureRenderTarget2D>();
+	FObjectProperty* Property = FindFProperty<FObjectProperty>(Blur->GetClass(), TEXT("OutputRenderTarget"));
+	if (TestNotNull(TEXT("an assignable output property"), Property))
+	{
+		Property->SetObjectPropertyValue_InContainer(Blur, Assigned);
+	}
+	Blur->SetUseFullSize(false);
+	TestEqual(TEXT("the assigned output is published"), Blur->GetOutputRenderTarget(), Assigned);
+	Widget->SetHeight(0.0f);
+	TestNull(TEXT("an empty rect has no stale output"), Blur->GetOutputRenderTarget());
+	Widget->SetHeight(64.0f);
+	TestEqual(TEXT("the assigned target survives the empty rect"), Blur->GetOutputRenderTarget(), Assigned);
+	TestEqual(TEXT("the assigned target is resized"), Assigned->SizeY, 64);
+	TestEqual(TEXT("activation, empty rect and recovery each notify once"), Notifications, 7);
+	Blur->GetRenderTargetChangedEvent().Remove(Listener);
+	Blur->Call_OnUnregister();
+	TestNull(TEXT("unregistering disconnects the target"), Blur->GetOutputRenderTarget());
+	Blur->Call_OnRegister();
+	TestEqual(TEXT("a visual registered in target mode needs no resize"), Blur->GetOutputRenderTarget(), Assigned);
+	Widget->DestroyWidget();
 	return true;
 }
 

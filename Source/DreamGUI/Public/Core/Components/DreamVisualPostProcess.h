@@ -69,6 +69,7 @@ protected:
 
 	virtual void BeginPlay() override;
 	virtual void BeginDestroy() override;
+	virtual void OnRegister() override;
 	virtual void OnUnregister() override;
 	virtual void PostLoad() override;
 #if WITH_EDITOR
@@ -143,7 +144,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "DreamGUI")
 	EDreamBackgroundBlurRenderType GetRenderType()const { return RenderType; }
 	UFUNCTION(BlueprintCallable, Category = "DreamGUI")
-	UTextureRenderTarget2D* GetOutputRenderTarget()const { return OutputRenderTarget != nullptr ? OutputRenderTarget.Get() : AutoOutputRenderTarget.Get(); }
+	UTextureRenderTarget2D* GetOutputRenderTarget()const { return ActiveOutputRenderTarget.Get(); }
 	UFUNCTION(BlueprintCallable, Category = "DreamGUI")
 	bool GetUseFullSize()const{return bUseFullSize;}
 
@@ -187,6 +188,10 @@ public:
 	 */
 	UDreamWidget* GetSizeSourceWidget()const;
 private:
+	// Only the live binding. The assigned and automatic targets above keep their identity while capture is off.
+	TWeakObjectPtr<UTextureRenderTarget2D> ActiveOutputRenderTarget;
+	void PublishRenderTarget(UTextureRenderTarget2D* Target, bool bResourceChanged = false);
+
 	/** local vertex position changed */
 	uint8 bLocalVertexPositionChanged : 1;
 	/** vertex's uv change */

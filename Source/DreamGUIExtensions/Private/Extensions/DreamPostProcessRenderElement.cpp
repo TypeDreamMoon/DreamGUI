@@ -55,7 +55,7 @@ void UDreamPostProcessRenderElement::PostEditChangeProperty(struct FPropertyChan
 		if (PropName == GET_MEMBER_NAME_CHECKED(UDreamPostProcessRenderElement, PostProcess))
 		{
 			RegisterPostProcessChangedEvent();
-			MarkTextureDirty();
+			MarkAllDirty();
 		}
 		else if (PropName == GET_MEMBER_NAME_CHECKED(UDreamPostProcessRenderElement, Material))
 		{
@@ -87,7 +87,8 @@ void UDreamPostProcessRenderElement::RegisterPostProcessChangedEvent()
 		});
 		PostProcess->GetRenderTargetChangedEvent().AddWeakLambda(this, [=, this](UTextureRenderTarget2D*)
 		{
-			MarkTextureDirty();
+			// Switching output can turn an empty mesh into a quad or remove that quad altogether.
+			MarkAllDirty();
 		});
 	}
 }
@@ -109,15 +110,9 @@ void UDreamPostProcessRenderElement::SetMaterialParameter()
 	if (PostProcess.IsValid())
 	{
 		CheckMaterialInstanceDynamic();
-		if (IsValid(MaterialInstanceDynamic))
+		if (IsValid(MaterialInstanceDynamic) && PostProcess->GetOutputRenderTarget())
 		{
-			if (PostProcess.IsValid())
-			{
-				if (PostProcess->GetRenderType() == EDreamBackgroundBlurRenderType::RenderTarget)
-				{
-					SetMaterialMatrixProperty(PostProcess.Get(), MaterialInstanceDynamic);
-				}
-			}
+			SetMaterialMatrixProperty(PostProcess.Get(), MaterialInstanceDynamic);
 		}
 	}
 }
@@ -171,14 +166,7 @@ void UDreamPostProcessRenderElement::OnTransformChanged(bool InPositionChanged, 
 
 UTexture* UDreamPostProcessRenderElement::GetTextureToCreateGeometry()
 {
-	if (PostProcess.IsValid())
-	{
-		if (PostProcess->GetRenderType() == EDreamBackgroundBlurRenderType::RenderTarget)
-		{
-			return PostProcess->GetOutputRenderTarget();
-		}
-	}
-	return nullptr;
+	return PostProcess.IsValid() ? PostProcess->GetOutputRenderTarget() : nullptr;
 }
 
 UMaterialInterface* UDreamPostProcessRenderElement::GetMaterialToCreateGeometry()

@@ -172,8 +172,12 @@ void FDreamVisualPostProcessRenderProxy::WriteBack_RenderThread(FRDGBuilder& Gra
 {
 	if (OutputTargetTexture.IsValid())
 	{
-		Renderer->CopyRenderTarget_ColorCorrect(GraphBuilder, GlobalShaderMap, InResult
-			, RegisterExternalTexture(GraphBuilder, OutputTargetTexture, TEXT("DreamUIPostProcessOutputTarget")), InSampler);
+		// The next element samples the output through a material or a texture reference, outside RDG's
+		// parameter tracking. Finish the transition before that draw, even within the same canvas.
+		FRDGTextureRef Output = RegisterExternalTexture(GraphBuilder, OutputTargetTexture, TEXT("DreamUIPostProcessOutputTarget"));
+		GraphBuilder.UseInternalAccessMode(Output);
+		Renderer->CopyRenderTarget_ColorCorrect(GraphBuilder, GlobalShaderMap, InResult, Output, InSampler);
+		GraphBuilder.UseExternalAccessMode(Output, ERHIAccess::SRVGraphics);
 	}
 	else if (!bInWholeScreen)
 	{
