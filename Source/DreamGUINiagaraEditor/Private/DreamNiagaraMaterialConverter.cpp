@@ -6,15 +6,16 @@
 #include "DreamNiagaraSystem.h"
 #include "MaterialEditingLibrary.h"
 #include "Materials/Material.h"
+#include "MaterialDomain.h"
 #include "Materials/MaterialExpressionAppendVector.h"
 #include "Materials/MaterialExpressionComponentMask.h"
 #include "Materials/MaterialExpressionConstant.h"
 #include "Materials/MaterialExpressionCustom.h"
+#include "Materials/MaterialExpressionDepthFade.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Materials/MaterialExpressionFunctionInput.h"
 #include "Materials/MaterialExpressionMaterialFunctionCall.h"
 #include "Materials/MaterialExpressionMultiply.h"
-#include "Materials/MaterialExpressionParticleColor.h"
 #include "Materials/MaterialExpressionParticleSubUV.h"
 #include "Materials/MaterialExpressionTextureCoordinate.h"
 #include "Materials/MaterialExpressionTextureObject.h"
@@ -24,7 +25,7 @@
 #include "Misc/PackageName.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
-#include "MaterialDomain.h"
+#include "UObject/StrongObjectPtr.h"
 
 /*
  * Reference: the material mapping tables of SourySK/NiagaraUIRenderer and liufei2008/LGUI_ParticleSystem (both MIT) are what
@@ -39,18 +40,81 @@ namespace DreamNiagaraMaterialConverterLocal
 	/** The material inputs a particle material may feed. */
 	const EMaterialProperty Properties[] = { MP_EmissiveColor, MP_Opacity, MP_OpacityMask, MP_BaseColor, MP_Normal, MP_WorldPositionOffset };
 
+	/** A material graph or a material function's graph, so one set of replacements edits either. */
+	struct FGraphContainer
+	{
+		UMaterial* Material = nullptr;
+		UMaterialFunction* Function = nullptr;
+
+		bool IsFunction() const { return Function != nullptr; }
+		FString GetName() const { return IsFunction() ? Function->GetName() : (Material != nullptr ? Material->GetName() : TEXT("?")); }
+
+		UMaterialExpression* Add(TSubclassOf<UMaterialExpression> Class, int32 X, int32 Y) const
+		{
+			return IsFunction()
+				? UMaterialEditingLibrary::CreateMaterialExpressionInFunction(Function, Class, X, Y)
+				: UMaterialEditingLibrary::CreateMaterialExpression(Material, Class, X, Y);
+		}
+
+		void Remove(UMaterialExpression* Expression) const
+		{
+			if (Expression == nullptr)
+			{
+				return;
+			}
+			if (IsFunction())
+			{
+				UMaterialEditingLibrary::DeleteMaterialExpressionInFunction(Function, Expression);
+			}
+			else
+			{
+				UMaterialEditingLibrary::DeleteMaterialExpression(Material, Expression);
+			}
+		}
+
+		TArray<UMaterialExpression*> Expressions() const
+		{
+			TArray<UMaterialExpression*> Result;
+			if (IsFunction())
+			{
+				Result = UMaterialEditingLibrary::GetMaterialFunctionExpressions(Function);
+			}
+			else if (Material != nullptr)
+			{
+				for (UMaterialExpression* Expression : Material->GetExpressions())
+				{
+					if (Expression != nullptr)
+					{
+						Result.Add(Expression);
+					}
+				}
+			}
+			return Result;
+		}
+	};
+
+	struct FConversionState
+	{
+		FDreamNiagaraMaterialConversionOptions Options;
+		TMap<TWeakObjectPtr<UMaterialInterface>, TStrongObjectPtr<UMaterialInterface>> Materials;
+		TMap<TWeakObjectPtr<UMaterialFunction>, TStrongObjectPtr<UMaterialFunction>> Functions;
+		TSet<TWeakObjectPtr<UMaterialFunction>> VisitingFunctions;
+		TSet<FString> ReservedPackages;
+		TArray<TStrongObjectPtr<UObject>> CreatedAssets;
+	};
+
 	template<typename T>
-	T* Make(UMaterial* InMaterial, UMaterialExpression* InNear, int32 InOffsetX, int32 InOffsetY = 0)
+	T* Make(const FGraphContainer& InContainer, UMaterialExpression* InNear, int32 InOffsetX, int32 InOffsetY = 0)
 	{
 		const int32 X = InNear != nullptr ? InNear->MaterialExpressionEditorX + InOffsetX : InOffsetX;
 		const int32 Y = InNear != nullptr ? InNear->MaterialExpressionEditorY + InOffsetY : InOffsetY;
-		return Cast<T>(UMaterialEditingLibrary::CreateMaterialExpression(InMaterial, T::StaticClass(), X, Y));
+		return Cast<T>(InContainer.Add(T::StaticClass(), X, Y));
 	}
 
-	UMaterialExpressionMaterialFunctionCall* MakeCall(UMaterial* InMaterial, const TCHAR* InFunction, UMaterialExpression* InNear, int32 InOffsetX, int32 InOffsetY = 0)
+	UMaterialExpressionMaterialFunctionCall* MakeCall(const FGraphContainer& InContainer, const TCHAR* InFunction, UMaterialExpression* InNear, int32 InOffsetX, int32 InOffsetY = 0)
 	{
 		UMaterialFunctionInterface* Function = LoadObject<UMaterialFunctionInterface>(nullptr, InFunction);
-		UMaterialExpressionMaterialFunctionCall* Call = Make<UMaterialExpressionMaterialFunctionCall>(InMaterial, InNear, InOffsetX, InOffsetY);
+		UMaterialExpressionMaterialFunctionCall* Call = Make<UMaterialExpressionMaterialFunctionCall>(InContainer, InNear, InOffsetX, InOffsetY);
 		if (Call != nullptr && Function != nullptr)
 		{
 			Call->SetMaterialFunction(Function);
@@ -58,9 +122,9 @@ namespace DreamNiagaraMaterialConverterLocal
 		return Call;
 	}
 
-	UMaterialExpressionComponentMask* Mask(UMaterial* InMaterial, UMaterialExpression* InFrom, int32 InOutput, bool bR, bool bG, bool bB, bool bA)
+	UMaterialExpressionComponentMask* Mask(const FGraphContainer& InContainer, UMaterialExpression* InFrom, int32 InOutput, bool bR, bool bG, bool bB, bool bA)
 	{
-		UMaterialExpressionComponentMask* Masked = Make<UMaterialExpressionComponentMask>(InMaterial, InFrom, 200);
+		UMaterialExpressionComponentMask* Masked = Make<UMaterialExpressionComponentMask>(InContainer, InFrom, 200);
 		Masked->R = bR;
 		Masked->G = bG;
 		Masked->B = bB;
@@ -69,15 +133,31 @@ namespace DreamNiagaraMaterialConverterLocal
 		return Masked;
 	}
 
-	UMaterialExpressionTextureCoordinate* TexCoord(UMaterial* InMaterial, UMaterialExpression* InNear, int32 InIndex, int32 InOffsetY)
+	UMaterialExpressionTextureCoordinate* TexCoord(const FGraphContainer& InContainer, UMaterialExpression* InNear, int32 InIndex, int32 InOffsetY)
 	{
-		UMaterialExpressionTextureCoordinate* Coordinate = Make<UMaterialExpressionTextureCoordinate>(InMaterial, InNear, -400, InOffsetY);
+		UMaterialExpressionTextureCoordinate* Coordinate = Make<UMaterialExpressionTextureCoordinate>(InContainer, InNear, -400, InOffsetY);
 		Coordinate->CoordinateIndex = InIndex;
 		return Coordinate;
 	}
 
-	/** Every input of the material and its expressions that reads InOld, pointed at what InMap gives for the output it read. */
-	void Rewire(UMaterial* InMaterial, UMaterialExpression* InOld, TFunctionRef<TPair<UMaterialExpression*, int32>(int32)> InMap)
+	void AddUnique(TArray<FString>& InList, const FString& InItem)
+	{
+		if (!InItem.IsEmpty())
+		{
+			InList.AddUnique(InItem);
+		}
+	}
+
+	void MergeList(TArray<FString>& InTarget, const TArray<FString>& InFrom, const FString& InPrefix = FString())
+	{
+		for (const FString& Item : InFrom)
+		{
+			InTarget.AddUnique(InPrefix.IsEmpty() ? Item : InPrefix + Item);
+		}
+	}
+
+	/** Every input of the graph that reads InOld, pointed at what InMap gives for the output it read. */
+	void Rewire(const FGraphContainer& InContainer, UMaterialExpression* InOld, TFunctionRef<TPair<UMaterialExpression*, int32>(int32)> InMap)
 	{
 		auto Repoint = [&](FExpressionInput* InInput)
 		{
@@ -87,7 +167,7 @@ namespace DreamNiagaraMaterialConverterLocal
 				InInput->Connect(To.Value, To.Key);
 			}
 		};
-		for (UMaterialExpression* Expression : InMaterial->GetExpressions())
+		for (UMaterialExpression* Expression : InContainer.Expressions())
 		{
 			if (Expression == nullptr || Expression == InOld)
 			{
@@ -98,20 +178,23 @@ namespace DreamNiagaraMaterialConverterLocal
 				Repoint(It.Input);
 			}
 		}
-		for (EMaterialProperty Property : Properties)
+		if (!InContainer.IsFunction() && InContainer.Material != nullptr)
 		{
-			Repoint(InMaterial->GetExpressionInputForProperty(Property));
+			for (EMaterialProperty Property : Properties)
+			{
+				Repoint(InContainer.Material->GetExpressionInputForProperty(Property));
+			}
 		}
 	}
 
 	/** Particle Color: the vertex colour, taken to linear light, times its scale (UV3.x). */
-	void ReplaceParticleColor(UMaterial* InMaterial, UMaterialExpression* InOld)
+	void ReplaceParticleColor(const FGraphContainer& InContainer, UMaterialExpression* InOld)
 	{
-		UMaterialExpressionVertexColor* Vertex = Make<UMaterialExpressionVertexColor>(InMaterial, InOld, -600);
-		UMaterialExpressionMaterialFunctionCall* Linear = MakeCall(InMaterial, ConvertVertexColorFunction, InOld, -300);
-		UMaterialEditingLibrary::ConnectMaterialExpressions(Vertex, TEXT(""), Linear, TEXT("Color"));
-		UMaterialExpressionTextureCoordinate* Packed = TexCoord(InMaterial, InOld, 3, 160);
-		UMaterialExpressionCustom* Scale = Make<UMaterialExpressionCustom>(InMaterial, InOld, -300, 160);
+		UMaterialExpressionVertexColor* Vertex = Make<UMaterialExpressionVertexColor>(InContainer, InOld, -600);
+		UMaterialExpressionMaterialFunctionCall* Linear = MakeCall(InContainer, ConvertVertexColorFunction, InOld, -300);
+		Linear->FunctionInputs[0].Input.Connect(0, Vertex);
+		UMaterialExpressionTextureCoordinate* Packed = TexCoord(InContainer, InOld, 3, 160);
+		UMaterialExpressionCustom* Scale = Make<UMaterialExpressionCustom>(InContainer, InOld, -300, 160);
 		Scale->Description = TEXT("DreamUI particle colour scale");
 		// The step read half the gap the blend leaves below the next (DreamUIParticle_Unpack): UV3.x arrives interpolated.
 		Scale->Code = TEXT("return max(floor(Packed + 0.001953125), 16.0) / 16.0;");
@@ -119,21 +202,21 @@ namespace DreamNiagaraMaterialConverterLocal
 		Scale->Inputs.Reset();
 		FCustomInput& Input = Scale->Inputs.AddDefaulted_GetRef();
 		Input.InputName = TEXT("Packed");
-		Input.Input.Connect(0, Mask(InMaterial, Packed, 0, true, false, false, false));
-		UMaterialExpressionMultiply* RGB = Make<UMaterialExpressionMultiply>(InMaterial, InOld, -100);
+		Input.Input.Connect(0, Mask(InContainer, Packed, 0, true, false, false, false));
+		UMaterialExpressionMultiply* RGB = Make<UMaterialExpressionMultiply>(InContainer, InOld, -100);
 		RGB->A.Connect(0, Linear);
 		RGB->B.Connect(0, Scale);
-		UMaterialExpressionAppendVector* RGBA = Make<UMaterialExpressionAppendVector>(InMaterial, InOld, 100);
+		UMaterialExpressionAppendVector* RGBA = Make<UMaterialExpressionAppendVector>(InContainer, InOld, 100);
 		RGBA->A.Connect(0, RGB);
 		RGBA->B.Connect(4, Vertex);
 		// RGB, R, G, B, A, RGBA.
-		Rewire(InMaterial, InOld, [&](int32 InOutput) -> TPair<UMaterialExpression*, int32>
+		Rewire(InContainer, InOld, [&](int32 InOutput) -> TPair<UMaterialExpression*, int32>
 		{
 			switch (InOutput)
 			{
-			case 1: return { Mask(InMaterial, RGB, 0, true, false, false, false), 0 };
-			case 2: return { Mask(InMaterial, RGB, 0, false, true, false, false), 0 };
-			case 3: return { Mask(InMaterial, RGB, 0, false, false, true, false), 0 };
+			case 1: return { Mask(InContainer, RGB, 0, true, false, false, false), 0 };
+			case 2: return { Mask(InContainer, RGB, 0, false, true, false, false), 0 };
+			case 3: return { Mask(InContainer, RGB, 0, false, false, true, false), 0 };
 			case 4: return { Vertex, 4 };
 			case 5: return { RGBA, 0 };
 			default: return { RGB, 0 };
@@ -142,24 +225,24 @@ namespace DreamNiagaraMaterialConverterLocal
 	}
 
 	/** Dynamic Parameter: x from UV1.y, y from UV3.y, z and w from UV4. */
-	void ReplaceDynamicParameter(UMaterial* InMaterial, UMaterialExpression* InOld)
+	void ReplaceDynamicParameter(const FGraphContainer& InContainer, UMaterialExpression* InOld)
 	{
-		UMaterialExpression* X = Mask(InMaterial, TexCoord(InMaterial, InOld, 1, 0), 0, false, true, false, false);
-		UMaterialExpression* Y = Mask(InMaterial, TexCoord(InMaterial, InOld, 3, 120), 0, false, true, false, false);
-		UMaterialExpressionTextureCoordinate* ZW = TexCoord(InMaterial, InOld, 4, 240);
-		UMaterialExpression* Z = Mask(InMaterial, ZW, 0, true, false, false, false);
-		UMaterialExpression* W = Mask(InMaterial, ZW, 0, false, true, false, false);
-		UMaterialExpressionAppendVector* XY = Make<UMaterialExpressionAppendVector>(InMaterial, InOld, 100);
+		UMaterialExpression* X = Mask(InContainer, TexCoord(InContainer, InOld, 1, 0), 0, false, true, false, false);
+		UMaterialExpression* Y = Mask(InContainer, TexCoord(InContainer, InOld, 3, 120), 0, false, true, false, false);
+		UMaterialExpressionTextureCoordinate* ZW = TexCoord(InContainer, InOld, 4, 240);
+		UMaterialExpression* Z = Mask(InContainer, ZW, 0, true, false, false, false);
+		UMaterialExpression* W = Mask(InContainer, ZW, 0, false, true, false, false);
+		UMaterialExpressionAppendVector* XY = Make<UMaterialExpressionAppendVector>(InContainer, InOld, 100);
 		XY->A.Connect(0, X);
 		XY->B.Connect(0, Y);
-		UMaterialExpressionAppendVector* XYZ = Make<UMaterialExpressionAppendVector>(InMaterial, InOld, 200);
+		UMaterialExpressionAppendVector* XYZ = Make<UMaterialExpressionAppendVector>(InContainer, InOld, 200);
 		XYZ->A.Connect(0, XY);
 		XYZ->B.Connect(0, Z);
-		UMaterialExpressionAppendVector* XYZW = Make<UMaterialExpressionAppendVector>(InMaterial, InOld, 300);
+		UMaterialExpressionAppendVector* XYZW = Make<UMaterialExpressionAppendVector>(InContainer, InOld, 300);
 		XYZW->A.Connect(0, XYZ);
 		XYZW->B.Connect(0, W);
 		// Param 1 to 4, RGB, RGBA.
-		Rewire(InMaterial, InOld, [&](int32 InOutput) -> TPair<UMaterialExpression*, int32>
+		Rewire(InContainer, InOld, [&](int32 InOutput) -> TPair<UMaterialExpression*, int32>
 		{
 			switch (InOutput)
 			{
@@ -174,19 +257,19 @@ namespace DreamNiagaraMaterialConverterLocal
 	}
 
 	/** Particle SubUV: the two frames (UV0, UV2) sampled and blended by the fraction of UV3.x. */
-	void ReplaceSubUV(UMaterial* InMaterial, UMaterialExpressionParticleSubUV* InOld)
+	void ReplaceSubUV(const FGraphContainer& InContainer, UMaterialExpressionParticleSubUV* InOld)
 	{
 		UMaterialExpression* TextureSource = InOld->TextureObject.Expression;
 		int32 TextureOutput = InOld->TextureObject.OutputIndex;
 		if (TextureSource == nullptr)
 		{
-			UMaterialExpressionTextureObject* Object = Make<UMaterialExpressionTextureObject>(InMaterial, InOld, -600, -120);
+			UMaterialExpressionTextureObject* Object = Make<UMaterialExpressionTextureObject>(InContainer, InOld, -600, -120);
 			Object->Texture = InOld->Texture;
 			Object->SamplerType = InOld->SamplerType;
 			TextureSource = Object;
 			TextureOutput = 0;
 		}
-		UMaterialExpressionCustom* Blended = Make<UMaterialExpressionCustom>(InMaterial, InOld, -200);
+		UMaterialExpressionCustom* Blended = Make<UMaterialExpressionCustom>(InContainer, InOld, -200);
 		Blended->Description = TEXT("DreamUI particle frames");
 		Blended->Code = TEXT("float Blend = saturate((Packed - floor(Packed + 0.001953125)) / 0.99609375);\nreturn lerp(Tex.Sample(TexSampler, Frame), Tex.Sample(TexSampler, Next), Blend);");
 		Blended->OutputType = CMOT_Float4;
@@ -198,21 +281,38 @@ namespace DreamNiagaraMaterialConverterLocal
 			Input.Input.Connect(InOutput, InFrom);
 		};
 		AddInput(TEXT("Tex"), TextureSource, TextureOutput);
-		AddInput(TEXT("Frame"), TexCoord(InMaterial, InOld, 0, 120), 0);
-		AddInput(TEXT("Next"), TexCoord(InMaterial, InOld, 2, 240), 0);
-		AddInput(TEXT("Packed"), Mask(InMaterial, TexCoord(InMaterial, InOld, 3, 360), 0, true, false, false, false), 0);
+		AddInput(TEXT("Frame"), TexCoord(InContainer, InOld, 0, 120), 0);
+		AddInput(TEXT("Next"), TexCoord(InContainer, InOld, 2, 240), 0);
+		AddInput(TEXT("Packed"), Mask(InContainer, TexCoord(InContainer, InOld, 3, 360), 0, true, false, false, false), 0);
 		// RGB, R, G, B, A, RGBA.
-		Rewire(InMaterial, InOld, [&](int32 InOutput) -> TPair<UMaterialExpression*, int32>
+		Rewire(InContainer, InOld, [&](int32 InOutput) -> TPair<UMaterialExpression*, int32>
 		{
 			switch (InOutput)
 			{
-			case 0: return { Mask(InMaterial, Blended, 0, true, true, true, false), 0 };
-			case 1: return { Mask(InMaterial, Blended, 0, true, false, false, false), 0 };
-			case 2: return { Mask(InMaterial, Blended, 0, false, true, false, false), 0 };
-			case 3: return { Mask(InMaterial, Blended, 0, false, false, true, false), 0 };
-			case 4: return { Mask(InMaterial, Blended, 0, false, false, false, true), 0 };
+			case 0: return { Mask(InContainer, Blended, 0, true, true, true, false), 0 };
+			case 1: return { Mask(InContainer, Blended, 0, true, false, false, false), 0 };
+			case 2: return { Mask(InContainer, Blended, 0, false, true, false, false), 0 };
+			case 3: return { Mask(InContainer, Blended, 0, false, false, true, false), 0 };
+			case 4: return { Mask(InContainer, Blended, 0, false, false, false, true), 0 };
 			default: return { Blended, 0 };
 			}
+		});
+	}
+
+	/** DepthFade in a UI draw has no matching scene depth; keep the opacity it was given. */
+	void BypassDepthFade(const FGraphContainer& InContainer, UMaterialExpressionDepthFade* InOld)
+	{
+		UMaterialExpression* Source = InOld->InOpacity.Expression;
+		const int32 SourceOutput = InOld->InOpacity.OutputIndex;
+		UMaterialExpressionConstant* Fallback = nullptr;
+		if (Source == nullptr)
+		{
+			Fallback = Make<UMaterialExpressionConstant>(InContainer, InOld, 0);
+			Fallback->R = InOld->OpacityDefault;
+		}
+		Rewire(InContainer, InOld, [Source, SourceOutput, Fallback](int32) -> TPair<UMaterialExpression*, int32>
+		{
+			return Source != nullptr ? TPair<UMaterialExpression*, int32>(Source, SourceOutput) : TPair<UMaterialExpression*, int32>(Fallback, 0);
 		});
 	}
 
@@ -248,9 +348,270 @@ namespace DreamNiagaraMaterialConverterLocal
 		return InExpression->GetClass()->GetName().RightChop(18);
 	}
 
-	UMaterial* ConvertMaterial(UMaterial* InSource, UPackage* InPackage, const FString& InName, FDreamNiagaraMaterialConversion& OutConversion)
+	/** Whether this function or a function it calls holds a node ProcessGraph replaces. */
+	bool FunctionNeedsConversion(UMaterialFunction* InFunction, const FDreamNiagaraMaterialConversionOptions& InOptions, TSet<TWeakObjectPtr<UMaterialFunction>>& InVisiting)
 	{
-		UMaterial* Material = DuplicateObject<UMaterial>(InSource, InPackage, FName(*InName));
+		if (InFunction == nullptr || InFunction->GetPackage()->GetName().StartsWith(TEXT("/DreamGUI/")))
+		{
+			return false;
+		}
+		if (InVisiting.Contains(InFunction))
+		{
+			return false;
+		}
+		InVisiting.Add(InFunction);
+		bool bNeeds = false;
+		for (UMaterialExpression* Expression : UMaterialEditingLibrary::GetMaterialFunctionExpressions(InFunction))
+		{
+			if (Expression == nullptr)
+			{
+				continue;
+			}
+			if (Expression->IsA<UMaterialExpressionParticleSubUV>() || Expression->IsA<UMaterialExpressionDynamicParameter>()
+				|| Expression->GetClass()->GetFName() == TEXT("MaterialExpressionParticleColor")
+				|| (InOptions.bApproximateDepthFade && Expression->IsA<UMaterialExpressionDepthFade>()))
+			{
+				bNeeds = true;
+				break;
+			}
+			if (const UMaterialExpressionTextureCoordinate* Coordinate = Cast<UMaterialExpressionTextureCoordinate>(Expression))
+			{
+				if (Coordinate->CoordinateIndex == 1)
+				{
+					bNeeds = true;
+					break;
+				}
+			}
+			if (const UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
+			{
+				UMaterialFunction* Sub = Cast<UMaterialFunction>(Call->MaterialFunction.Get());
+				if (Sub != nullptr && FunctionNeedsConversion(Sub, InOptions, InVisiting))
+				{
+					bNeeds = true;
+					break;
+				}
+			}
+		}
+		InVisiting.Remove(InFunction);
+		return bNeeds;
+	}
+
+	void ProcessGraph(const FGraphContainer& InContainer, const FString& InTargetMaterialPackage, FConversionState& InState, FDreamNiagaraMaterialConversion& OutConversion);
+
+	UMaterialFunction* ConvertFunctionRecursive(UMaterialFunction* InFunction, const FString& InTargetMaterialPackage, FConversionState& InState, FDreamNiagaraMaterialConversion& OutConversion)
+	{
+		if (InFunction == nullptr)
+		{
+			return nullptr;
+		}
+		if (const TStrongObjectPtr<UMaterialFunction>* Found = InState.Functions.Find(InFunction))
+		{
+			return Found->Get();
+		}
+		if (!InState.Options.bRecursiveFunctions
+			|| !FunctionNeedsConversion(InFunction, InState.Options, InState.VisitingFunctions))
+		{
+			// Still list what inside this reused function will draw with a default, so nothing fails silently.
+			const FString Prefix = FString::Printf(TEXT("[%s] "), *InFunction->GetName());
+			for (UMaterialExpression* Expression : UMaterialEditingLibrary::GetMaterialFunctionExpressions(InFunction))
+			{
+				if (Expression == nullptr)
+				{
+					continue;
+				}
+				const FString Why = WhyUnconvertible(Expression);
+				if (!Why.IsEmpty() && !Expression->IsA<UMaterialExpressionParticleSubUV>() && !Expression->IsA<UMaterialExpressionDynamicParameter>()
+					&& Expression->GetClass()->GetFName() != TEXT("MaterialExpressionParticleColor"))
+				{
+					OutConversion.Unconverted.AddUnique(Prefix + Describe(Expression) + TEXT(": ") + Why);
+				}
+			}
+			UMaterialFunction* Self = InFunction;
+			InState.Functions.Add(InFunction, TStrongObjectPtr<UMaterialFunction>(Self));
+			return Self;
+		}
+
+		const FString Folder = InState.Options.FunctionFolder.IsEmpty()
+			? FPackageName::GetLongPackagePath(InTargetMaterialPackage) / TEXT("Functions")
+			: InState.Options.FunctionFolder;
+		FString PackageName = Folder / (InFunction->GetName() + TEXT("_DreamUI"));
+		if (InState.Options.bUniquePackageNames)
+		{
+			const FString BasePackage = PackageName;
+			int32 Suffix = 1;
+			while (InState.ReservedPackages.Contains(PackageName) || FindPackage(nullptr, *PackageName) != nullptr || FPackageName::DoesPackageExist(PackageName))
+			{
+				PackageName = BasePackage + TEXT("_") + LexToString(Suffix++);
+			}
+		}
+		InState.ReservedPackages.Add(PackageName);
+
+		const FString ShortName = FPackageName::GetShortName(PackageName);
+		UPackage* Package = CreatePackage(*PackageName);
+		Package->FullyLoad();
+		UMaterialFunction* Copy = DuplicateObject<UMaterialFunction>(InFunction, Package, FName(*ShortName));
+		if (Copy == nullptr)
+		{
+			return InFunction;
+		}
+		Copy->SetFlags(RF_Public | RF_Standalone);
+		Copy->ClearFlags(RF_Transient);
+		InState.Functions.Add(InFunction, TStrongObjectPtr<UMaterialFunction>(Copy));
+		InState.CreatedAssets.Add(TStrongObjectPtr<UObject>(Copy));
+
+		const FString Prefix = FString::Printf(TEXT("[%s] "), *InFunction->GetName());
+		FDreamNiagaraMaterialConversion Inner;
+		ProcessGraph(FGraphContainer{ nullptr, Copy }, InTargetMaterialPackage, InState, Inner);
+		MergeList(OutConversion.Replaced, Inner.Replaced, Prefix);
+		MergeList(OutConversion.Unconverted, Inner.Unconverted, Prefix);
+		MergeList(OutConversion.Approximated, Inner.Approximated, Prefix);
+
+		UMaterialEditingLibrary::UpdateMaterialFunction(Copy);
+		Copy->PostEditChange();
+		Copy->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(Copy);
+		OutConversion.Replaced.AddUnique(Prefix + TEXT("Material function converted to ") + Copy->GetPathName());
+		return Copy;
+	}
+
+	void RemapFunctionCall(UMaterialExpressionMaterialFunctionCall* InCall, const FString& InTargetMaterialPackage, FConversionState& InState, FDreamNiagaraMaterialConversion& OutConversion)
+	{
+		UMaterialFunction* Source = Cast<UMaterialFunction>(InCall->MaterialFunction.Get());
+		if (Source == nullptr)
+		{
+			return;
+		}
+		UMaterialFunction* Converted = ConvertFunctionRecursive(Source, InTargetMaterialPackage, InState, OutConversion);
+		if (Converted == nullptr || Converted == Source)
+		{
+			return;
+		}
+		// SetMaterialFunction rebuilds the pin arrays; restore each connected input by its name on the matching function.
+		TMap<FName, TPair<UMaterialExpression*, int32>> Wires;
+		for (const FFunctionExpressionInput& Input : InCall->FunctionInputs)
+		{
+			if (Input.ExpressionInput != nullptr && Input.Input.Expression != nullptr)
+			{
+				Wires.Add(Input.ExpressionInput->InputName, TPair<UMaterialExpression*, int32>(Input.Input.Expression, Input.Input.OutputIndex));
+			}
+		}
+		InCall->SetMaterialFunction(Converted);
+		for (FFunctionExpressionInput& Input : InCall->FunctionInputs)
+		{
+			if (Input.ExpressionInput == nullptr)
+			{
+				continue;
+			}
+			if (const TPair<UMaterialExpression*, int32>* Wire = Wires.Find(Input.ExpressionInput->InputName))
+			{
+				Input.Input.Connect(Wire->Value, Wire->Key);
+			}
+		}
+	}
+
+	void ProcessGraph(const FGraphContainer& InContainer, const FString& InTargetMaterialPackage, FConversionState& InState, FDreamNiagaraMaterialConversion& OutConversion)
+	{
+		const TArray<UMaterialExpression*> Expressions = InContainer.Expressions();
+		// First remap nested function calls, so callers reference the converted functions before local nodes are replaced.
+		for (UMaterialExpression* Expression : Expressions)
+		{
+			if (UMaterialExpressionMaterialFunctionCall* Call = Cast<UMaterialExpressionMaterialFunctionCall>(Expression))
+			{
+				RemapFunctionCall(Call, InTargetMaterialPackage, InState, OutConversion);
+			}
+		}
+
+		for (UMaterialExpression* Expression : Expressions)
+		{
+			if (Expression == nullptr)
+			{
+				continue;
+			}
+			if (UMaterialExpressionParticleSubUV* SubUV = Cast<UMaterialExpressionParticleSubUV>(Expression))
+			{
+				ReplaceSubUV(InContainer, SubUV);
+				OutConversion.Replaced.AddUnique(TEXT("ParticleSubUV -> the two frames DreamGUI writes (UV0, UV2), blended by UV3.x"));
+			}
+			else if (Expression->GetClass()->GetFName() == TEXT("MaterialExpressionParticleColor"))	// by name: the engine does not export the class on older branches
+			{
+				ReplaceParticleColor(InContainer, Expression);
+				OutConversion.Replaced.AddUnique(TEXT("ParticleColor -> vertex colour in linear light, times its scale (UV3.x)"));
+			}
+			else if (Expression->IsA<UMaterialExpressionDynamicParameter>())
+			{
+				ReplaceDynamicParameter(InContainer, Expression);
+				OutConversion.Replaced.AddUnique(TEXT("DynamicParameter -> UV1.y, UV3.y, UV4"));
+			}
+			else if (UMaterialExpressionDepthFade* Depth = InState.Options.bApproximateDepthFade ? Cast<UMaterialExpressionDepthFade>(Expression) : nullptr)
+			{
+				BypassDepthFade(InContainer, Depth);
+				InContainer.Remove(Depth);
+				OutConversion.Approximated.AddUnique(TEXT("DepthFade -> its InOpacity input (a UI draw has no matching scene depth fade)"));
+				continue;
+			}
+			else if (UMaterialExpressionTextureCoordinate* Coordinate = Cast<UMaterialExpressionTextureCoordinate>(Expression))
+			{
+				if (Coordinate->CoordinateIndex == 1)
+				{
+					// A particle's second coordinate (a sprite's next frame, a ribbon's second UV set) is DreamGUI's UV2: UV1 is the widget's.
+					Coordinate->CoordinateIndex = 2;
+					OutConversion.Replaced.AddUnique(TEXT("TextureCoordinate 1 -> 2"));
+					continue;
+				}
+			}
+			else
+			{
+				const FString Why = WhyUnconvertible(Expression);
+				if (!Why.IsEmpty())
+				{
+					OutConversion.Unconverted.AddUnique(FString::Printf(TEXT("%s: %s"), *Describe(Expression), *Why));
+				}
+				continue;
+			}
+			if (!Expression->IsA<UMaterialExpressionTextureCoordinate>())
+			{
+				InContainer.Remove(Expression);
+			}
+		}
+	}
+
+	FString PackageForMaterial(UMaterialInterface* InSource, FConversionState& InState)
+	{
+		FString Base = !InState.Options.MaterialFolder.IsEmpty()
+			? InState.Options.MaterialFolder / (InSource->GetName() + TEXT("_DreamUI"))
+			: FDreamNiagaraMaterialConverter::DefaultPackageName(InSource);
+		if (!InState.Options.bUniquePackageNames)
+		{
+			return Base;
+		}
+		FString Candidate = Base;
+		int32 Suffix = 1;
+		while (InState.ReservedPackages.Contains(Candidate) || FindPackage(nullptr, *Candidate) != nullptr || FPackageName::DoesPackageExist(Candidate))
+		{
+			Candidate = Base + TEXT("_") + LexToString(Suffix++);
+		}
+		return Candidate;
+	}
+
+	UMaterial* ConvertMaterialGraph(UMaterial* InSource, const FString& InPackageName, FConversionState& InState, FDreamNiagaraMaterialConversion& OutConversion)
+	{
+		const FString Name = FPackageName::GetShortName(InPackageName);
+		UPackage* Package = CreatePackage(*InPackageName);
+		Package->FullyLoad();
+		if (!InState.Options.bUniquePackageNames)
+		{
+			if (UObject* Existing = StaticFindObject(UObject::StaticClass(), Package, *Name))
+			{
+				// Renamed out of the way and left for the collector: whatever still points at it is pointed at the new one by reload.
+				Existing->Rename(*MakeUniqueObjectName(GetTransientPackage(), Existing->GetClass(), *(Name + TEXT("_Old"))).ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+				Existing->ClearFlags(RF_Public | RF_Standalone);
+			}
+		}
+		UMaterial* Material = DuplicateObject<UMaterial>(InSource, Package, FName(*Name));
+		if (Material == nullptr)
+		{
+			return nullptr;
+		}
 		Material->SetFlags(RF_Public | RF_Standalone);
 		Material->ClearFlags(RF_Transient);
 		Material->PreEditChange(nullptr);
@@ -261,63 +622,14 @@ namespace DreamNiagaraMaterialConverterLocal
 		{
 			Material->BlendMode = BLEND_Translucent;
 		}
+		InState.CreatedAssets.Add(TStrongObjectPtr<UObject>(Material));
 
-		// Collected first: replacing adds expressions to the list being walked.
-		TArray<UMaterialExpression*> Expressions;
-		for (UMaterialExpression* Expression : Material->GetExpressions())
-		{
-			if (Expression != nullptr)
-			{
-				Expressions.Add(Expression);
-			}
-		}
-		for (UMaterialExpression* Expression : Expressions)
-		{
-			if (UMaterialExpressionParticleSubUV* SubUV = Cast<UMaterialExpressionParticleSubUV>(Expression))
-			{
-				ReplaceSubUV(Material, SubUV);
-				OutConversion.Replaced.Add(TEXT("ParticleSubUV -> the two frames DreamGUI writes (UV0, UV2), blended by UV3.x"));
-			}
-			else if (Expression->GetClass()->GetFName() == TEXT("MaterialExpressionParticleColor"))	// by name: the engine does not export the class before 5.6
-			{
-				ReplaceParticleColor(Material, Expression);
-				OutConversion.Replaced.Add(TEXT("ParticleColor -> vertex colour in linear light, times its scale (UV3.x)"));
-			}
-			else if (Expression->IsA<UMaterialExpressionDynamicParameter>())
-			{
-				ReplaceDynamicParameter(Material, Expression);
-				OutConversion.Replaced.Add(TEXT("DynamicParameter -> UV1.y, UV3.y, UV4"));
-			}
-			else if (UMaterialExpressionTextureCoordinate* Coordinate = Cast<UMaterialExpressionTextureCoordinate>(Expression))
-			{
-				if (Coordinate->CoordinateIndex == 1)
-				{
-					// A particle's second coordinate (a sprite's next frame, a ribbon's second UV set) is DreamGUI's UV2: UV1 is the widget's.
-					Coordinate->CoordinateIndex = 2;
-					OutConversion.Replaced.Add(TEXT("TextureCoordinate 1 -> 2"));
-					continue;
-				}
-			}
-			else
-			{
-				const FString Why = WhyUnconvertible(Expression);
-				if (!Why.IsEmpty())
-				{
-					OutConversion.Unconverted.Add(FString::Printf(TEXT("%s: %s"), *Describe(Expression), *Why));
-				}
-				continue;
-			}
-			if (!Expression->IsA<UMaterialExpressionTextureCoordinate>())
-			{
-				UMaterialEditingLibrary::DeleteMaterialExpression(Material, Expression);
-			}
-		}
+		ProcessGraph(FGraphContainer{ Material, nullptr }, InPackageName, InState, OutConversion);
 
 		// DreamGUI's clip on what is drawn: the widget record's clip row into the clip function, times the old opacity.
-		const bool bMaskedOutput = false;
-		FExpressionInput* OpacityInput = Material->GetExpressionInputForProperty(bMaskedOutput ? MP_OpacityMask : MP_Opacity);
-		UMaterialExpressionMaterialFunctionCall* Record = MakeCall(Material, WidgetPropertyFunction, nullptr, -800, 600);
-		UMaterialExpressionMaterialFunctionCall* Clip = MakeCall(Material, ClipFunction, nullptr, -400, 600);
+		FExpressionInput* OpacityInput = Material->GetExpressionInputForProperty(MP_Opacity);
+		UMaterialExpressionMaterialFunctionCall* Record = MakeCall(FGraphContainer{ Material, nullptr }, WidgetPropertyFunction, nullptr, -800, 600);
+		UMaterialExpressionMaterialFunctionCall* Clip = MakeCall(FGraphContainer{ Material, nullptr }, ClipFunction, nullptr, -400, 600);
 		UMaterialEditingLibrary::ConnectMaterialExpressions(Record, TEXT("ClipDataCoordinate"), Clip, TEXT("CoordinateInDataTex"));
 		if (OpacityInput != nullptr && OpacityInput->Expression != nullptr)
 		{
@@ -341,7 +653,7 @@ namespace DreamNiagaraMaterialConverterLocal
 			FExpressionInput* Emissive = Material->GetExpressionInputForProperty(MP_EmissiveColor);
 			if (Emissive != nullptr && Emissive->Expression != nullptr)
 			{
-				UMaterialExpressionMultiply* Clipped = Make<UMaterialExpressionMultiply>(Material, nullptr, -150, 400);
+				UMaterialExpressionMultiply* Clipped = Make<UMaterialExpressionMultiply>(FGraphContainer{ Material, nullptr }, nullptr, -150, 400);
 				Clipped->A.Connect(Emissive->OutputIndex, Emissive->Expression);
 				Clipped->B.Connect(0, Clip);
 				Emissive->Connect(0, Clipped);
@@ -349,21 +661,73 @@ namespace DreamNiagaraMaterialConverterLocal
 		}
 		Material->PostEditChange();
 		Material->MarkPackageDirty();
+		FAssetRegistryModule::AssetCreated(Material);
 		return Material;
 	}
 
-	/** The package named InPackageName, emptied of an earlier conversion's asset of InName. */
-	UPackage* PreparePackage(const FString& InPackageName, const FString& InName)
+	UMaterialInterface* ConvertRecursive(UMaterialInterface* InSource, const FString& InExplicitPackageName, FConversionState& InState, FDreamNiagaraMaterialConversion& OutConversion)
 	{
-		UPackage* Package = CreatePackage(*InPackageName);
-		Package->FullyLoad();
-		if (UObject* Existing = StaticFindObject(UObject::StaticClass(), Package, *InName))
+		if (InSource == nullptr)
 		{
-			// Renamed out of the way and left for the collector: whatever still points at it is pointed at the new one by reload.
-			Existing->Rename(*MakeUniqueObjectName(GetTransientPackage(), Existing->GetClass(), *(InName + TEXT("_Old"))).ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
-			Existing->ClearFlags(RF_Public | RF_Standalone);
+			return nullptr;
 		}
-		return Package;
+		if (const TStrongObjectPtr<UMaterialInterface>* Found = InState.Materials.Find(InSource))
+		{
+			return Found->Get();
+		}
+		const FString PackageName = !InExplicitPackageName.IsEmpty() ? InExplicitPackageName : PackageForMaterial(InSource, InState);
+		InState.ReservedPackages.Add(PackageName);
+
+		if (UMaterial* Material = Cast<UMaterial>(InSource))
+		{
+			UMaterial* Result = ConvertMaterialGraph(Material, PackageName, InState, OutConversion);
+			InState.Materials.Add(InSource, TStrongObjectPtr<UMaterialInterface>(Result));
+			return Result;
+		}
+		if (UMaterialInstanceConstant* Instance = Cast<UMaterialInstanceConstant>(InSource))
+		{
+			// Convert the direct parent (which may itself be an instance) once, so every override layer and the root graph survive.
+			UMaterialInterface* SourceParent = Instance->Parent;
+			FDreamNiagaraMaterialConversion ParentConversion;
+			UMaterialInterface* ConvertedParent = ConvertRecursive(SourceParent, FString(), InState, ParentConversion);
+			MergeList(OutConversion.Replaced, ParentConversion.Replaced);
+			MergeList(OutConversion.Unconverted, ParentConversion.Unconverted);
+			MergeList(OutConversion.Approximated, ParentConversion.Approximated);
+			if (ConvertedParent == nullptr)
+			{
+				OutConversion.Error = ParentConversion.Error.IsEmpty() ? TEXT("The instance's parent could not be converted.") : ParentConversion.Error;
+				return nullptr;
+			}
+
+			UPackage* Package = CreatePackage(*PackageName);
+			Package->FullyLoad();
+			const FString Name = FPackageName::GetShortName(PackageName);
+			if (!InState.Options.bUniquePackageNames)
+			{
+				if (UObject* Existing = StaticFindObject(UObject::StaticClass(), Package, *Name))
+				{
+					Existing->Rename(*MakeUniqueObjectName(GetTransientPackage(), Existing->GetClass(), *(Name + TEXT("_Old"))).ToString(), GetTransientPackage(), REN_DontCreateRedirectors | REN_NonTransactional);
+					Existing->ClearFlags(RF_Public | RF_Standalone);
+				}
+			}
+			UMaterialInstanceConstant* Copy = DuplicateObject<UMaterialInstanceConstant>(Instance, Package, FName(*Name));
+			if (Copy == nullptr)
+			{
+				OutConversion.Error = TEXT("The material instance copy could not be made.");
+				return nullptr;
+			}
+			Copy->SetFlags(RF_Public | RF_Standalone);
+			Copy->ClearFlags(RF_Transient);
+			Copy->SetParentEditorOnly(ConvertedParent);
+			Copy->PostEditChange();
+			Copy->MarkPackageDirty();
+			FAssetRegistryModule::AssetCreated(Copy);
+			InState.CreatedAssets.Add(TStrongObjectPtr<UObject>(Copy));
+			InState.Materials.Add(InSource, TStrongObjectPtr<UMaterialInterface>(Copy));
+			return Copy;
+		}
+		OutConversion.Error = FString::Printf(TEXT("%s is neither a material nor a material instance constant."), *InSource->GetPathName());
+		return nullptr;
 	}
 }
 
@@ -385,6 +749,12 @@ FString FDreamNiagaraMaterialConverter::DefaultPackageName(const UMaterialInterf
 
 FDreamNiagaraMaterialConversion FDreamNiagaraMaterialConverter::Convert(UMaterialInterface* InParticleMaterial, const FString& InPackageName)
 {
+	return Convert(InParticleMaterial, InPackageName, FDreamNiagaraMaterialConversionOptions());
+}
+
+FDreamNiagaraMaterialConversion FDreamNiagaraMaterialConverter::Convert(UMaterialInterface* InParticleMaterial, const FString& InPackageName,
+	const FDreamNiagaraMaterialConversionOptions& InOptions, TArray<UObject*>* OutCreatedAssets)
+{
 	using namespace DreamNiagaraMaterialConverterLocal;
 	FDreamNiagaraMaterialConversion Conversion;
 	Conversion.Source = InParticleMaterial;
@@ -393,38 +763,77 @@ FDreamNiagaraMaterialConversion FDreamNiagaraMaterialConverter::Convert(UMateria
 		Conversion.Error = TEXT("No material, or nowhere to put the conversion.");
 		return Conversion;
 	}
-	const FString Name = FPackageName::GetShortName(InPackageName);
-	if (UMaterial* Source = Cast<UMaterial>(InParticleMaterial))
+	FConversionState State;
+	State.Options = InOptions;
+	Conversion.Result = ConvertRecursive(InParticleMaterial, InPackageName, State, Conversion);
+	if (OutCreatedAssets != nullptr)
 	{
-		UPackage* Package = PreparePackage(InPackageName, Name);
-		Conversion.Result = ConvertMaterial(Source, Package, Name, Conversion);
-		FAssetRegistryModule::AssetCreated(Conversion.Result);
-		return Conversion;
-	}
-	if (UMaterialInstanceConstant* Instance = Cast<UMaterialInstanceConstant>(InParticleMaterial))
-	{
-		// The parent made the UI's first, beside itself; the instance copied and given it.
-		UMaterial* Base = Instance->GetMaterial();
-		FDreamNiagaraMaterialConversion Parent = Convert(Base, DefaultPackageName(Base));
-		Conversion.Replaced = Parent.Replaced;
-		Conversion.Unconverted = Parent.Unconverted;
-		if (Parent.Result == nullptr)
+		OutCreatedAssets->Reset();
+		for (const TStrongObjectPtr<UObject>& Asset : State.CreatedAssets)
 		{
-			Conversion.Error = Parent.Error;
-			return Conversion;
+			if (UObject* Object = Asset.Get())
+			{
+				OutCreatedAssets->Add(Object);
+			}
 		}
-		UPackage* Package = PreparePackage(InPackageName, Name);
-		UMaterialInstanceConstant* Copy = DuplicateObject<UMaterialInstanceConstant>(Instance, Package, FName(*Name));
-		Copy->SetFlags(RF_Public | RF_Standalone);
-		Copy->SetParentEditorOnly(Parent.Result);
-		Copy->PostEditChange();
-		Copy->MarkPackageDirty();
-		FAssetRegistryModule::AssetCreated(Copy);
-		Conversion.Result = Copy;
-		return Conversion;
 	}
-	Conversion.Error = FString::Printf(TEXT("%s is neither a material nor a material instance constant."), *InParticleMaterial->GetPathName());
 	return Conversion;
+}
+
+TArray<FDreamNiagaraMaterialConversion> FDreamNiagaraMaterialConverter::ConvertMany(const TArray<UMaterialInterface*>& InMaterials,
+	const FString& InMaterialFolder, const FDreamNiagaraMaterialConversionOptions& InOptions, bool bInSave,
+	TArray<UObject*>* OutCreatedAssets)
+{
+	using namespace DreamNiagaraMaterialConverterLocal;
+	TArray<FDreamNiagaraMaterialConversion> Conversions;
+	FConversionState State;
+	State.Options = InOptions;
+	if (!InMaterialFolder.IsEmpty())
+	{
+		State.Options.MaterialFolder = InMaterialFolder;
+	}
+	TSet<UMaterialInterface*> Seen;
+	for (UMaterialInterface* Source : InMaterials)
+	{
+		if (Source == nullptr || Seen.Contains(Source))
+		{
+			continue;
+		}
+		Seen.Add(Source);
+		FDreamNiagaraMaterialConversion Conversion;
+		Conversion.Source = Source;
+		Conversion.Result = ConvertRecursive(Source, FString(), State, Conversion);
+		Conversions.Add(MoveTemp(Conversion));
+	}
+	if (bInSave)
+	{
+		// Functions and master materials first, then instances that reference them.
+		auto SaveWhere = [](const TArray<TStrongObjectPtr<UObject>>& Assets, bool bWantFunctions)
+		{
+			for (const TStrongObjectPtr<UObject>& Entry : Assets)
+			{
+				UObject* Object = Entry.Get();
+				if (Object != nullptr && (Object->IsA<UMaterialFunction>() == bWantFunctions))
+				{
+					FDreamNiagaraMaterialConverter::Save(Object);
+				}
+			}
+		};
+		SaveWhere(State.CreatedAssets, true);
+		SaveWhere(State.CreatedAssets, false);
+	}
+	if (OutCreatedAssets != nullptr)
+	{
+		OutCreatedAssets->Reset();
+		for (const TStrongObjectPtr<UObject>& Asset : State.CreatedAssets)
+		{
+			if (UObject* Object = Asset.Get())
+			{
+				OutCreatedAssets->Add(Object);
+			}
+		}
+	}
+	return Conversions;
 }
 
 bool FDreamNiagaraMaterialConverter::Save(UObject* InAsset)
@@ -448,30 +857,26 @@ TArray<FDreamNiagaraMaterialConversion> FDreamNiagaraMaterialConverter::ConvertF
 	{
 		return Conversions;
 	}
-	TSet<UMaterialInterface*> Done;
+	TArray<UMaterialInterface*> Sources;
 	for (const FDreamNiagaraRendererInfo& Renderer : InVisual->GetRendererInfo())
 	{
 		UMaterialInterface* Source = Renderer.IsDrawn() ? Renderer.Material.Get() : nullptr;
-		if (Source == nullptr || Done.Contains(Source))
+		if (Source != nullptr)
 		{
-			continue;
+			Sources.Add(Source);
 		}
-		Done.Add(Source);
-		FDreamNiagaraMaterialConversion Conversion = Convert(Source, DefaultPackageName(Source));
+	}
+	FDreamNiagaraMaterialConversionOptions Options;
+	Options.bApproximateDepthFade = false;
+	Options.bUniquePackageNames = false;
+	Conversions = ConvertMany(Sources, FString(), Options, bInSave);
+	for (const FDreamNiagaraMaterialConversion& Conversion : Conversions)
+	{
 		if (Conversion.Result != nullptr)
 		{
-			if (bInSave)
-			{
-				if (UMaterialInstanceConstant* Instance = Cast<UMaterialInstanceConstant>(Conversion.Result))
-				{
-					Save(Instance->Parent);
-				}
-				Save(Conversion.Result);
-			}
 			InVisual->Modify();
-			InVisual->SetMappedMaterial(Source, Conversion.Result);
+			InVisual->SetMappedMaterial(Conversion.Source, Conversion.Result);
 		}
-		Conversions.Add(MoveTemp(Conversion));
 	}
 	if (Conversions.ContainsByPredicate([](const FDreamNiagaraMaterialConversion& InConversion) { return InConversion.Result != nullptr; }))
 	{

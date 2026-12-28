@@ -6,6 +6,10 @@ DreamGUI 1.0.0 was the first public version. The earlier 2.0.0 and 2.1.0 develop
 
 ## Unreleased
 
+### New
+
+- **Convert Niagara System Copy** on the Niagara System visual details panel duplicates a source Niagara system into a new NiagaraB asset, switches drawable GPU sprite and ribbon emitters on the copy to CPU, disables renderers DreamGUI does not draw, recursively converts particle materials (material functions and shared instance parents included) and binds the copy with a material map. Source systems and materials are never modified; the report lists approximations and nodes that still have no UI equivalent.
+
 ### Fixed
 
 - A post-process switched to `RenderTarget` at runtime now provides an output immediately when its widget has a usable size.

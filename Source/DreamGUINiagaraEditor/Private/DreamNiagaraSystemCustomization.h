@@ -23,5 +23,6 @@ public:
 
 private:
 	FReply ConvertMaterials();
+	FReply ConvertSystemCopy();
 	TArray<TWeakObjectPtr<UDreamNiagaraSystem>> Visuals;
 };
