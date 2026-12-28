@@ -65,7 +65,7 @@ DreamGUI 的画面由 `DreamGUIRenderer` 和挂在控件上的视觉、行为组
 
 在 UE 5.8、DX12 与 FSR 4.1.2 的独立游戏中，如果 `ScreenSpaceOverlay` 画布隔帧消失而 UMG 仍然可见，先试 `r.FidelityFX.FI.Enabled 0`：关闭帧生成、保留超分辨率。如果闪烁消失，再打开帧生成并试 `r.FidelityFX.FI.CaptureDebugUI 1`。请在 PIE 之外的游戏窗口里验证；FSR 4.1.2 在编辑器视口里会跳过帧插值。
 
-使用 FSR 自己的交换链时，只有同时关闭 UI Extraction 和异步工作负载，它才不会重绘 Slate。第二个绘制包含 UMG，但不会重跑 DreamGUI 的场景视图扩展；`CaptureDebugUI` 让 FSR 把覆盖层从第一次绘制复制到第二次。DreamGUI 在检测到带可绘制内容的屏幕空间根、且项目没有显式设置该变量时，会临时启用捕获，直到这些根全部消失或帧生成停止；显式值（包括 0）优先。需要常驻时，在 `Config/DefaultEngine.ini` 里设置：
+使用引擎交换链（`r.FidelityFX.FI.OverrideSwapChainDX12=0`）时，即使选择了 UI Extraction，FSR 仍会重绘 Slate。使用 FSR 自己的交换链时，只有同时关闭 UI Extraction 和异步工作负载，FSR 才会重绘 Slate。开启任一项都会切换到原生呈现。第二次绘制 Slate 时会绘制 UMG，但不会再次执行 DreamGUI 的场景视图扩展。`CaptureDebugUI` 会把第一次绘制的覆盖层复制到第二次。在 Slate 重绘路径下，如果捕获默认关闭，DreamGUI 会在帧生成开启且屏幕空间根节点有内容时临时启用捕获。项目显式配置的值（包括 0）优先。若要持续启用捕获，请将以下设置加入 `Config/DefaultEngine.ini`。
 
 ```ini
 [ConsoleVariables]
