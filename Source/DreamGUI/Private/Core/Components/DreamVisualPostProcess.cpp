@@ -2,7 +2,6 @@
 // Modified by TypeDreamMoon.
 
 #include "Core/Components/DreamVisualPostProcess.h"
-#include "Core/DreamUIWorldContext.h"
 #include "DreamGUI.h"
 #include "Core/Components/DreamCanvas.h"
 #include "Core/DreamUIGeometry.h"
@@ -45,10 +44,17 @@ void UDreamVisualPostProcess::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void UDreamVisualPostProcess::OnRegister()
+{
+	Super::OnRegister();
+	// A loaded visual can start in RenderTarget mode without a subsequent size or transform change.
+	UpdateRenderTarget();
+}
+
 void UDreamVisualPostProcess::OnUnregister()
 {
 	Super::OnUnregister();
-	OnRenderTargetChanged.Broadcast(nullptr);
+	PublishRenderTarget(nullptr);
 }
 
 void UDreamVisualPostProcess::PostLoad()
@@ -69,17 +75,8 @@ void UDreamVisualPostProcess::PostEditChangeProperty(FPropertyChangedEvent& Prop
 	bUVChanged = true;
 	bLocalVertexPositionChanged = true;
 	Super::PostEditChangeProperty(PropertyChangedEvent);
-	if (RenderType == EDreamBackgroundBlurRenderType::RenderTarget)
-	{
-		UpdateRenderTarget();
-	}
-	else
-	{
-		OnRenderTargetChanged.Broadcast(nullptr);
-	}
-	
+	UpdateRenderTarget();
 	SendMaskTextureToRenderProxy();
-	SendRenderTargetToRenderProxy();
 	if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UDreamVisualPostProcess, bEnabled))
 	{
 		OnEnabledChanged();
@@ -366,8 +363,11 @@ void UDreamVisualPostProcess::SetRenderType(EDreamBackgroundBlurRenderType Value
 	if (RenderType != Value)
 	{
 		RenderType = Value;
-		GetWidget()->MarkCanvasUpdate(false);
-		SendRenderTargetToRenderProxy();
+		if (UDreamWidget* Widget = GetWidget())
+		{
+			Widget->MarkCanvasUpdate(false);
+		}
+		UpdateRenderTarget();
 	}
 }
 
@@ -376,7 +376,11 @@ void UDreamVisualPostProcess::SetUseFullSize(bool Value)
 	if (bUseFullSize != Value)
 	{
 		bUseFullSize = Value;
-		MarkVertexPositionDirty();
+		if (GetWidget())
+		{
+			MarkVertexPositionDirty();
+		}
+		UpdateRenderTarget();
 	}
 }
 
@@ -397,12 +401,7 @@ void UDreamVisualPostProcess::SendRenderTargetToRenderProxy()
 {
 	if (RenderProxy.IsValid())
 	{
-		UTextureRenderTarget2D* Target = nullptr;
-		if (!bUseFullSize && RenderType == EDreamBackgroundBlurRenderType::RenderTarget && IsValid(GetOutputRenderTarget()))
-		{
-			Target = GetOutputRenderTarget();
-		}
-		FDreamVisualPostProcessRenderProxy::SetRenderTarget_GameThread(RenderProxy, Target);
+		FDreamVisualPostProcessRenderProxy::SetRenderTarget_GameThread(RenderProxy, GetOutputRenderTarget());
 	}
 }
 
@@ -491,58 +490,67 @@ void UDreamVisualPostProcess::GetGeometryBounds3DInLocalSpace(FVector& OutMinPoi
 	OutMaxPoint = FVector(0.1f, MaxPoint2D.X, MaxPoint2D.Y);
 }
 
-void UDreamVisualPostProcess::UpdateRenderTarget()
+void UDreamVisualPostProcess::PublishRenderTarget(UTextureRenderTarget2D* Target, bool bResourceChanged)
 {
-	if (RenderType != EDreamBackgroundBlurRenderType::RenderTarget)return;
-	auto Widget = GetWidget();
-	FIntPoint DesiredRenderTargetSize(Widget->GetWidth(), Widget->GetHeight());
-	static const int32 MaxAllowedDrawSize = GetMax2DTextureDimension();
-	if (DesiredRenderTargetSize.X <= 0 || DesiredRenderTargetSize.Y <= 0)
+	const bool bChanged = GetOutputRenderTarget() != Target;
+	if (bChanged || bResourceChanged)
 	{
-		return;
-	}
-	DesiredRenderTargetSize.X = FMath::Min(DesiredRenderTargetSize.X, MaxAllowedDrawSize);
-	DesiredRenderTargetSize.Y = FMath::Min(DesiredRenderTargetSize.Y, MaxAllowedDrawSize);
-
-	if (OutputRenderTarget == nullptr && AutoOutputRenderTarget == nullptr)
-	{
-		// Made here and held apart from the assigned one, so never saved, duplicated or copied: a copy of
-		// this visual makes its own. A render target assigned from outside keeps whatever flags its owner
-		// gave it.
-		AutoOutputRenderTarget = NewObject<UTextureRenderTarget2D>(this, NAME_None, DreamUI::RuntimeObjectFlags);
-		AutoOutputRenderTarget->AddressX = TextureAddress::TA_Clamp;
-		AutoOutputRenderTarget->AddressY = TextureAddress::TA_Clamp;
-		AutoOutputRenderTarget->ClearColor = FLinearColor::Transparent;
-		AutoOutputRenderTarget->InitCustomFormat(DesiredRenderTargetSize.X, DesiredRenderTargetSize.Y, EPixelFormat::PF_B8G8R8A8, false);
+		ActiveOutputRenderTarget = Target;
+		// A resize replaces the resource on the same UObject. Only the proxy needs a new binding then.
 		SendRenderTargetToRenderProxy();
-		OnRenderTargetChanged.Broadcast(AutoOutputRenderTarget);
-	}
-	else
-	{
-		UTextureRenderTarget2D* Target = GetOutputRenderTarget();
-		if (Target->SizeX != DesiredRenderTargetSize.X || Target->SizeY != DesiredRenderTargetSize.Y)
+		if (bChanged)
 		{
-			Target->ClearColor = FLinearColor::Transparent;
-			Target->InitCustomFormat(DesiredRenderTargetSize.X, DesiredRenderTargetSize.Y, EPixelFormat::PF_B8G8R8A8, false);
-			Target->UpdateResourceImmediate();
-#if WITH_EDITOR
-			DreamUI::ModifyIfKeptByUndo(*Target);
-#endif
-			SendRenderTargetToRenderProxy();
+			OnRenderTargetChanged.Broadcast(Target);
 		}
 	}
-
-#if WITH_EDITOR
-	if (!DreamUI::IsGameWorld(this))
-	{
-		UTextureRenderTarget2D* Target = GetOutputRenderTarget();
-		if (!Target->GameThread_GetRenderTargetResource())
-		{
-			Target->InitCustomFormat(Target->SizeX, Target->SizeY, EPixelFormat::PF_B8G8R8A8, false);
-			SendRenderTargetToRenderProxy();
-		}
-	}
-#endif
 }
 
+void UDreamVisualPostProcess::UpdateRenderTarget()
+{
+	if (RenderType != EDreamBackgroundBlurRenderType::RenderTarget || bUseFullSize || !IsRegistered())
+	{
+		PublishRenderTarget(nullptr);
+		return;
+	}
+	UDreamWidget* Widget = GetWidget();
+	const FVector2D Size = IsValid(Widget) ? Widget->GetSize() : FVector2D::ZeroVector;
+	if (Size.ContainsNaN() || Size.X < 1.0 || Size.Y < 1.0)
+	{
+		PublishRenderTarget(nullptr);
+		return;
+	}
 
+	const double MaxSize = GetMax2DTextureDimension();
+	const int32 Width = static_cast<int32>(FMath::Min(Size.X, MaxSize));
+	const int32 Height = static_cast<int32>(FMath::Min(Size.Y, MaxSize));
+	UTextureRenderTarget2D* Target = OutputRenderTarget;
+	if (!IsValid(Target))
+	{
+		if (!IsValid(AutoOutputRenderTarget))
+		{
+			AutoOutputRenderTarget = NewObject<UTextureRenderTarget2D>(this, NAME_None, DreamUI::RuntimeObjectFlags);
+			AutoOutputRenderTarget->AddressX = TextureAddress::TA_Clamp;
+			AutoOutputRenderTarget->AddressY = TextureAddress::TA_Clamp;
+		}
+		Target = AutoOutputRenderTarget;
+	}
+
+	const bool bResize = Target->SizeX != Width || Target->SizeY != Height;
+	const bool bInitialize = bResize || !Target->GameThread_GetRenderTargetResource();
+	if (bInitialize)
+	{
+		Target->ClearColor = FLinearColor::Transparent;
+		Target->InitCustomFormat(Width, Height, EPixelFormat::PF_B8G8R8A8, false);
+		if (bResize && Target == GetOutputRenderTarget())
+		{
+			Target->UpdateResourceImmediate();
+		}
+#if WITH_EDITOR
+		if (bResize && Target == OutputRenderTarget)
+		{
+			DreamUI::ModifyIfKeptByUndo(*Target);
+		}
+#endif
+	}
+	PublishRenderTarget(Target, bInitialize);
+}

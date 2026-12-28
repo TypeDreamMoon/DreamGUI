@@ -50,6 +50,8 @@ void UDreamPostProcessRenderElement_Text::PostEditChangeProperty(struct FPropert
 		if (PropName == GET_MEMBER_NAME_CHECKED(UDreamPostProcessRenderElement_Text, PostProcess))
 		{
 			RegisterPostProcessChangedEvent();
+			MaterialInstanceDynamic = nullptr;
+			MarkMaterialDirty();
 			MarkTextureDirty();
 		}
 		else if (PropName == GET_MEMBER_NAME_CHECKED(UDreamPostProcessRenderElement_Text, OverrideMaterial))
@@ -78,8 +80,14 @@ void UDreamPostProcessRenderElement_Text::RegisterPostProcessChangedEvent()
 		{
 			MarkCanvasUpdate();
 		});
-		PostProcess->GetRenderTargetChangedEvent().AddWeakLambda(this, [=, this](UTextureRenderTarget2D*)
+		PostProcess->GetRenderTargetChangedEvent().AddWeakLambda(this, [this](UTextureRenderTarget2D* Target)
 		{
+			// Setting a null texture on a MID leaves the previous override in place. Drop this visual's
+			// instance so that the next material starts from the author's defaults.
+			if (!Target)
+			{
+				MaterialInstanceDynamic = nullptr;
+			}
 			MarkTextureDirty();
 			MarkMaterialDirty();
 		});
@@ -100,19 +108,15 @@ void UDreamPostProcessRenderElement_Text::UnregisterPostProcessChangedEvent()
 
 void UDreamPostProcessRenderElement_Text::SetMaterialParameter()
 {
-	if (PostProcess.IsValid())
+	UDreamVisualPostProcess* Source = PostProcess.Get();
+	UTextureRenderTarget2D* Target = Source ? Source->GetOutputRenderTarget() : nullptr;
+	if (Target)
 	{
 		CheckMaterialInstanceDynamic();
 		if (IsValid(MaterialInstanceDynamic))
 		{
-			if (PostProcess.IsValid())
-			{
-				if (PostProcess->GetRenderType() == EDreamBackgroundBlurRenderType::RenderTarget)
-				{
-					MaterialInstanceDynamic->SetTextureParameterValue(DreamUI_PostProcessTexture, PostProcess->GetOutputRenderTarget());
-					UDreamPostProcessRenderElement::SetMaterialMatrixProperty(PostProcess.Get(), MaterialInstanceDynamic);
-				}
-			}
+			MaterialInstanceDynamic->SetTextureParameterValue(DreamUI_PostProcessTexture, Target);
+			UDreamPostProcessRenderElement::SetMaterialMatrixProperty(Source, MaterialInstanceDynamic);
 		}
 	}
 }
