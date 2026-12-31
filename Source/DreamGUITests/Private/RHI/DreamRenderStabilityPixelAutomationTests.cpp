@@ -366,6 +366,64 @@ namespace DreamRenderStabilityTestLocal
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRhiStaticMeshCacheMaterialTest,
+	"DreamGUI.RHI.AStaticMeshDrawsWithItsCacheMaterialBeforeAndAfterAnOverride",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamRhiStaticMeshCacheMaterialTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRenderStabilityTestLocal;
+	FStageRef Stage = BeginStage(*this);
+	if (!Stage->IsUsable())
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Stage->GetCanvas()->SetRenderTargetClearColor(Green);
+	UDreamWidget* Widget = Stage->AddWidget(TEXT("CachedMesh"), FVector2D(100.0, 100.0), FVector2D::ZeroVector);
+	UDreamStaticMesh* Mesh = Widget->CreateNewVisual<UDreamStaticMesh>();
+	UDreamUIStaticMeshCacheData* Cache = MakeSquareMesh();
+	FObjectProperty* Material = FindFProperty<FObjectProperty>(UDreamUIStaticMeshCacheData::StaticClass(), TEXT("Material"));
+	UMaterialInterface* VertexColour = GEngine ? GEngine->VertexColorViewModeMaterial_ColorOnly : nullptr;
+	if (!TestNotNull(TEXT("mesh"), Mesh) || !TestNotNull(TEXT("cache"), Cache)
+		|| !TestNotNull(TEXT("cache material property"), Material) || !TestNotNull(TEXT("vertex colour material"), VertexColour)
+		|| !TestNotNull(TEXT("vertex alpha material"), GEngine->VertexColorViewModeMaterial_AlphaAsColor.Get()))
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Material->SetObjectPropertyValue_InContainer(Cache, VertexColour);
+	Mesh->SetMesh(Cache);
+	Mesh->SetVertexColorType(EDreamStaticMeshVertexColorType::ReplaceByUIColor);
+	Mesh->SetColor(Red);
+	const FIntPoint Centre = Stage->PixelOf(Widget, FVector2D::ZeroVector);
+	EnqueueSettledFrames(Stage);
+	EnqueueFramesUntilPixelChanges(Stage, Centre, Green, 120.0);
+	EnqueueSettledFrames(Stage);
+	// Leave the vertex data untouched. The same opaque red vertices draw white with the alpha-only material.
+	EnqueueDo([Stage, Centre, Mesh]()
+	{
+		CheckPixel(Stage, Centre, Red, TEXT("the cache material draws without a replacement"));
+		Mesh->SetReplaceMaterial(GEngine->VertexColorViewModeMaterial_AlphaAsColor);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueFramesUntilPixelChanges(Stage, Centre, Green, 120.0);
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre, Mesh]()
+	{
+		CheckPixel(Stage, Centre, FColor::White, TEXT("the replacement draws the vertex alpha"));
+		Mesh->SetReplaceMaterial(nullptr);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre]()
+	{
+		CheckPixel(Stage, Centre, Red, TEXT("clearing the replacement draws the cache material again"));
+	});
+	EnqueueTearDown(Stage);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamRhiHiddenStaticMeshStopsDrawingTest,
 	"DreamGUI.RHI.AStaticMeshThatIsHiddenStopsDrawingAndStaysGoneOnceDestroyed",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
