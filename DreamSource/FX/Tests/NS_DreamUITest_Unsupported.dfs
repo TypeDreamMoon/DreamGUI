@@ -10,6 +10,8 @@ System(Name="Tests/Niagara/NS_DreamUITest_Unsupported", Root="Plugin.DreamGUI")
     {
         Settings = {
             SimTarget  = GPU;
+            CalculateBoundsMode = Fixed;
+            FixedBounds = box(-200, -200, -200, 200, 200, 200);
             LocalSpace = true;
         }
 

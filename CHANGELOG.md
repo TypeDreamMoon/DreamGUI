@@ -8,6 +8,8 @@ DreamGUI 1.0.0 was the first public version. The earlier 2.0.0 and 2.1.0 develop
 
 ### Fixed
 
+- The GPU emitter in the Niagara compatibility test now declares the same fixed bounds as its system, clearing DreamFX warning DFX7101.
+
 - A post-process switched to `RenderTarget` at runtime now provides an output immediately when its widget has a usable size.
   `PostProcessRenderElement` updates without a resize. Switching to `Screen` or full size detaches the output until local capture resumes.
 
