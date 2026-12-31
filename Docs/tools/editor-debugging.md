@@ -282,6 +282,8 @@ Classes backed by `.dui` treat the file as the single source of truth for the hi
 | `DreamUI.ExportSymbols` | Rewrites symbols in `Intermediate/DreamSource/ui.db` for the VS Code extension to read |
 | `dreamgui.LayoutTrace 1` / `dreamgui.ScrollBoxTrace 1` / `dreamgui.DumpMaterialDraws 1` | Log the rectangles of each panel arrange and submit, scroll box drag deltas and physics ticks, and the branches taken by screen-space material draw attempts |
 
+For a buffered designer viewport, `UDreamUICaptureLibrary::ReadViewportPixels` reads the whole image and `ReadViewportPixel` samples one pixel at a zero-based position from the top left. Both return opaque colors and leave the viewport ready for Slate to repaint, even if the scene has not drawn another frame. Use the engine screenshot request for a window drawn directly to its back buffer.
+
 `DreamUI.OpenWorkspace` and `DreamUI.RebuildAll` are not console commands but command IDs on the toolbar and Tools menu; each has a tools variant (`DreamUI.OpenWorkspaceTools`, `DreamUI.RebuildAllTools`). In Unreal Insights, each phase is also a named scope starting with `DreamUI_` (`DreamUI_LayoutPass`, `DreamUI_UpdateRootCanvases`, `DreamUI_TextLayout`, `DreamUI_RecordScreenSpace`, `DreamUI_WorldSpaceRaycast`, etc.); fine-grained per-canvas/per-widget scopes are on a separate `DreamUIDetail` channel, off by default, enabled with `-trace=default,DreamUIDetail` or `Trace.Enable DreamUIDetail` when needed. The test host enables two verification switches in `[ConsoleVariables]` of `Config/DefaultEngine.ini`, so the whole test suite runs under them; benchmarks turn them off in measurement sessions.
 
 <a id="recording-off-screen"></a>

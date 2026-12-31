@@ -21,6 +21,8 @@ DreamGUI 1.0.0 was the first public version. The earlier 2.0.0 and 2.1.0 develop
 
 - `StaticMesh` now refreshes vertex colors when its tint, inherited opacity or `VertexColorType` changes at runtime.
 
+- Viewport capture and the designer eyedropper now return the buffered viewport texture to shader-readable access before Slate paints it again. This fixes a D3D12 `BufferedRT` validation error.
+
 ## 1.1.0
 
 Released 27 December 2026 for Unreal Engine 5.8. The [development log](https://github.com/TypeDreamMoon/DreamGUI/blob/696d8de685d35fe5afd204e361bcea7af3fddcee/CHANGELOG.md#unreleased) preserves the original engineering notes and issue links.
