@@ -185,6 +185,7 @@ private:
 	 */
 	void NeutralizeIfOrphan();
 	void UpdateMeshSectionRenderData(FDreamUIRenderSection_Mesh* InMeshSection, bool InRequireNormalAndTangent);
+	void QueueVertexPatch(const FDreamUIRenderSection_Mesh& InSection, TArray<TPair<int32, int32>>&& InRuns, int32 InChangedVertices, bool bInRequireNormalAndTangent);
 	void ExpandMeshSectionRenderData(FDreamUIRenderSection_Mesh* InMeshSection);
 	/**
 	 * Point this frame's not-yet-flushed updates at a replacement section proxy (or drop them if there
@@ -231,6 +232,8 @@ public:
 	 * section's buffers were made for.
 	 */
 	void UpdateDirectMeshSectionGeometry(FDreamUIRenderSection_DirectMesh* InDirectMeshSection, bool bNeedExpandMeshSection);
+	/** Send just the active vertices of a direct section whose indices, material and world bounds have not changed. */
+	void UpdateDirectMeshSectionVertices(const FDreamUIRenderSection_DirectMesh& InSection);
 	void PoolAllRenderSection();
 	void SetRenderSectionRenderPriority(const TSharedPtr<FDreamUIRenderSection>& InRenderSection, int32 InSortPriority);
 	/** InMaterialProxy, when given, is what the section draws through, InMaterial its source (FDreamUIRenderSection_Mesh::MaterialProxy). */

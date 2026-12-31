@@ -199,7 +199,22 @@ UDreamStaticMesh::UDreamStaticMesh(const FObjectInitializer& ObjectInitializer) 
 {
 }
 
-#define ONE_DIVIDE_255 0.0039215686274509803921568627451f
+static FColor ResolveStaticMeshVertexColor(EDreamStaticMeshVertexColorType Type, FColor Source, FColor Tint)
+{
+	switch (Type)
+	{
+	case EDreamStaticMeshVertexColorType::ReplaceByUIColor:
+		return Tint;
+	case EDreamStaticMeshVertexColorType::MultiplyWithUIColor:
+		return FColor(
+			static_cast<uint8>(Source.R * Tint.R / 255),
+			static_cast<uint8>(Source.G * Tint.G / 255),
+			static_cast<uint8>(Source.B * Tint.B / 255),
+			static_cast<uint8>(Source.A * Tint.A / 255));
+	default:
+		return Source;
+	}
+}
 
 void UDreamStaticMesh::UpdateGeometry()
 {
@@ -212,7 +227,40 @@ void UDreamStaticMesh::UpdateGeometry()
 		}
 	}
 #endif
+
+	// A colour change wakes the visual without rebuilding the canvas's draw calls. A direct mesh
+	// owns its vertices, so the batched geometry refresh will never copy the new colours for it.
+	if (!bColorChanged || bLocalVertexPositionChanged || bTransformChanged || !HaveValidData())
+	{
+		return;
+	}
+	const auto Section = GetMeshSegment(0);
+	const auto& Source = MeshCache->GetVertexData();
+	if (!Section.IsValid() || Section->ValidVerticesNum != Source.Num() || Section->Vertices.Num() < Source.Num())
+	{
+		// Leave the dirty flag for OnSupplyMeshSection when the canvas supplies a matching section.
+		return;
+	}
+
+	const FColor Tint = GetFinalColor();
+	bool bChanged = false;
+	for (int32 Index = 0; Index < Source.Num(); ++Index)
+	{
+		FColor& Current = Section->Vertices[Index].Color;
+		const FColor Next = ResolveStaticMeshVertexColor(VertexColorType, Source[Index].Color, Tint);
+		if (Current != Next)
+		{
+			Current = Next;
+			bChanged = true;
+		}
+	}
+	bColorChanged = false;
+	if (bChanged)
+	{
+		Mesh->UpdateDirectMeshSectionVertices(*Section);
+	}
 }
+
 void UDreamStaticMesh::CreateGeometry()
 {
 	if (!HaveValidData())return;
@@ -250,7 +298,7 @@ void UDreamStaticMesh::CreateGeometry()
 	}
 	MeshSectionPtr->ValidVerticesNum = NumVertices;
 	bool RequireNormalAndTangent = RenderCanvas->GetActualRequireNormalAndTangent();
-	auto tempVertexColorType = VertexColorType;
+	const FColor Tint = GetFinalColor();
 	// The section's bounds are canvas space, as every other section's are: SetupDirectMeshRenderSection takes them
 	// on to world space with the canvas's transform. The cache's bounds are the mesh's own space, which is this
 	// widget's -- they were stored as they were, the widget's place on the canvas never applied, and the canvas's
@@ -274,29 +322,7 @@ void UDreamStaticMesh::CreateGeometry()
 			vert.TangentZ.Vector.W = -127;
 			vert.TangentX = ItemToCanvasTf.TransformVector(sourceVert.TangentX);
 		}
-		switch (tempVertexColorType)
-		{
-		case EDreamStaticMeshVertexColorType::MultiplyWithUIColor:
-			{
-				vert.Color = sourceVert.Color;
-				auto uiFinalColor = GetFinalColor();
-				vert.Color.R = (uint8)((float)vert.Color.R * uiFinalColor.R * ONE_DIVIDE_255);
-				vert.Color.G = (uint8)((float)vert.Color.G * uiFinalColor.G * ONE_DIVIDE_255);
-				vert.Color.B = (uint8)((float)vert.Color.B * uiFinalColor.B * ONE_DIVIDE_255);
-				vert.Color.A = (uint8)((float)vert.Color.A * uiFinalColor.A * ONE_DIVIDE_255);
-			}
-			break;
-		case EDreamStaticMeshVertexColorType::NotAffectByUIColor:
-			{
-				vert.Color = sourceVert.Color;
-			}
-			break;
-		case EDreamStaticMeshVertexColorType::ReplaceByUIColor:
-			{
-				vert.Color = GetFinalColor();
-			}
-			break;
-		}
+		vert.Color = ResolveStaticMeshVertexColor(VertexColorType, sourceVert.Color, Tint);
 
 		vert.TextureCoordinate[0] = FVector2f(sourceVert.UV0);
 		vert.TextureCoordinate[1] = FVector2f(sourceVert.UV1);
