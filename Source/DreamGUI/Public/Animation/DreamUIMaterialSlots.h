@@ -35,16 +35,20 @@ class FDreamUIMaterialSlots
 public:
 	using FGetMaterialFn = TFunction<UMaterialInterface*(UObject*)>;
 	using FSetMaterialFn = TFunction<void(UObject*, UMaterialInterface*)>;
+	using FIsInheritedFn = TFunction<bool(UObject*)>;
 
-	/** Registers (or replaces) a material slot on InClass and its subclasses. */
+	/** Register a slot. Supply InIsInherited when clearing the override restores a fallback material. */
 	static DREAMGUI_API void Register(UClass* InClass, FName InSlotId, const FText& InDisplayName,
-		FGetMaterialFn InGetter, FSetMaterialFn InSetter);
+		FGetMaterialFn InGetter, FSetMaterialFn InSetter, FIsInheritedFn InIsInherited = {});
 
 	/** Removes every slot registered on exactly InClass; registrations on subclasses are kept. */
 	static DREAMGUI_API void Unregister(UClass* InClass);
 
 	/** Whether InObject has a registered material slot called InSlotId. */
 	static DREAMGUI_API bool HasSlot(UObject* InObject, FName InSlotId);
+
+	/** Whether the slot inherits a material instead of storing an explicit override. */
+	static DREAMGUI_API bool IsInherited(UObject* InObject, FName InSlotId);
 
 	/** Material currently in the slot, or null when the slot is unknown or holds no material. */
 	static DREAMGUI_API UMaterialInterface* GetMaterial(UObject* InObject, FName InSlotId);

@@ -31,6 +31,10 @@ public:
 				{
 					Mesh->SetReplaceMaterial(InMaterial);
 				}
+			},
+			[](UObject* InObject)
+			{
+				return CastChecked<UDreamStaticMesh>(InObject)->GetReplaceMaterial() == nullptr;
 			});
 
 		FDreamUIMaterialSlots::Register(UDreamCanvasRenderTargetPreviewer::StaticClass(), TEXT("Material"),

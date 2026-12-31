@@ -92,6 +92,37 @@ UMaterialInstanceDynamic* FDreamUIMaterialAccessor::CreateDynamicMaterial(UMater
 	return MID;
 }
 
+FPreAnimatedDreamUIMaterial FPreAnimatedDreamUIMaterialTraits::CachePreAnimatedValue(UObject* Object, const FDreamUIMaterialHandle& Handle)
+{
+	FPreAnimatedDreamUIMaterial Value;
+	const FDreamUIMaterialAccessor Accessor(Object, Handle);
+	if (Accessor)
+	{
+		Value.bInherited = FDreamUIMaterialSlots::IsInherited(Object, Handle.GetSlotId());
+		if (!Value.bInherited)
+		{
+			Value.Previous.SetMaterial(Accessor.GetMaterial());
+		}
+	}
+	return Value;
+}
+
+void FPreAnimatedDreamUIMaterialTraits::RestorePreAnimatedValue(const KeyType& Key, const StorageType& Value, const FRestoreStateParams& Params)
+{
+	const FDreamUIMaterialAccessor Accessor(Key);
+	if (Accessor)
+	{
+		if (Value.bInherited)
+		{
+			Accessor.SetMaterial(nullptr);
+		}
+		else if (UMaterialInterface* Previous = Value.Previous.GetMaterial())
+		{
+			Accessor.SetMaterial(Previous);
+		}
+	}
+}
+
 TAutoRegisterPreAnimatedStorageID<FPreAnimatedDreamUIMaterialSwitcherStorage> FPreAnimatedDreamUIMaterialSwitcherStorage::StorageID;
 TAutoRegisterPreAnimatedStorageID<FPreAnimatedDreamUIMaterialParameterStorage> FPreAnimatedDreamUIMaterialParameterStorage::StorageID;
 

@@ -52,6 +52,31 @@ struct DREAMGUI_API FDreamUIMaterialAccessor
 	FString ToString() const;
 };
 
+/** Keep inherited slots distinct from explicit overrides, even when both resolve to the same material. */
+struct FPreAnimatedDreamUIMaterial
+{
+	FMovieScenePreAnimatedMaterialParameters Previous;
+	bool bInherited = false;
+
+	friend void AddReferencedObjectForComponent(FReferenceCollector* Collector, FPreAnimatedDreamUIMaterial* Value)
+	{
+		UE::MovieScene::AddReferencedObjectForComponent(Collector, &Value->Previous);
+	}
+};
+
+// The engine's default traits cache the resolved material and never restore null. For an inherited
+// slot we still animate the resolved material, but release the override when the track finishes.
+template<>
+struct TPreAnimatedMaterialTraits<FDreamUIMaterialAccessor, UObject*, FDreamUIMaterialHandle> : FBoundObjectPreAnimatedStateTraits
+{
+	using KeyType = FDreamUIMaterialKey;
+	using StorageType = FPreAnimatedDreamUIMaterial;
+	static_assert(THasAddReferencedObjectForComponent<StorageType>::Value, "Sequencer must trace the saved material.");
+
+	static StorageType CachePreAnimatedValue(UObject* Object, const FDreamUIMaterialHandle& Handle);
+	static void RestorePreAnimatedValue(const KeyType& Key, const StorageType& Value, const FRestoreStateParams& Params);
+};
+
 using FPreAnimatedDreamUIMaterialTraits          = TPreAnimatedMaterialTraits<FDreamUIMaterialAccessor, UObject*, FDreamUIMaterialHandle>;
 using FPreAnimatedDreamUIMaterialParameterTraits = TPreAnimatedMaterialParameterTraits<FDreamUIMaterialAccessor, UObject*, FDreamUIMaterialHandle>;
 

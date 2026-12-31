@@ -18,6 +18,7 @@ namespace DreamUIMaterialSlotsLocal
 		FText DisplayName;
 		FDreamUIMaterialSlots::FGetMaterialFn Getter;
 		FDreamUIMaterialSlots::FSetMaterialFn Setter;
+		FDreamUIMaterialSlots::FIsInheritedFn IsInherited;
 	};
 
 	TArray<FSlotEntry>& Entries()
@@ -126,7 +127,7 @@ namespace DreamUIMaterialSlotsLocal
 }
 
 void FDreamUIMaterialSlots::Register(UClass* InClass, FName InSlotId, const FText& InDisplayName,
-	FGetMaterialFn InGetter, FSetMaterialFn InSetter)
+	FGetMaterialFn InGetter, FSetMaterialFn InSetter, FIsInheritedFn InIsInherited)
 {
 	DreamUIMaterialSlotsLocal::EnsureBuiltInSlotsRegistered();
 	if (InClass == nullptr || InSlotId == NAME_None || !InGetter || !InSetter)
@@ -142,6 +143,7 @@ void FDreamUIMaterialSlots::Register(UClass* InClass, FName InSlotId, const FTex
 			Entry.DisplayName = InDisplayName;
 			Entry.Getter = MoveTemp(InGetter);
 			Entry.Setter = MoveTemp(InSetter);
+			Entry.IsInherited = MoveTemp(InIsInherited);
 			return;
 		}
 	}
@@ -152,6 +154,7 @@ void FDreamUIMaterialSlots::Register(UClass* InClass, FName InSlotId, const FTex
 	NewEntry.DisplayName = InDisplayName;
 	NewEntry.Getter = MoveTemp(InGetter);
 	NewEntry.Setter = MoveTemp(InSetter);
+	NewEntry.IsInherited = MoveTemp(InIsInherited);
 	All.Add(MoveTemp(NewEntry));
 }
 
@@ -172,6 +175,13 @@ bool FDreamUIMaterialSlots::HasSlot(UObject* InObject, FName InSlotId)
 {
 	DreamUIMaterialSlotsLocal::EnsureBuiltInSlotsRegistered();
 	return DreamUIMaterialSlotsLocal::FindEntry(InObject, InSlotId) != nullptr;
+}
+
+bool FDreamUIMaterialSlots::IsInherited(UObject* InObject, FName InSlotId)
+{
+	DreamUIMaterialSlotsLocal::EnsureBuiltInSlotsRegistered();
+	const auto* Entry = DreamUIMaterialSlotsLocal::FindEntry(InObject, InSlotId);
+	return Entry != nullptr && Entry->IsInherited && Entry->IsInherited(InObject);
 }
 
 UMaterialInterface* FDreamUIMaterialSlots::GetMaterial(UObject* InObject, FName InSlotId)
