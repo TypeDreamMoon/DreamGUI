@@ -75,6 +75,9 @@ public:
 	 */
 	static bool ReadViewportPixels(FViewport* InViewport, TArray<FColor>& OutPixels, FIntPoint& OutSize);
 
+	/** Read one opaque pixel using the same viewport access as a full capture. Out of bounds leaves OutPixel untouched. */
+	static bool ReadViewportPixel(FViewport* InViewport, FIntPoint InPixel, FColor& OutPixel);
+
 	/** The viewport InWorld is shown in, or null: its game viewport, or in the editor a level viewport showing it. */
 	static FViewport* FindViewportOf(UWorld* InWorld);
 

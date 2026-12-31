@@ -18,6 +18,7 @@
 #include "Misc/OutputDevice.h"
 #include "Misc/Paths.h"
 #include "RenderingThread.h"
+#include "RHICommandList.h"
 #include "TextureResource.h"
 #include "UnrealClient.h"
 #if WITH_EDITOR
@@ -32,6 +33,46 @@ namespace DreamUICaptureLibraryLocal
 	{
 		const FString Name = FPaths::MakeValidFileName(InName, TEXT('_'));
 		return Name.IsEmpty() ? FString(TEXT("Canvas")) : Name;
+	}
+
+	// The caller checks the rectangle and owns the output until this synchronous read finishes.
+	bool ReadViewportRect(FViewport& Viewport, FIntRect Rect, TArray<FColor>& OutPixels)
+	{
+		FlushRenderingCommands();
+		// A viewport drawn straight to its window has no target to read between frames.
+		const FTextureRHIRef& Target = Viewport.GetRenderTargetTexture();
+		if (!Target.IsValid())
+		{
+			return false;
+		}
+
+		const FReadSurfaceDataFlags Flags(RCM_UNorm, CubeFace_MAX);
+		if (!Viewport.IsSlateViewport() || EnumHasAnyFlags(Target->GetFlags(), ETextureCreateFlags::Presentable))
+		{
+			return Viewport.ReadPixels(OutPixels, Flags, Rect);
+		}
+
+		// Read the same texture as FRenderTarget::ReadPixels. Resolve it on the render thread so the
+		// read and the transition use the same buffer even on a viewport with several frames in flight.
+		ENQUEUE_RENDER_COMMAND(DreamUIReadViewportRect)(
+			[&Viewport, Rect, Flags, &OutPixels](FRHICommandListImmediate& RHICmdList)
+			{
+				const FTextureRHIRef Source = Viewport.GetShaderResourceTexture();
+				if (!Source.IsValid() || Rect.Max.X > Source->GetSizeXY().X || Rect.Max.Y > Source->GetSizeXY().Y)
+				{
+					return;
+				}
+				RHICmdList.ReadSurfaceData(Source, Rect, OutPixels, Flags);
+				// ReadSurfaceData can leave BufferedRT in CopySrc. Slate can sample it again before
+				// another scene draw, so restore the access used by FSceneViewport::EnqueueEndRenderFrame.
+				if (EnumHasAnyFlags(Source->GetFlags(), ETextureCreateFlags::ShaderResource)
+					&& !EnumHasAnyFlags(Source->GetFlags(), ETextureCreateFlags::Presentable))
+				{
+					RHICmdList.Transition(FRHITransitionInfo(Source, ERHIAccess::Unknown, ERHIAccess::SRVMask));
+				}
+			});
+		FlushRenderingCommands();
+		return !OutPixels.IsEmpty();
 	}
 }
 
@@ -114,24 +155,41 @@ bool UDreamUICaptureLibrary::ReadViewportPixels(FViewport* InViewport, TArray<FC
 	{
 		return false;
 	}
-	FlushRenderingCommands();
-	// A viewport drawn straight into its window -- a game's, standalone or packaged -- has its back buffer for a target
-	// only while it draws a frame: read here, between frames, there is no texture (ReadSurfaceData ensured and the picture
-	// came back black). The engine's screenshot request reads it inside the frame (FScreenshotRequest, HighResShot).
-	if (!InViewport->GetRenderTargetTexture().IsValid())
-	{
-		return false;
-	}
-	OutSize = InViewport->GetSizeXY();
-	if (OutSize.X <= 0 || OutSize.Y <= 0 || !InViewport->ReadPixels(OutPixels) || OutPixels.Num() < OutSize.X * OutSize.Y)
+	const FIntPoint Size = InViewport->GetSizeXY();
+	if (Size.X <= 0 || Size.Y <= 0
+		|| !DreamUICaptureLibraryLocal::ReadViewportRect(*InViewport, FIntRect(FIntPoint::ZeroValue, Size), OutPixels)
+		|| OutPixels.Num() < int64(Size.X) * Size.Y)
 	{
 		OutPixels.Reset();
 		return false;
 	}
+	OutSize = Size;
 	for (FColor& Pixel : OutPixels)
 	{
 		Pixel.A = 255;
 	}
+	return true;
+}
+
+bool UDreamUICaptureLibrary::ReadViewportPixel(FViewport* InViewport, FIntPoint InPixel, FColor& OutPixel)
+{
+	if (InViewport == nullptr)
+	{
+		return false;
+	}
+	const FIntPoint Size = InViewport->GetSizeXY();
+	if (InPixel.X < 0 || InPixel.Y < 0 || InPixel.X >= Size.X || InPixel.Y >= Size.Y)
+	{
+		return false;
+	}
+	TArray<FColor> Pixels;
+	if (!DreamUICaptureLibraryLocal::ReadViewportRect(*InViewport, FIntRect(InPixel, InPixel + FIntPoint(1, 1)), Pixels)
+		|| Pixels.IsEmpty())
+	{
+		return false;
+	}
+	OutPixel = Pixels[0];
+	OutPixel.A = 255;
 	return true;
 }
 

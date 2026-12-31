@@ -6,7 +6,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformApplicationMisc.h"
-#include "RenderingThread.h"
+#include "DreamUICaptureLibrary.h"
 #include "Slate/SceneViewport.h"
 #include "Styling/AppStyle.h"
 #include "UnrealClient.h"
@@ -93,28 +93,12 @@ bool FDreamUIEyedropper::FindDesignerViewportPixel(const FVector2D& InScreenPosi
 
 bool FDreamUIEyedropper::SampleViewport(FViewport* InViewport, FIntPoint InPixel, FDreamUIPickedColor& OutColor)
 {
-	if (InViewport == nullptr)
+	FColor Pixel;
+	if (!UDreamUICaptureLibrary::ReadViewportPixel(InViewport, InPixel, Pixel))
 	{
 		return false;
 	}
-	const FIntPoint Size = InViewport->GetSizeXY();
-	if (InPixel.X < 0 || InPixel.Y < 0 || InPixel.X >= Size.X || InPixel.Y >= Size.Y)
-	{
-		return false;
-	}
-	FlushRenderingCommands();
-	// A viewport with no target of its own between frames (one drawn straight to its window) has nothing to read here.
-	if (!InViewport->GetRenderTargetTexture().IsValid())
-	{
-		return false;
-	}
-	TArray<FColor> Pixels;
-	if (!InViewport->ReadPixels(Pixels, FReadSurfaceDataFlags(RCM_UNorm, CubeFace_MAX), FIntRect(InPixel, InPixel + FIntPoint(1, 1)))
-		|| Pixels.IsEmpty())
-	{
-		return false;
-	}
-	OutColor = DreamUIEyedropperLocal::FromSRGB(Pixels[0], EDreamUIPickedFrom::DesignerViewport);
+	OutColor = DreamUIEyedropperLocal::FromSRGB(Pixel, EDreamUIPickedFrom::DesignerViewport);
 	return true;
 }
 
