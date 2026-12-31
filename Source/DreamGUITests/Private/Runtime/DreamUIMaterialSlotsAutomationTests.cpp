@@ -23,7 +23,7 @@
 #include "Extensions/DreamRetainerBox.h"
 #include "Extensions/DreamStaticMesh.h"
 #include "Materials/Material.h"
-#include "Materials/MaterialExpressionScalarParameter.h"
+#include "DreamMaterialTestHelpers.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MovieScene.h"
 #include "Sections/MovieSceneParameterSection.h"
@@ -59,17 +59,6 @@ namespace DreamUIMaterialSlotsTestLocal
 
 		UDreamVisual* Visual() const { return IsValid(Widget) ? Widget->GetVisual() : nullptr; }
 	};
-
-	UMaterial* MakeScalarMaterial(FName ParameterName)
-	{
-		UMaterial* Material = NewObject<UMaterial>(GetTransientPackage(), NAME_None, RF_Transient);
-		UMaterialExpressionScalarParameter* Scalar = NewObject<UMaterialExpressionScalarParameter>(Material);
-		Scalar->ParameterName = ParameterName;
-		Scalar->DefaultValue = 0.25f;
-		Material->GetExpressionCollection().AddExpression(Scalar);
-		Material->UpdateCachedExpressionData();
-		return Material;
-	}
 
 	bool HasSlotInfo(const TArray<FDreamUIMaterialSlotInfo>& Slots, FName SlotId)
 	{

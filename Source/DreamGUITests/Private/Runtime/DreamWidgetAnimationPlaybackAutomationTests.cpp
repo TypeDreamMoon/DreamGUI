@@ -4,6 +4,18 @@
 
 #include "Misc/AutomationTest.h"
 
+#include "Animation/DreamUIMaterialSlots.h"
+#include "Animation/MovieSceneDreamUIMaterialTrack.h"
+#include "Core/Components/DreamTexture.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+#include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
+#include "Evaluation/PreAnimatedState/MovieScenePreAnimatedObjectGroupManager.h"
+#include "Extensions/DreamPostProcessRenderElement_Text.h"
+#include "Extensions/DreamStaticMesh.h"
+#include "Materials/Material.h"
+#include "DreamMaterialTestHelpers.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Sections/MovieSceneParameterSection.h"
 #include "Animation/DreamWidgetAnimation.h"
 #include "Animation/DreamUIAnimationLibrary.h"
 #include "Animation/DreamWidgetAnimationComponent.h"
@@ -507,6 +519,21 @@ namespace DreamWidgetAnimationPlaybackTestLocal
 		return Animation;
 	}
 
+	/** A real parameter section, evaluated by Sequencer rather than by calling a slot setter in the test. */
+	FDreamUIAnimationHandle PlayMaterialTrack(FScopedTree& Tree, UDreamVisual* Visual, FName Slot)
+	{
+		UMovieScene* Scene = Tree.Animation->GetMovieScene();
+		const FGuid Binding = Scene->AddPossessable(TEXT("Visual"), Visual->GetClass());
+		Tree.Animation->BindPossessableObject(Binding, *Visual, Tree.Root);
+		auto* Track = Scene->AddTrack<UMovieSceneDreamUIMaterialTrack>(Binding);
+		Track->SetPropertyName(Slot);
+		auto* Section = CastChecked<UMovieSceneParameterSection>(Track->CreateNewSection());
+		Section->SetCompletionMode(EMovieSceneCompletionMode::RestoreState);
+		Section->AddScalarParameterKey(TEXT("SlotGlow"), FFrameNumber(0), 0.75f);
+		Track->AddSection(*Section);
+		return Tree.Animator->PlayAnimationForward(Tree.Animation, 1.0f, /*bRestoreState*/ true);
+	}
+
 	/** Everything a compile said, for the one line a failure prints. */
 	FString JoinCompilerMessages(const FCompilerResultsLog& InResults)
 	{
@@ -517,6 +544,116 @@ namespace DreamWidgetAnimationPlaybackTestLocal
 		}
 		return All;
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamMaterialReplacementTest,
+	"DreamGUI.Animation.MaterialSlots.RestoreFollowsTheReplacedVisual",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamMaterialReplacementTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamWidgetAnimationPlaybackTestLocal;
+	using DreamUIMaterialSlotsTestLocal::MakeScalarMaterial;
+	FScopedGameWorld Scope;
+	FScopedTree Tree(Scope.World);
+	auto* Original = Tree.Button->CreateNewVisual<UDreamTexture>();
+	const TStrongObjectPtr<UMaterial> Base(MakeScalarMaterial(TEXT("SlotGlow")));
+	Original->SetOverrideMaterial(Base.Get());
+	const FDreamUIAnimationHandle Handle = PlayMaterialTrack(Tree, Original, TEXT("OverrideMaterial"));
+	if (!TestTrue(TEXT("the track plays"), Handle.IsValid())) return false;
+	TickFrames(Scope.World, 4);
+	UMaterialInstanceDynamic* Animated = Cast<UMaterialInstanceDynamic>(Original->GetOverrideMaterial());
+	if (!TestNotNull(TEXT("the track installed a MID"), Animated)) return false;
+	TestEqual(TEXT("the track wrote the key"), Animated->K2_GetScalarParameterValue(TEXT("SlotGlow")), 0.75f);
+
+	// Reinstancing copies the property and redirects the pre-animated state to the replacement.
+	auto* Replacement = MakeWidget(Scope.World, TEXT("Replacement"), Tree.Root)->CreateNewVisual<UDreamTexture>();
+	Replacement->SetOverrideMaterial(Animated);
+	auto* Linker = Handle.Player->GetEvaluationTemplate().GetEntitySystemLinker();
+	if (!TestNotNull(TEXT("the sequence has a linker"), Linker)) return false;
+	auto Groups = Linker->PreAnimatedState.FindGroupManager<UE::MovieScene::FPreAnimatedObjectGroupManager>();
+	if (!TestTrue(TEXT("the linker tracks bound objects"), Groups.IsValid())) return false;
+	Groups->OnObjectsReplaced({ { Original, Replacement } });
+	Tree.Animator->StopAnimation(Handle);
+	TickFrames(Scope.World, 2);
+	TestEqual(TEXT("the replacement receives the original material"), Replacement->GetOverrideMaterial(), static_cast<UMaterialInterface*>(Base.Get()));
+	TestEqual(TEXT("restore did not write to the old object"), Original->GetOverrideMaterial(), static_cast<UMaterialInterface*>(Animated));
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamMaterialMeshRestoreTest,
+	"DreamGUI.Animation.MaterialSlots.RestorePreservesInheritedAndExplicitMeshMaterials",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamMaterialMeshRestoreTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamWidgetAnimationPlaybackTestLocal;
+	using DreamUIMaterialSlotsTestLocal::MakeScalarMaterial;
+	FScopedGameWorld Scope;
+	auto* MaterialProperty = FindFProperty<FObjectProperty>(UDreamUIStaticMeshCacheData::StaticClass(), TEXT("Material"));
+	if (!TestNotNull(TEXT("cache material"), MaterialProperty)) return false;
+	const TStrongObjectPtr<UMaterial> A(MakeScalarMaterial(TEXT("SlotGlow")));
+	const TStrongObjectPtr<UMaterial> B(MakeScalarMaterial(TEXT("SlotGlow")));
+	const TStrongObjectPtr<UDreamUIStaticMeshCacheData> CacheA(NewObject<UDreamUIStaticMeshCacheData>());
+	const TStrongObjectPtr<UDreamUIStaticMeshCacheData> CacheB(NewObject<UDreamUIStaticMeshCacheData>());
+	MaterialProperty->SetObjectPropertyValue_InContainer(CacheA.Get(), A.Get());
+	MaterialProperty->SetObjectPropertyValue_InContainer(CacheB.Get(), B.Get());
+
+	for (const bool bExplicit : {false, true})
+	{
+		FScopedTree Tree(Scope.World);
+		auto* Mesh = Tree.Button->CreateNewVisual<UDreamStaticMesh>();
+		Mesh->SetMesh(CacheA.Get());
+		// The effective material is A in both cases, but only one case has a stored override.
+		UMaterialInterface* Override = bExplicit ? A.Get() : nullptr;
+		Mesh->SetReplaceMaterial(Override);
+		const FDreamUIAnimationHandle Handle = PlayMaterialTrack(Tree, Mesh, TEXT("ReplaceMaterial"));
+		if (!TestTrue(TEXT("the mesh track plays"), Handle.IsValid())) return false;
+		TickFrames(Scope.World, 4);
+		auto* Animated = Cast<UMaterialInstanceDynamic>(Mesh->GetRenderMaterial());
+		if (!TestNotNull(TEXT("the mesh renders through a MID"), Animated)) return false;
+		TestEqual(TEXT("the mesh received the key"), Animated->K2_GetScalarParameterValue(TEXT("SlotGlow")), 0.75f);
+		Tree.Animator->StopAnimation(Handle);
+		TickFrames(Scope.World, 2);
+		TestEqual(TEXT("restore keeps the authored override"), Mesh->GetReplaceMaterial(), Override);
+		Mesh->SetMesh(CacheB.Get());
+		TestEqual(TEXT("only an inherited slot follows the new cache"), Mesh->GetRenderMaterial(),
+			static_cast<UMaterialInterface*>(bExplicit ? A.Get() : B.Get()));
+	}
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamMaterialPostProcessTextTest,
+	"DreamGUI.Animation.MaterialSlots.PostProcessTextAnimatesItsOwnInstance",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamMaterialPostProcessTextTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamWidgetAnimationPlaybackTestLocal;
+	using DreamUIMaterialSlotsTestLocal::MakeScalarMaterial;
+	FScopedGameWorld Scope;
+	FScopedTree Tree(Scope.World);
+	auto* Text = Tree.Button->CreateNewVisual<UDreamPostProcessRenderElement_Text>();
+	const TStrongObjectPtr<UMaterial> Base(MakeScalarMaterial(TEXT("SlotGlow")));
+	Text->SetOverrideMaterial(Base.Get());
+	const FName Slot(TEXT("OverrideMaterial"));
+	auto* Instance = Cast<UMaterialInstanceDynamic>(FDreamUIMaterialSlots::GetMaterial(Text, Slot));
+	if (!TestNotNull(TEXT("the text exposes its own MID"), Instance)) return false;
+	Instance->SetScalarParameterValue(TEXT("SlotGlow"), 0.125f);
+	const FDreamUIAnimationHandle Handle = PlayMaterialTrack(Tree, Text, Slot);
+	if (!TestTrue(TEXT("the text track plays"), Handle.IsValid())) return false;
+	TickFrames(Scope.World, 4);
+	TestEqual(TEXT("the track reuses the text MID"), FDreamUIMaterialSlots::GetMaterial(Text, Slot), static_cast<UMaterialInterface*>(Instance));
+	TestEqual(TEXT("the track wrote the key on that MID"), Instance->K2_GetScalarParameterValue(TEXT("SlotGlow")), 0.75f);
+	Tree.Animator->StopAnimation(Handle);
+	TickFrames(Scope.World, 2);
+	TestEqual(TEXT("the text kept its authored material"), Text->GetOverrideMaterial(), static_cast<UMaterialInterface*>(Base.Get()));
+	TestEqual(TEXT("the MID kept the authored parent"), Instance->Parent.Get(), static_cast<UMaterialInterface*>(Base.Get()));
+	TestEqual(TEXT("stop restores the previous parameter"), Instance->K2_GetScalarParameterValue(TEXT("SlotGlow")), 0.125f);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
