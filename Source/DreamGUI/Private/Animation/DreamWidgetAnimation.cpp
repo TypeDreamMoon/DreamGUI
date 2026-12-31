@@ -13,6 +13,7 @@
 #include "Tracks/MovieSceneAudioTrack.h"
 #include "Tracks/MovieSceneEventTrack.h"
 #include "Tracks/MovieSceneMaterialParameterCollectionTrack.h"
+#include "Animation/MovieSceneDreamUIMaterialTrack.h"
 #include "Tracks/MovieSceneTimeWarpTrack.h"
 #include "Animation/DreamUIAnimEventTrack.h"
 #include "Animation/DreamUISequenceTrack.h"
@@ -372,6 +373,7 @@ ETrackSupport UDreamWidgetAnimation::IsTrackSupportedImpl(TSubclassOf<class UMov
 	if (InTrackClass == UMovieSceneAudioTrack::StaticClass() ||
 		// InTrackClass == UMovieSceneEventTrack::StaticClass() ||
 		InTrackClass == UMovieSceneMaterialParameterCollectionTrack::StaticClass() ||
+		InTrackClass == UMovieSceneDreamUIMaterialTrack::StaticClass() ||
 		InTrackClass == UMovieSceneTimeWarpTrack::StaticClass() ||
 		// Nesting: another animation of this component, or a standalone sequence asset, played as a
 		// sub-section of this one. A long animation is usually a handful of short ones in a row.

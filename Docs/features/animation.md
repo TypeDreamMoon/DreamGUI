@@ -135,6 +135,22 @@ At compile time the block becomes a `UDreamWidgetAnimation` on the root hierarch
 
 On classes whose hierarchy is provided by `.dui`, the animation editor can open file-owned animations like this and write edits back into the block: keyframe times, values, easings, event keys, `duration`, and adding or removing a track; tracks not touched keep their original text. Keys with custom tangents or stepped interpolation have no `.dui` spelling and are rejected; renaming an animation also requires editing the block directly. Classes without write-back capability open read-only. To hand ownership permanently to Sequencer (for example when custom tangents are needed), write the block as `timeline Name external`. For write-back details see [The designer and text editing](../authoring/designer.md).
 
+<a id="material-tracks"></a>
+
+### Animate material parameters
+
+Assign a material, select the widget in Sequencer and choose **Add Track → Materials**. Choose the slot on the visual or behaviour, then add scalar, vector or colour parameters to the track. For a widget authored in `.dui`, use `timeline Name external` so Sequencer owns the material track.
+
+| Component | Material to assign |
+| --- | --- |
+| Image | A material in the brush resource |
+| Text, Texture, Sprite, PostProcessRenderElementText | `OverrideMaterial` |
+| StaticMesh | `ReplaceMaterial` or the [mesh cache material](sprites-and-meshes.md#static-mesh-cache) |
+| CanvasRenderTargetPreviewer, PostProcessRenderElement | `Material` |
+| RetainerBox | `EffectMaterial` |
+
+Playback creates a dynamic material instance or reuses the one the visual draws with. With **Restore State** enabled, stopping restores the previous material and parameter values. A mesh with no explicit override follows its cache again. For post-process visuals, leave the [capture texture and transform parameters](rendering.md#post-process-material) to the visual.
+
 <a id="motion"></a>
 
 ## Motion: layout transitions and page orchestration

@@ -200,4 +200,35 @@ void UDreamPostProcessRenderElement::OnUpdateGeometry(FDreamUIGeometry& InGeo, b
 	}
 }
 
+UMaterialInterface* UDreamPostProcessRenderElement::GetMaterialInstanceForAnimation()
+{
+	CheckMaterialInstanceDynamic();
+	return MaterialInstanceDynamic != nullptr ? MaterialInstanceDynamic.Get() : Material.Get();
+}
+
+void UDreamPostProcessRenderElement::SetMaterialInstanceForAnimation(UMaterialInterface* InMaterial)
+{
+	if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(InMaterial))
+	{
+		MaterialInstanceDynamic = MID;
+		if (Material == nullptr && IsValid(MID->Parent))
+		{
+			Material = MID->Parent;
+		}
+	}
+	else if (InMaterial != nullptr)
+	{
+		// A switcher supplied a non-dynamic material: rebuild this element's own instance over it.
+		Material = InMaterial;
+		MaterialInstanceDynamic = nullptr;
+		CheckMaterialInstanceDynamic();
+	}
+	else
+	{
+		MaterialInstanceDynamic = nullptr;
+	}
+	MarkMaterialDirty();
+	SetMaterialParameter();
+}
+
 DECLARE_DREAM_GUI_VISUAL("PostProcessRenderElement", UDreamPostProcessRenderElement)

@@ -45,4 +45,9 @@ protected:
 	// what this class actually specialises, which is the material below.
 	virtual UMaterialInterface* GetMaterialToCreateGeometry() override;
 	virtual void OnBeforeCreateOrUpdateGeometry() override;
+
+public:
+	/** Sequencer edits the instance that receives the capture texture and transform. */
+	UMaterialInterface* GetMaterialInstanceForAnimation();
+	void SetMaterialInstanceForAnimation(UMaterialInterface* InMaterial);
 };

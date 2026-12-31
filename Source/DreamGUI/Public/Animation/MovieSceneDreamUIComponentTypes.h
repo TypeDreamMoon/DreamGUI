@@ -5,36 +5,31 @@
 #include "CoreMinimal.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 
+/** The binding owns the object identity. Only the slot survives in the handle when Sequencer replaces a widget. */
 class DREAMGUI_API FDreamUIMaterialHandle
 {
 public:
-	FDreamUIMaterialHandle()
-		: Data(nullptr)
-	{}
-
-	FDreamUIMaterialHandle(void* InData)
-		: Data(InData)
-	{}
+	FDreamUIMaterialHandle() = default;
+	explicit FDreamUIMaterialHandle(FName InSlotId) : SlotId(InSlotId) {}
 
 	friend uint32 GetTypeHash(const FDreamUIMaterialHandle& In)
 	{
-		return GetTypeHash(In.Data);
+		return GetTypeHash(In.SlotId);
 	}
 	friend bool operator==(const FDreamUIMaterialHandle& A, const FDreamUIMaterialHandle& B)
 	{
-		return A.Data == B.Data;
+		return A.SlotId == B.SlotId;
 	}
 	friend bool operator!=(const FDreamUIMaterialHandle& A, const FDreamUIMaterialHandle& B)
 	{
 		return !(A == B);
 	}
 
-	/** @return true if this handle points to valid data */
-	bool IsValid() const { return Data != nullptr; }
+	bool IsValid() const { return SlotId != NAME_None; }
+	FName GetSlotId() const { return SlotId; }
 
 private:
-	/** Pointer to the struct data holding the material */
-	void* Data;
+	FName SlotId = NAME_None;
 };
 
 namespace UE
@@ -45,11 +40,11 @@ namespace MovieScene
 struct FDreamUIMaterialPath
 {
 	FDreamUIMaterialPath() = default;
-	FDreamUIMaterialPath(FName Name)
-		: Path(Name)
+	FDreamUIMaterialPath(FName InSlotId)
+		: SlotId(InSlotId)
 	{}
 
-	FName Path;
+	FName SlotId = NAME_None;
 };
 
 struct DREAMGUI_API FMovieSceneDreamUIComponentTypes

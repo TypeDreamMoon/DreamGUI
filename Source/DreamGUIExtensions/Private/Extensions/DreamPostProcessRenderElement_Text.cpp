@@ -82,11 +82,29 @@ void UDreamPostProcessRenderElement_Text::RegisterPostProcessChangedEvent()
 		});
 		PostProcess->GetRenderTargetChangedEvent().AddWeakLambda(this, [this](UTextureRenderTarget2D* Target)
 		{
-			// Setting a null texture on a MID leaves the previous override in place. Drop this visual's
-			// instance so that the next material starts from the author's defaults.
-			if (!Target)
+			// Assigning a null texture does not clear its override. Sequencer keeps a binding to this
+			// instance, so reset the capture on the same MID and keep its animated numeric values.
+			if (!Target && IsValid(MaterialInstanceDynamic))
 			{
-				MaterialInstanceDynamic = nullptr;
+				const auto Scalars = MaterialInstanceDynamic->ScalarParameterValues;
+				const auto Vectors = MaterialInstanceDynamic->VectorParameterValues;
+				const auto Textures = MaterialInstanceDynamic->TextureParameterValues;
+				MaterialInstanceDynamic->ClearParameterValues();
+				for (const FScalarParameterValue& Scalar : Scalars)
+				{
+					MaterialInstanceDynamic->SetScalarParameterValueByInfo(Scalar.ParameterInfo, Scalar.ParameterValue);
+				}
+				for (const FVectorParameterValue& Vector : Vectors)
+				{
+					MaterialInstanceDynamic->SetVectorParameterValueByInfo(Vector.ParameterInfo, Vector.ParameterValue);
+				}
+				for (const FTextureParameterValue& Texture : Textures)
+				{
+					if (Texture.ParameterInfo.Name != DreamUI_PostProcessTexture)
+					{
+						MaterialInstanceDynamic->SetTextureParameterValueByInfo(Texture.ParameterInfo, Texture.ParameterValue);
+					}
+				}
 			}
 			MarkTextureDirty();
 			MarkMaterialDirty();
@@ -145,6 +163,32 @@ UMaterialInterface* UDreamPostProcessRenderElement_Text::GetMaterialToCreateGeom
 {
 	CheckMaterialInstanceDynamic();
 	return MaterialInstanceDynamic;
+}
+
+UMaterialInterface* UDreamPostProcessRenderElement_Text::GetMaterialInstanceForAnimation()
+{
+	return GetMaterialToCreateGeometry();
+}
+
+void UDreamPostProcessRenderElement_Text::SetMaterialInstanceForAnimation(UMaterialInterface* InMaterial)
+{
+	if (InMaterial != nullptr && InMaterial == MaterialInstanceDynamic.Get())
+	{
+		return;
+	}
+	// Keep the authored override as the parent. A MID cannot itself parent another material instance.
+	if (UMaterialInstanceDynamic* Instance = Cast<UMaterialInstanceDynamic>(InMaterial))
+	{
+		SetOverrideMaterial(Instance->Parent);
+		MaterialInstanceDynamic = Instance;
+	}
+	else
+	{
+		SetOverrideMaterial(InMaterial);
+		MaterialInstanceDynamic = nullptr;
+	}
+	MarkMaterialDirty();
+	SetMaterialParameter();
 }
 
 void UDreamPostProcessRenderElement_Text::OnBeforeCreateOrUpdateGeometry()

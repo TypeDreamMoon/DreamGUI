@@ -10,7 +10,8 @@
 #include "MovieSceneDreamUIMaterialTrack.generated.h"
 
 /**
- * A material track which is specialized for DreamGUI's DreamVisualBatchMesh's CustomUIMaterial.
+ * Material track for DreamGUI components. PropertyName holds a registered material slot id
+ * (see FDreamUIMaterialSlots), such as Brush.ResourceObject or OverrideMaterial.
  */
 UCLASS(MinimalAPI)
 class UMovieSceneDreamUIMaterialTrack
@@ -22,6 +23,8 @@ class UMovieSceneDreamUIMaterialTrack
 
 public:
 	UMovieSceneDreamUIMaterialTrack(const FObjectInitializer& ObjectInitializer);
+
+	virtual void PostLoad() override;
 
 	// UMovieSceneTrack interface
 	virtual FName GetTrackName() const override;
@@ -42,18 +45,18 @@ public:
 
 public:
 
-	/** Gets name of the material property. */
+	/** Gets the material slot id on the bound object. */
 	const FName& GetPropertyName() const { return PropertyName; }
 
-	/** Sets the name of the material property. */
-	DREAMGUI_API void SetPropertyName( FName InPropertyName);
+	/** Sets the material slot id on the bound object. */
+	DREAMGUI_API void SetPropertyName(FName InPropertyName);
 
 private:
 
-	/** The name of the material property. */
+	/** The material slot id on the bound object (formerly the leaf property name of Image's brush). */
 	UPROPERTY()
 	FName PropertyName;
-	/** The name of this track, generated from the property name path. */
+	/** The name of this track, generated from the material slot id. */
 	UPROPERTY()
 	FName TrackName;
 };

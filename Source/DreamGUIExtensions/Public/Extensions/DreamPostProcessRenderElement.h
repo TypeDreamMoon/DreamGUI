@@ -53,4 +53,13 @@ public:
 	static FName DreamUI_World2PostProcess_Row3;
 	static FName DreamUI_World2PostProcess_Row4;
 	static void SetMaterialMatrixProperty(UDreamVisualPostProcess* PostProcess, UMaterialInstanceDynamic* MID);
+
+	/** Material instance currently drawn by this element (made from Material when needed). */
+	UMaterialInterface* GetMaterialInstanceForAnimation();
+	/**
+	 * Binds an animated material or MID for drawing. A MID replaces MaterialInstanceDynamic directly so the
+	 * authored Material asset is not overwritten; a non-dynamic material becomes the new Material source. Null
+	 * clears the instance and lets CheckMaterialInstanceDynamic rebuild it from Material on the next draw.
+	 */
+	void SetMaterialInstanceForAnimation(UMaterialInterface* InMaterial);
 };
