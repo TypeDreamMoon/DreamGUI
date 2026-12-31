@@ -27,6 +27,7 @@
 #include "Materials/MaterialInstanceDynamic.h"
 #include "MovieScene.h"
 #include "Sections/MovieSceneParameterSection.h"
+#include "UObject/GarbageCollection.h"
 #include "UObject/StrongObjectPtr.h"
 
 namespace DreamUIMaterialSlotsTestLocal
@@ -201,6 +202,30 @@ bool FDreamUIMaterialSlotsExtensionSlotsTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamUIMaterialCollectedBindingTest,
+	"DreamGUI.Animation.MaterialSlots.ACollectedBindingCannotBeRestored",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamUIMaterialCollectedBindingTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamUIMaterialSlotsTestLocal;
+	UE::MovieScene::FDreamUIMaterialKey Key;
+	{
+		FSlotVisualFixture Fixture(UDreamImage::StaticClass());
+		if (!TestNotNull(TEXT("the source visual"), Fixture.Visual())) return false;
+		Key.Object = FObjectKey(Fixture.Visual());
+		Key.MaterialHandle = FDreamUIMaterialHandle(TEXT("Brush.ResourceObject"));
+	}
+	CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS, /*bPerformFullPurge*/ true);
+	TestNull(TEXT("the source was collected"), Key.Object.ResolveObjectPtr());
+	const UE::MovieScene::FDreamUIMaterialAccessor Accessor(Key);
+	TestFalse(TEXT("there is no target to restore"), static_cast<bool>(Accessor));
+	TestNull(TEXT("the collected slot cannot be read"), Accessor.GetMaterial());
+	Accessor.SetMaterial(nullptr);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamUIMaterialAccessorMIDAndRestoreTest,
 	"DreamGUI.Animation.MaterialSlots.AccessorCreatesMIDOnAnySlotOwnerAndRestoresIt",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
@@ -218,7 +243,7 @@ bool FDreamUIMaterialAccessorMIDAndRestoreTest::RunTest(const FString& Parameter
 	if (!TestNotNull(TEXT("Image visual created"), Image)) return false;
 	FDreamUIMaterialSlots::SetMaterial(Image, TEXT("Brush.ResourceObject"), BaseMat);
 
-	const FDreamUIMaterialHandle ImageHandle(Image, TEXT("Brush.ResourceObject"));
+	const FDreamUIMaterialHandle ImageHandle(TEXT("Brush.ResourceObject"));
 	UE::MovieScene::FDreamUIMaterialAccessor ImageAccessor(Image, ImageHandle);
 	TestTrue(TEXT("Accessor for a live slot is valid"), static_cast<bool>(ImageAccessor));
 	TestEqual(TEXT("Accessor reads the source material"), ImageAccessor.GetMaterial(), BaseMat);
@@ -242,7 +267,7 @@ bool FDreamUIMaterialAccessorMIDAndRestoreTest::RunTest(const FString& Parameter
 	if (!TestNotNull(TEXT("Retainer behaviour created"), Retainer)) return false;
 	FDreamUIMaterialSlots::SetMaterial(Retainer, TEXT("EffectMaterial"), BaseMat);
 	UE::MovieScene::FDreamUIMaterialAccessor RetainerAccessor(
-		Retainer, FDreamUIMaterialHandle(Retainer, TEXT("EffectMaterial")));
+		Retainer, FDreamUIMaterialHandle(TEXT("EffectMaterial")));
 	TestTrue(TEXT("Behaviour-owned slot is valid in the accessor"), static_cast<bool>(RetainerAccessor));
 	UMaterialInstanceDynamic* RetainerMID = RetainerAccessor.CreateDynamicMaterial(BaseMat);
 	TestNotNull(TEXT("Behaviour-owned slot creates a MID"), RetainerMID);
@@ -255,14 +280,14 @@ bool FDreamUIMaterialAccessorMIDAndRestoreTest::RunTest(const FString& Parameter
 	// Slot path component and handle identity.
 	TestEqual(TEXT("Material path stores the slot id"),
 		UE::MovieScene::FDreamUIMaterialPath(TEXT("Brush.ResourceObject")).SlotId, FName(TEXT("Brush.ResourceObject")));
-	TestTrue(TEXT("Same owner and slot are equal handles"),
-		ImageHandle == FDreamUIMaterialHandle(Image, TEXT("Brush.ResourceObject")));
+	TestTrue(TEXT("The same slot yields equal handles"),
+		ImageHandle == FDreamUIMaterialHandle(TEXT("Brush.ResourceObject")));
 	TestTrue(TEXT("Different slot is a different handle"),
-		ImageHandle != FDreamUIMaterialHandle(Image, TEXT("OtherSlot")));
+		ImageHandle != FDreamUIMaterialHandle(TEXT("OtherSlot")));
 
 	// Invalid slot makes the accessor refuse cleanly.
 	UE::MovieScene::FDreamUIMaterialAccessor BadAccessor(
-		Image, FDreamUIMaterialHandle(Image, TEXT("MissingSlot")));
+		Image, FDreamUIMaterialHandle(TEXT("MissingSlot")));
 	TestFalse(TEXT("Unknown slot yields an unusable accessor"), static_cast<bool>(BadAccessor));
 	TestNull(TEXT("Unusable accessor reads null"), BadAccessor.GetMaterial());
 	BadAccessor.SetMaterial(BaseMat);

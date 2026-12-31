@@ -20,7 +20,7 @@ namespace UE::MovieScene
 {
 
 FDreamUIMaterialAccessor::FDreamUIMaterialAccessor(const FDreamUIMaterialKey& InKey)
-	: Object(InKey.MaterialHandle.GetOwner() != nullptr ? InKey.MaterialHandle.GetOwner() : InKey.Object.ResolveObjectPtr())
+	: Object(InKey.Object.ResolveObjectPtr())
 	, MaterialHandle(InKey.MaterialHandle)
 {
 }

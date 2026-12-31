@@ -5,48 +5,31 @@
 #include "CoreMinimal.h"
 #include "EntitySystem/MovieSceneEntityIDs.h"
 
-class UObject;
-
-/**
- * Identifies one material slot on a bound object. Stores the owner and slot id rather than a raw
- * address into a property container, so Get/Set resolve through the slot registry and never read
- * stale pointers after a widget rebuild.
- */
+/** The binding owns the object identity. Only the slot survives in the handle when Sequencer replaces a widget. */
 class DREAMGUI_API FDreamUIMaterialHandle
 {
 public:
-	FDreamUIMaterialHandle()
-		: Owner(nullptr)
-		, SlotId(NAME_None)
-	{}
-
-	FDreamUIMaterialHandle(UObject* InOwner, FName InSlotId)
-		: Owner(InOwner)
-		, SlotId(InSlotId)
-	{}
+	FDreamUIMaterialHandle() = default;
+	explicit FDreamUIMaterialHandle(FName InSlotId) : SlotId(InSlotId) {}
 
 	friend uint32 GetTypeHash(const FDreamUIMaterialHandle& In)
 	{
-		return HashCombine(GetTypeHash(In.Owner), GetTypeHash(In.SlotId));
+		return GetTypeHash(In.SlotId);
 	}
 	friend bool operator==(const FDreamUIMaterialHandle& A, const FDreamUIMaterialHandle& B)
 	{
-		return A.Owner == B.Owner && A.SlotId == B.SlotId;
+		return A.SlotId == B.SlotId;
 	}
 	friend bool operator!=(const FDreamUIMaterialHandle& A, const FDreamUIMaterialHandle& B)
 	{
 		return !(A == B);
 	}
 
-	/** @return true if this handle names an owner object and a slot */
-	bool IsValid() const { return Owner != nullptr && SlotId != NAME_None; }
-
-	UObject* GetOwner() const { return Owner; }
+	bool IsValid() const { return SlotId != NAME_None; }
 	FName GetSlotId() const { return SlotId; }
 
 private:
-	UObject* Owner;
-	FName SlotId;
+	FName SlotId = NAME_None;
 };
 
 namespace UE

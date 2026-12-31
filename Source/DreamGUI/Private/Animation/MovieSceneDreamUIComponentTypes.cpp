@@ -47,7 +47,7 @@ FMovieSceneDreamUIComponentTypes::FMovieSceneDreamUIComponentTypes()
 				const FName SlotId = PathComponents[ParentIndex].SlotId;
 				if (IsValid(BoundObject) && SlotId != NAME_None && FDreamUIMaterialSlots::HasSlot(BoundObject, SlotId))
 				{
-					HandleComponents[ChildIndex] = FDreamUIMaterialHandle(BoundObject, SlotId);
+					HandleComponents[ChildIndex] = FDreamUIMaterialHandle(SlotId);
 				}
 				else
 				{
