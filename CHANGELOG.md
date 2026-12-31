@@ -6,6 +6,10 @@ DreamGUI 1.0.0 was the first public version. The earlier 2.0.0 and 2.1.0 develop
 
 ## Unreleased
 
+### New
+
+- [Sequencer material tracks](Docs/features/animation.md#material-tracks) can animate material parameters on widget visuals and behaviours and restore the original material binding on stop.
+
 ### Fixed
 
 - A post-process switched to `RenderTarget` at runtime now provides an output immediately when its widget has a usable size.
