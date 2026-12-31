@@ -22,6 +22,7 @@
 #include "Extensions/Effects/DreamBackgroundBlur.h"
 #include "Extensions/DreamPostProcessRenderElement.h"
 #include "Extensions/DreamPostProcessRenderElement_Text.h"
+#include "Animation/DreamUIMaterialSlots.h"
 #include "Core/DreamUIGeometry.h"
 #include "Extensions/Effects/DreamBackgroundPixelate.h"
 #include "Core/Components/DreamCanvas.h"
@@ -678,11 +679,20 @@ bool FDreamRhiPostProcessTextOutputTest::RunTest(const FString& Parameters)
 	Text->SetText(FText::FromString(TEXT("UI")));
 	Text->SetOverrideMaterial(Material);
 	Blur->SetRenderType(EDreamBackgroundBlurRenderType::RenderTarget);
-	const auto CheckBinding = [this, Text](UTexture* Expected)
+	auto* Animated = Cast<UMaterialInstanceDynamic>(FDreamUIMaterialSlots::GetMaterial(Text, TEXT("OverrideMaterial")));
+	if (!TestNotNull(TEXT("the slot exposes the text's private MID"), Animated))
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Animated->SetScalarParameterValue(TEXT("SlotGlow"), 0.75f);
+	const auto CheckBinding = [this, Text, Animated](UTexture* Expected)
 	{
 		auto* Instance = Cast<UMaterialInstanceDynamic>(Text->GetGeometry()->Material.Get());
 		if (TestNotNull(TEXT("the text's private material"), Instance))
 		{
+			TestEqual(TEXT("the slot and renderer use the same instance"), Instance, Animated);
+			TestEqual(TEXT("refresh preserves the animated parameter"), Instance->K2_GetScalarParameterValue(TEXT("SlotGlow")), 0.75f);
 			TestEqual(TEXT("the material samples only the active capture"),
 				Instance->K2_GetTextureParameterValue(TEXT("DreamUI_PostProcessTexture")), Expected);
 		}
@@ -695,7 +705,17 @@ bool FDreamRhiPostProcessTextOutputTest::RunTest(const FString& Parameters)
 		Blur->SetRenderType(EDreamBackgroundBlurRenderType::Screen);
 	});
 	EnqueueSettledFrames(Stage);
-	EnqueueDo([CheckBinding]() { CheckBinding(nullptr); });
+	EnqueueDo([Blur, CheckBinding]()
+	{
+		CheckBinding(nullptr);
+		Blur->SetRenderType(EDreamBackgroundBlurRenderType::RenderTarget);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([this, Blur, CheckBinding]()
+	{
+		TestNotNull(TEXT("the output is available again"), Blur->GetOutputRenderTarget());
+		CheckBinding(Blur->GetOutputRenderTarget());
+	});
 	EnqueueTearDown(Stage);
 	return true;
 }

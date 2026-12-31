@@ -5,6 +5,7 @@
 #include "Animation/DreamUIMaterialSlots.h"
 #include "Extensions/DreamCanvasRenderTargetPreviewer.h"
 #include "Extensions/DreamPostProcessRenderElement.h"
+#include "Extensions/DreamPostProcessRenderElement_Text.h"
 #include "Extensions/DreamRetainerBox.h"
 #include "Extensions/DreamStaticMesh.h"
 #include "Modules/ModuleManager.h"
@@ -65,6 +66,17 @@ public:
 				}
 			});
 
+		FDreamUIMaterialSlots::Register(UDreamPostProcessRenderElement_Text::StaticClass(), TEXT("OverrideMaterial"),
+			NSLOCTEXT("DreamUIMaterialSlots", "PostProcessTextSlot", "Override Material"),
+			[](UObject* InObject) -> UMaterialInterface*
+			{
+				return CastChecked<UDreamPostProcessRenderElement_Text>(InObject)->GetMaterialInstanceForAnimation();
+			},
+			[](UObject* InObject, UMaterialInterface* InMaterial)
+			{
+				CastChecked<UDreamPostProcessRenderElement_Text>(InObject)->SetMaterialInstanceForAnimation(InMaterial);
+			});
+
 		FDreamUIMaterialSlots::Register(UDreamRetainerBox::StaticClass(), TEXT("EffectMaterial"),
 			NSLOCTEXT("DreamUIMaterialSlots", "RetainerBoxEffectMaterialSlot", "Effect Material"),
 			[](UObject* InObject) -> UMaterialInterface*
@@ -85,6 +97,7 @@ public:
 		FDreamUIMaterialSlots::Unregister(UDreamStaticMesh::StaticClass());
 		FDreamUIMaterialSlots::Unregister(UDreamCanvasRenderTargetPreviewer::StaticClass());
 		FDreamUIMaterialSlots::Unregister(UDreamPostProcessRenderElement::StaticClass());
+		FDreamUIMaterialSlots::Unregister(UDreamPostProcessRenderElement_Text::StaticClass());
 		FDreamUIMaterialSlots::Unregister(UDreamRetainerBox::StaticClass());
 
 		// The .dui tags this module declared call into its code.
