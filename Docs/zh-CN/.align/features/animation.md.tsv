@@ -1,4 +1,4 @@
-#dreamdocs-align 1	source=Docs/features/animation.md	rev=0a4f0353eda7	page=6218f11348a0
+#dreamdocs-align 1	source=Docs/features/animation.md	rev=73206876ed79	model=deepseek-v4.1-flash	page=c282b0a51338
 meta:title	f75247691e1b	dc1fead4	h
 meta:description	56acaddc5932	326ad8b6	h
 p	aa3dd895debc	f0aeeeb0	h
@@ -56,6 +56,15 @@ p	7ae68378f1bb	3e8ba346	h
 p	aacf4f68963a	df72ea4c	h
 p	da9026f5e378	63eef076	h
 p	6b49cfeb03c8	e946c67c	h
+h3	fb932e8542d7	278a4d32	m
+p	08e6d8912275	07909373	m
+row2	dbffd585bae6	7f5895cd	m
+row2	0fde781406b5	fc7dc6a3	m
+row2	dcd3ac8b1373	00a98ee9	m
+row2	406da22dcce9	364dae87	m
+row2	9c62d6d0a9ff	89dd23d3	m
+row2	97f8f5365410	97f8f536	m
+p	9c09b327fd36	f7d5dada	m
 h2	67e40bbd23b3	15e0f970	h
 p	f25fdc6cab4b	40117bc2	h
 p	4bf16fe10114	6da34e67	h
@@ -78,9 +87,9 @@ p	c7317d447ab5	77c0297d	h
 p	bc5fe04bc4d2	6f4558f2	h
 li	0394157bc624	fed01c43	h
 li	5632775a3ccb	72b98a25	h
-li	-	86b9b6ab	h
-li	-	1115c7d8	h
-li	-	5837764a	h
+li	c35cab0dc90b	21c8bafc	s
+li	44dbe0b05ea0	99f9e39b	s
+li	8d77d22e0ef1	abbbaf10	s
 p	a4637e431cb9	0db5c601	h
 p	319222c874fb	ffed476f	h
 h3	bce384aeff67	65532d89	h
