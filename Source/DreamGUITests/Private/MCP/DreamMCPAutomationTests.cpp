@@ -809,8 +809,19 @@ bool FDreamMCPSharedPortTest::RunTest(const FString& Parameters)
 
 	FEndpointOptions Options;
 	Options.Mode = EEndpointMode::Host;
-	Options.Port = 47990;
-	Options.PortAttempts = 8;
+	// Let the OS choose a free loopback port. A failed HTTP bind logs an automation error even if a retry succeeds.
+	ISocketSubsystem* const Sockets = ISocketSubsystem::Get(PLATFORM_SOCKETSUBSYSTEM);
+	TSharedRef<FInternetAddr> Loopback = Sockets->CreateInternetAddr();
+	Loopback->SetLoopbackAddress();
+	Loopback->SetPort(0);
+	FUniqueSocket Probe = Sockets->CreateUniqueSocket(NAME_Stream, TEXT("DreamMCPPortProbe"), Loopback->GetProtocolType());
+	if (!TestTrue(TEXT("bind a temporary loopback port"), Probe && Probe->Bind(*Loopback)))
+	{
+		return false;
+	}
+	Options.Port = Probe->GetPortNo();
+	Probe.Reset();
+	Options.PortAttempts = 1;
 	Options.Token = TestToken;
 	Options.bRegisterTicker = false;
 	Options.DiscoveryDirectory = DiscoveryDirectory;
