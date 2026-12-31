@@ -235,7 +235,7 @@ GPU 侧的着色器要读 CPU 每帧为每个控件、每个裁剪层、每个�
 | --- | --- | --- |
 | `MeshCache` | 空 | 必填的静态网格缓存资产。 |
 | `VertexColorType` | `NotAffectByUIColor` | `MultiplyWithUIColor` 把网格顶点色乘上 DreamGUI 的颜色参数；`ReplaceByUIColor` 用 UI 颜色替换网格顶点色；`NotAffectByUIColor` 只用网格自己的顶点色，不理会 UI 颜色。 |
-| `ReplaceMaterial` | 空 | 覆盖缓存里的材质；`GetRenderMaterial()` 返回实际使用的材质。`GetOrCreateDynamicMaterialInstance()` 在没有可用材质时警告并返回空。 |
+| `ReplaceMaterial` | 空 | 默认情况下，网格使用其缓存材质。设置 `ReplaceMaterial` 可覆盖它。在 Details 中清空该字段或调用 `SetReplaceMaterial(nullptr)` 可恢复当前的缓存材质。`GetRenderMaterial()` 返回正在使用的材质。没有可用材质时，`GetOrCreateDynamicMaterialInstance()` 会发出警告并返回 null。 |
 
 缓存为空、顶点或索引为空、或顶点数达到一个绘制调用能索引的上限（`LEXUI_MAX_VERTEX_COUNT`，默认 `65535`）时，`HaveValidData()` 返回 `false`，不画；超限的情况每个网格只报一次错，并提示改用更小的网格，或在 `DreamGUI.Build.cs` 里打开 32 位索引缓冲（源文件里 `LEXUI_USE_32BIT_INDEXBUFFER` 的定义默认被注释掉，需要重新编译插件）。这个视觉带 `Experimental` 标记，调色板里的显示名是 *Static Mesh (Experimental)*；`.dui` 标签是 `StaticMesh`。
 
