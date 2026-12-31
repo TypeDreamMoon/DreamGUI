@@ -7,6 +7,8 @@ description: "运行 DreamGUI 的自动化测试套件：Quick 与 All 等 12 �
 
 发布前的完整检查比测试套件更宽：Win64 上要跑 BuildPlugin 与打包后的 Development 文字冒烟测试；Android 和 Quest 的冒烟测试另行记录。平台范围见[打包、平台与已知限制](../troubleshooting/platforms.md)。
 
+Niagara 兼容性测试使用 `NS_DreamUITest_Unsupported` 检查 DreamGUI 是否报告 GPU 精灵且仅绘制 CPU 精灵。将 GPU 发射器的局部固定边界保持在系统范围，即距原点每侧 200 cm。从 `DreamSource/FX/Tests/` 重新构建测试夹具后，在提交该包之前，在编辑器控制台中运行 `DreamGUI.GeneratedAssets.ForgetFullPaths /DreamGUI/Tests/Niagara`。
+
 <a id="quickest-run"></a>
 
 ## 最快跑法
