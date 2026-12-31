@@ -2334,28 +2334,45 @@ bool UDreamUIMeshComponent::PatchMeshSection(FDreamUIRenderSection_Mesh* InMeshS
 		}
 		First += Count;
 	}
-	if (Patch.Runs.IsEmpty())
+	if (!Patch.Runs.IsEmpty())
 	{
-		return true;
+		QueueVertexPatch(*InMeshSection, MoveTemp(Patch.Runs), Patch.ChangedVertices, InMeshSection->bSourceNormalAndTangent);
 	}
+	return true;
+}
+
+void UDreamUIMeshComponent::UpdateDirectMeshSectionVertices(const FDreamUIRenderSection_DirectMesh& InSection)
+{
+	if (!RenderRoot.IsValid() || !InSection.RenderProxy || !RenderCanvas.IsValid()
+		|| InSection.ValidVerticesNum <= 0 || InSection.Vertices.Num() < InSection.ValidVerticesNum)
+	{
+		return;
+	}
+	TArray<TPair<int32, int32>> Runs;
+	Runs.Emplace(0, InSection.ValidVerticesNum);
+	QueueVertexPatch(InSection, MoveTemp(Runs), InSection.ValidVerticesNum, RenderCanvas->GetActualRequireNormalAndTangent());
+}
+
+void UDreamUIMeshComponent::QueueVertexPatch(const FDreamUIRenderSection_Mesh& InSection,
+	TArray<TPair<int32, int32>>&& InRuns, int32 InChangedVertices, bool bInRequireNormalAndTangent)
+{
 	// A dense animation is a single contiguous copy. Sparse edits only allocate space for the changed vertices.
 	UpdateMeshSectionDataStruct UpdateData;
-	UpdateData.PatchedRuns = MoveTemp(Patch.Runs);
-	UpdateData.VertexBufferData.Reserve(Patch.ChangedVertices);
+	UpdateData.PatchedRuns = MoveTemp(InRuns);
+	UpdateData.VertexBufferData.Reserve(InChangedVertices);
 	for (const TPair<int32, int32>& Run : UpdateData.PatchedRuns)
 	{
-		UpdateData.VertexBufferData.Append(InMeshSection->Vertices.GetData() + Run.Key, Run.Value);
+		UpdateData.VertexBufferData.Append(InSection.Vertices.GetData() + Run.Key, Run.Value);
 	}
 	DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::SectionPatches, 1);
 	DreamUIRenderStats::AddCount(DreamUIRenderStats::ECounter::UploadedBytes, static_cast<int64>(UpdateData.VertexBufferData.Num()) * sizeof(FDreamUIMeshVertex));
-	UpdateData.Section = static_cast<FDreamUISectionProxy_Mesh*>(InMeshSection->RenderProxy);
-	UpdateData.RectInstances = FDreamUIDrawCall::BuildRectInstances(InGeometries);
-	UpdateData.NumVerts = InMeshSection->ValidVerticesNum;
-	UpdateData.NumTriangles = InMeshSection->ValidTriangleIndicesNum / 3;
-	UpdateData.RequireNormalAndTangent = InMeshSection->bSourceNormalAndTangent;
+	UpdateData.Section = static_cast<FDreamUISectionProxy_Mesh*>(InSection.RenderProxy);
+	UpdateData.RectInstances = FDreamUIDrawCall::BuildRectInstances(InSection.SourceGeometries);
+	UpdateData.NumVerts = InSection.ValidVerticesNum;
+	UpdateData.NumTriangles = InSection.ValidTriangleIndicesNum / 3;
+	UpdateData.RequireNormalAndTangent = bInRequireNormalAndTangent;
 	// With the frame's other section updates, in order: a patch must not overtake an update it follows.
 	PendingUpdateMeshSectionDataArray.Add(MoveTemp(UpdateData));
-	return true;
 }
 
 void UDreamUIMeshComponent::SetupDirectMeshRenderSection(FDreamUIRenderSection_DirectMesh* InDirectMeshSection, bool bNeedExpandMeshSection, UMaterialInterface* InMaterial)
