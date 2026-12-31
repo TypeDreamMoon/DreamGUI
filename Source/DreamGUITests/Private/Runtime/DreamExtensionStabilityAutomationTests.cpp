@@ -183,12 +183,11 @@ namespace DreamExtensionStabilityTestLocal
 		}
 #if WITH_EDITOR
 		/** Simulate the details panel: the ReplaceMaterial property was set directly, now PostEditChangeProperty runs. */
-		static void NotifyReplaceMaterialProperty(const UDreamStaticMesh* InVisual, FProperty* InProperty)
+		static void NotifyReplaceMaterialProperty(UDreamStaticMesh* InVisual, FProperty* InProperty)
 		{
 			FPropertyChangedEvent Event(InProperty, EPropertyChangeType::ValueSet);
 			const auto PostEditMember = &FStaticMeshSectionAccess::PostEditChangeProperty;
-			FStaticMeshSectionAccess* MutableVisual = const_cast<FStaticMeshSectionAccess*>(static_cast<const FStaticMeshSectionAccess*>(InVisual));
-			(MutableVisual->*PostEditMember)(Event);
+			(InVisual->*PostEditMember)(Event);
 		}
 #endif
 	};
