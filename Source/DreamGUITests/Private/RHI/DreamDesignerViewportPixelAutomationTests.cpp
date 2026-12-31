@@ -13,7 +13,11 @@
 #include "Core/Components/DreamWidget.h"
 #include "DreamUICaptureLibrary.h"
 
+#include "Framework/Application/SlateApplication.h"
+#include "RenderingThread.h"
 #include "Slate/SceneViewport.h"
+#include "Widget/SDreamUIEyedropper.h"
+#include "Widgets/SWindow.h"
 
 /*
  * The designer's viewport, drawn by a real RHI and read back: what an author sees of a widget is where the designer
@@ -108,6 +112,46 @@ namespace DreamDesignerViewportPixelTestLocal
 	{
 		return InChanged.bIsValid && InChanged.Min.Equals(InRect.Min, InSlack) && InChanged.Max.Equals(InRect.Max, InSlack);
 	}
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamDesignerViewportReadbackTest,
+	"DreamGUI.Designer.RHI.SlateCanRepaintTheSameViewportAfterReadback",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::NonNullRHI | EAutomationTestFlags::EngineFilter)
+
+bool FDreamDesignerViewportReadbackTest::RunTest(const FString&)
+{
+	using namespace DreamDesignerViewportPixelTestLocal;
+	const FDesignerLatentRef State = OpenLatentDesigner(*this, TEXT("DesignerViewportReadback"));
+	EnqueueDesignerFrames(State, 3, /*bInDraw*/ true);
+	EnqueueDesignerAction(State, [this, State]()
+	{
+		FDreamDesignerDriver& Driver = *State->Driver;
+		const TSharedPtr<FSceneViewport> Viewport = Driver.SceneViewport();
+		const TSharedPtr<SWindow> Window = Viewport ? Viewport->FindWindow() : nullptr;
+		if (!TestTrue(TEXT("a buffered designer viewport in a window"), Window.IsValid()
+			&& static_cast<const ISlateViewport&>(*Viewport).UseSeparateRenderTarget()))
+		{
+			return;
+		}
+
+		// Repaint the Slate window without drawing another scene frame. A fresh scene draw would
+		// transition the target back to SRV and conceal a readback that left it in CopySrc.
+		FPicture Picture;
+		if (!TestTrue(TEXT("the full viewport reads back"), Read(Driver, Picture))) return;
+		FSlateApplication::Get().ForceRedrawWindow(Window.ToSharedRef());
+		FlushRenderingCommands();
+
+		const FIntPoint Centre(Picture.Size.X / 2, Picture.Size.Y / 2);
+		FDreamUIPickedColor Picked;
+		if (!TestTrue(TEXT("a single pixel reads back"), FDreamUIEyedropper::SampleViewport(Viewport.Get(), Centre, Picked))) return;
+		FSlateApplication::Get().ForceRedrawWindow(Window.ToSharedRef());
+		FlushRenderingCommands();
+		TestEqual(TEXT("the picker and capture agree on the same frame"), Picked.SRGB, Picture.At(Centre));
+		TestEqual(TEXT("the capture is opaque"), Picture.At(Centre).A, uint8(255));
+	});
+	EnqueueDesignerTeardown(State);
+	return true;
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
