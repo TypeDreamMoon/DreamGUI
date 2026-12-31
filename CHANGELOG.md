@@ -13,6 +13,8 @@ DreamGUI 1.0.0 was the first public version. The earlier 2.0.0 and 2.1.0 develop
 - A post-process switched to `RenderTarget` at runtime now provides an output immediately when its widget has a usable size.
   `PostProcessRenderElement` updates without a resize. Switching to `Screen` or full size detaches the output until local capture resumes.
 
+- `StaticMesh` now draws with its cached material when `ReplaceMaterial` is empty, including after an override is cleared.
+
 ## 1.1.0
 
 Released 27 December 2026 for Unreal Engine 5.8. The [development log](https://github.com/TypeDreamMoon/DreamGUI/blob/696d8de685d35fe5afd204e361bcea7af3fddcee/CHANGELOG.md#unreleased) preserves the original engineering notes and issue links.

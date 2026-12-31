@@ -235,7 +235,7 @@ Do not confuse this with [materials and render-thread proxies](rendering.md#mate
 | --- | --- | --- |
 | `MeshCache` | empty | Required static mesh cache asset. |
 | `VertexColorType` | `NotAffectByUIColor` | `MultiplyWithUIColor` multiplies the mesh vertex color by DreamGUI's color parameter; `ReplaceByUIColor` replaces the mesh vertex color with the UI color; `NotAffectByUIColor` uses only the mesh's own vertex color and ignores the UI color. |
-| `ReplaceMaterial` | empty | Overrides the material in the cache; `GetRenderMaterial()` returns the material actually used. `GetOrCreateDynamicMaterialInstance()` warns and returns null when no material is available. |
+| `ReplaceMaterial` | empty | The mesh uses its cache material by default. Set `ReplaceMaterial` to override it. Clearing the field in Details or calling `SetReplaceMaterial(nullptr)` restores the current cache material. `GetRenderMaterial()` returns the material in use. `GetOrCreateDynamicMaterialInstance()` warns and returns null when no material is available. |
 
 When the cache is empty, vertices or indices are empty, or the vertex count reaches the limit a draw call can index (`LEXUI_MAX_VERTEX_COUNT`, default `65535`), `HaveValidData()` returns `false` and nothing is drawn; the over-limit case reports an error once per mesh and suggests using a smaller mesh, or enabling the 32-bit index buffer in `DreamGUI.Build.cs` (the definition of `LEXUI_USE_32BIT_INDEXBUFFER` in the source file is commented out by default; recompiling the plugin is required). This visual carries the `Experimental` flag; its display name in the palette is *Static Mesh (Experimental)*; its `.dui` tag is `StaticMesh`.
 

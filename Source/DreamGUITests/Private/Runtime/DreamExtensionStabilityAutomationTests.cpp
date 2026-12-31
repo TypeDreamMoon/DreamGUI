@@ -174,6 +174,22 @@ namespace DreamExtensionStabilityTestLocal
 			const TSharedPtr<FDreamUIRenderSection_DirectMesh> PinnedSection = (InVisual->*HeldSectionMember).Pin();
 			return PinnedSection.IsValid() ? PinnedSection->ValidVerticesNum : INDEX_NONE;
 		}
+		/** The material the section draws with, or null when none is held or none was set. */
+		static UMaterialInterface* SectionMaterial(const UDreamStaticMesh* InVisual)
+		{
+			const auto HeldSectionMember = &FStaticMeshSectionAccess::MeshSection;
+			const TSharedPtr<FDreamUIRenderSection_DirectMesh> PinnedSection = (InVisual->*HeldSectionMember).Pin();
+			return PinnedSection.IsValid() ? PinnedSection->Material : nullptr;
+		}
+#if WITH_EDITOR
+		/** Simulate the details panel: the ReplaceMaterial property was set directly, now PostEditChangeProperty runs. */
+		static void NotifyReplaceMaterialProperty(UDreamStaticMesh* InVisual, FProperty* InProperty)
+		{
+			FPropertyChangedEvent Event(InProperty, EPropertyChangeType::ValueSet);
+			const auto PostEditMember = &FStaticMeshSectionAccess::PostEditChangeProperty;
+			(InVisual->*PostEditMember)(Event);
+		}
+#endif
 	};
 
 	/** A ray straight through a surface at a point of its own plane, from 300 cm in front to 300 cm behind it. */
@@ -570,6 +586,88 @@ bool FDreamStabilityStaticMeshLeftCanvasTest::RunTest(const FString& Parameters)
 	DrawFrames(Rig, 3);
 	TestTrue(TEXT("Back on a canvas, it is handed a section of that canvas's mesh"), FStaticMeshSectionAccess::HoldsSection(StaticMesh));
 	TestEqual(TEXT("and draws the mesh it was given meanwhile"), FStaticMeshSectionAccess::SectionVertexCount(StaticMesh), 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamStabilityStaticMeshSectionMaterialTest,
+	"DreamGUI.Extensions.StaticMesh.ASectionUsesTheMeshMaterialUntilAReplacementIsSet",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+/*
+ * UDreamStaticMesh::GetRenderMaterial promises the replacement material when one is set and the cache's material
+ * otherwise, and SetMesh leaves ReplaceMaterial null by default. A direct mesh section is shaded with the material
+ * written into it, not the canvas's material, and a section with no material and no built-in shading draws nothing
+ * in either renderer -- so passing the raw ReplaceMaterial instead of GetMaterial() made a mesh set up the default
+ * way invisible, and clearing a replacement left the section blank instead of returning to the mesh's material.
+ */
+bool FDreamStabilityStaticMeshSectionMaterialTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamExtensionStabilityTestLocal;
+	FDreamDriverRig Rig = FDreamDriverRig::Headless(ViewportSize);
+	Rig.BindTest(this);
+	if (!TestTrue(TEXT("The rig came up"), Rig.IsUsable()))
+	{
+		return false;
+	}
+	UDreamWidget* Host = Rig.MakeWidget(TEXT("MeshHost"), nullptr, FVector2D(100.0, 100.0), FVector2D::ZeroVector);
+	UDreamStaticMesh* StaticMesh = Host != nullptr ? Host->CreateNewVisual<UDreamStaticMesh>() : nullptr;
+	UDreamUIStaticMeshCacheData* Cache = MakeFanMesh(4, 50.0f);
+	if (!TestNotNull(TEXT("A static mesh visual"), StaticMesh) || !TestNotNull(TEXT("a fan mesh for it"), Cache))
+	{
+		return false;
+	}
+	const TStrongObjectPtr<UDreamUIStaticMeshCacheData> KeepCache(Cache);
+	UMaterial* MeshMaterial = NewObject<UMaterial>(GetTransientPackage());
+	UMaterial* OverrideMaterial = NewObject<UMaterial>(GetTransientPackage());
+	const TStrongObjectPtr<UMaterial> KeepMeshMaterial(MeshMaterial);
+	const TStrongObjectPtr<UMaterial> KeepOverrideMaterial(OverrideMaterial);
+
+	FObjectProperty* MaterialProperty = FindFProperty<FObjectProperty>(UDreamUIStaticMeshCacheData::StaticClass(), TEXT("Material"));
+	if (!TestNotNull(TEXT("the cache's Material property is found"), MaterialProperty))
+	{
+		return false;
+	}
+	MaterialProperty->SetObjectPropertyValue_InContainer(Cache, MeshMaterial);
+
+	StaticMesh->SetMesh(Cache);
+	TestNull(TEXT("A mesh given a cache but no replacement material has a null ReplaceMaterial"), StaticMesh->GetReplaceMaterial());
+	TestEqual(TEXT("and GetRenderMaterial answers the cache's material"),
+		StaticMesh->GetRenderMaterial(), static_cast<UMaterialInterface*>(MeshMaterial));
+
+	DrawFrames(Rig, 3);
+	if (!TestTrue(TEXT("Drawn, the mesh holds a section"), FStaticMeshSectionAccess::HoldsSection(StaticMesh)))
+	{
+		return false;
+	}
+	TestEqual(TEXT("The section is drawn with the mesh's material when no replacement is set"),
+		FStaticMeshSectionAccess::SectionMaterial(StaticMesh), static_cast<UMaterialInterface*>(MeshMaterial));
+
+	StaticMesh->SetReplaceMaterial(OverrideMaterial);
+	DrawFrames(Rig, 3);
+	TestEqual(TEXT("An explicit replacement material takes over the section"),
+		FStaticMeshSectionAccess::SectionMaterial(StaticMesh), static_cast<UMaterialInterface*>(OverrideMaterial));
+
+	StaticMesh->SetReplaceMaterial(nullptr);
+	DrawFrames(Rig, 3);
+	TestEqual(TEXT("Clearing the replacement through SetReplaceMaterial returns the section to the mesh's material"),
+		FStaticMeshSectionAccess::SectionMaterial(StaticMesh), static_cast<UMaterialInterface*>(MeshMaterial));
+	TestEqual(TEXT("and the section matches GetRenderMaterial again"),
+		FStaticMeshSectionAccess::SectionMaterial(StaticMesh), StaticMesh->GetRenderMaterial());
+
+#if WITH_EDITOR
+	StaticMesh->SetReplaceMaterial(OverrideMaterial);
+	DrawFrames(Rig, 3);
+	FObjectProperty* ReplaceProperty = FindFProperty<FObjectProperty>(UDreamStaticMesh::StaticClass(), TEXT("ReplaceMaterial"));
+	if (!TestNotNull(TEXT("the ReplaceMaterial property is found"), ReplaceProperty))
+	{
+		return false;
+	}
+	ReplaceProperty->SetObjectPropertyValue_InContainer(StaticMesh, nullptr);
+	FStaticMeshSectionAccess::NotifyReplaceMaterialProperty(StaticMesh, ReplaceProperty);
+	TestEqual(TEXT("Clearing the replacement in the details panel also returns the section to the mesh's material"),
+		FStaticMeshSectionAccess::SectionMaterial(StaticMesh), static_cast<UMaterialInterface*>(MeshMaterial));
+#endif
 	return true;
 }
 
