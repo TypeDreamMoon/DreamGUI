@@ -107,7 +107,7 @@ namespace DreamExtensionStabilityTestLocal
 	 * Mesh data for a static mesh visual: a fan of InCorners corners on a circle of InRadius in the UI plane, written
 	 * into the cache's private arrays the way the editor's import fills them.
 	 */
-	UDreamUIStaticMeshCacheData* MakeFanMesh(int32 InCorners, float InRadius)
+	UDreamUIStaticMeshCacheData* MakeFanMesh(int32 InCorners, float InRadius, FColor VertexColour = FColor::White)
 	{
 		UDreamUIStaticMeshCacheData* Cache = NewObject<UDreamUIStaticMeshCacheData>(GetTransientPackage(), NAME_None, RF_Transient);
 		const UClass* Class = UDreamUIStaticMeshCacheData::StaticClass();
@@ -124,7 +124,7 @@ namespace DreamExtensionStabilityTestLocal
 			const double Angle = 2.0 * UE_DOUBLE_PI * Corner / InCorners;
 			const FVector Position(0.0, InRadius * FMath::Cos(Angle), InRadius * FMath::Sin(Angle));
 			const FVector2D UV(0.5 + 0.5 * FMath::Cos(Angle), 0.5 - 0.5 * FMath::Sin(Angle));
-			Vertices.Add(FDreamUIStaticMeshVertex(Position, FVector::RightVector, FVector::ForwardVector, FColor::White,
+			Vertices.Add(FDreamUIStaticMeshVertex(Position, FVector::RightVector, FVector::ForwardVector, VertexColour,
 				UV, FVector2D::ZeroVector, FVector2D::ZeroVector, FVector2D::ZeroVector));
 		}
 		for (int32 Corner = 1; Corner + 1 < InCorners; ++Corner)
@@ -586,6 +586,66 @@ bool FDreamStabilityStaticMeshLeftCanvasTest::RunTest(const FString& Parameters)
 	DrawFrames(Rig, 3);
 	TestTrue(TEXT("Back on a canvas, it is handed a section of that canvas's mesh"), FStaticMeshSectionAccess::HoldsSection(StaticMesh));
 	TestEqual(TEXT("and draws the mesh it was given meanwhile"), FStaticMeshSectionAccess::SectionVertexCount(StaticMesh), 3);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamStaticMeshColourRefreshTest,
+	"DreamGUI.Extensions.StaticMesh.ColourChangesReachTheExistingSection",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FDreamStaticMeshColourRefreshTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamExtensionStabilityTestLocal;
+	FDreamDriverRig Rig = FDreamDriverRig::Headless(ViewportSize);
+	Rig.BindTest(this);
+	if (!TestTrue(TEXT("The rig came up"), Rig.IsUsable())) return false;
+	UDreamWidget* Host = Rig.MakeWidget(TEXT("MeshHost"), nullptr, FVector2D(100.0, 100.0), FVector2D::ZeroVector);
+	UDreamStaticMesh* Mesh = Host ? Host->CreateNewVisual<UDreamStaticMesh>() : nullptr;
+	const FColor Source(120, 80, 40, 200);
+	UDreamUIStaticMeshCacheData* Cache = MakeFanMesh(4, 50.0f, Source);
+	if (!TestNotNull(TEXT("a mesh"), Mesh) || !TestNotNull(TEXT("a cache"), Cache)) return false;
+	Mesh->SetReplaceMaterial(UMaterial::GetDefaultMaterial(MD_Surface));
+	Mesh->SetMesh(Cache);
+	Mesh->SetVertexColorType(EDreamStaticMeshVertexColorType::ReplaceByUIColor);
+	Mesh->SetColor(FColor::Red);
+	DrawFrames(Rig, 3);
+	const auto Section = Mesh->GetMeshSegment(0);
+	if (!TestTrue(TEXT("the mesh owns a populated section"), Section.IsValid() && Section->ValidVerticesNum == 4)) return false;
+	const FBox Bounds = Section->BoundingBox;
+	const auto CheckColour = [&](const TCHAR* What, FColor Expected)
+	{
+		DrawFrames(Rig, 3);
+		if (!TestTrue(TEXT("the mesh keeps its section"), Mesh->GetMeshSegment(0) == Section)) return;
+		TestTrue(TEXT("the bounds stay unchanged"), Section->BoundingBox.Equals(Bounds));
+		for (int32 Index = 0; Index < Section->ValidVerticesNum; ++Index)
+		{
+			TestEqual(FString::Printf(TEXT("%s, vertex %d"), What, Index), Section->Vertices[Index].Color, Expected);
+		}
+	};
+
+	CheckColour(TEXT("initial colour"), FColor::Red);
+	Mesh->SetColor(FColor::Blue);
+	CheckColour(TEXT("changed colour"), FColor::Blue);
+	Mesh->SetAlpha(0.25f);
+	CheckColour(TEXT("changed alpha"), FColor(0, 0, 255, 63));
+	Mesh->SetColor(FColor::White);
+	Rig.Root()->SetContentTint(FLinearColor::Green);
+	CheckColour(TEXT("parent tint"), FColor::Green);
+	Rig.Root()->SetContentTint(FLinearColor::White);
+	Mesh->SetColor(FColor::Blue);
+	Host->SetRenderOpacity(0.5f);
+	CheckColour(TEXT("inherited opacity"), FColor(0, 0, 255, 127));
+	Host->SetRenderOpacity(1.0f);
+	Mesh->SetVertexColorType(EDreamStaticMeshVertexColorType::MultiplyWithUIColor);
+	CheckColour(TEXT("multiply blue by the cache"), FColor(0, 0, 40, 200));
+	Mesh->SetColor(FColor::Red);
+	CheckColour(TEXT("multiply from the original cache again"), FColor(120, 0, 0, 200));
+	Mesh->SetVertexColorType(EDreamStaticMeshVertexColorType::NotAffectByUIColor);
+	CheckColour(TEXT("switch back to the authored colour"), Source);
+	Mesh->SetColor(FColor::Green);
+	CheckColour(TEXT("ignore subsequent tint changes"), Source);
+	TestEqual(TEXT("the source stays intact"), Cache->GetVertexData()[0].Color, Source);
 	return true;
 }
 

@@ -425,6 +425,100 @@ bool FDreamRhiStaticMeshCacheMaterialTest::RunTest(const FString& Parameters)
 }
 
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FDreamRhiStaticMeshColourRefreshTest,
+	"DreamGUI.RHI.AStaticMeshRefreshesItsColourWithoutAnotherMeshOrMaterial",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
+
+bool FDreamRhiStaticMeshColourRefreshTest::RunTest(const FString& Parameters)
+{
+	using namespace DreamRenderStabilityTestLocal;
+	FStageRef Stage = BeginStage(*this);
+	if (!Stage->IsUsable())
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Stage->GetCanvas()->SetRenderTargetClearColor(Green);
+	UDreamWidget* Widget = Stage->AddWidget(TEXT("TintedMesh"), FVector2D(100.0, 100.0), FVector2D::ZeroVector);
+	UDreamStaticMesh* Mesh = Widget->CreateNewVisual<UDreamStaticMesh>();
+	UDreamUIStaticMeshCacheData* Cache = MakeSquareMesh();
+	UMaterialInterface* Material = GEngine ? GEngine->VertexColorViewModeMaterial_ColorOnly : nullptr;
+	if (!TestNotNull(TEXT("mesh"), Mesh) || !TestNotNull(TEXT("cache"), Cache) || !TestNotNull(TEXT("vertex colour material"), Material))
+	{
+		Stage->TearDown();
+		return false;
+	}
+	Mesh->SetMesh(Cache);
+	Mesh->SetReplaceMaterial(Material);
+	Mesh->SetVertexColorType(EDreamStaticMeshVertexColorType::ReplaceByUIColor);
+	Mesh->SetColor(Red);
+	const FIntPoint Centre = Stage->PixelOf(Widget, FVector2D::ZeroVector);
+	EnqueueSettledFrames(Stage);
+	EnqueueFramesUntilPixelChanges(Stage, Centre, Green, 120.0);
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre, Mesh]()
+	{
+		CheckPixel(Stage, Centre, Red, TEXT("initial tint"));
+		DreamUIRenderStats::TakeSnapshot(/*bInReset*/ true);
+		Mesh->SetColor(Blue);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([this, Stage, Centre, Mesh]()
+	{
+		using DreamUIRenderStats::ECounter;
+		const auto Counted = DreamUIRenderStats::TakeSnapshot(/*bInReset*/ true);
+		TestEqual(TEXT("one vertex update"), Counted.Counters[static_cast<int32>(ECounter::SectionPatches)], int64(1));
+		TestEqual(TEXT("no whole section upload"), Counted.Counters[static_cast<int32>(ECounter::SectionUploads)], int64(0));
+		TestEqual(TEXT("no canvas rebatch"), Counted.Counters[static_cast<int32>(ECounter::DrawCallRebuilds)], int64(0));
+		CheckPixel(Stage, Centre, Blue, TEXT("a colour change alone reaches the GPU"));
+		Mesh->SetVertexColorType(EDreamStaticMeshVertexColorType::NotAffectByUIColor);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre, Mesh]()
+	{
+		CheckPixel(Stage, Centre, FColor::White, TEXT("the source vertex colour is restored"));
+		Mesh->SetVertexColorType(EDreamStaticMeshVertexColorType::MultiplyWithUIColor);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre, Mesh]()
+	{
+		CheckPixel(Stage, Centre, Blue, TEXT("the mesh multiplies its original colour by the current tint"));
+		Mesh->SetVertexColorType(EDreamStaticMeshVertexColorType::NotAffectByUIColor);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre, Mesh]()
+	{
+		CheckPixel(Stage, Centre, FColor::White, TEXT("the mesh returns to the cache colour"));
+		DreamUIRenderStats::TakeSnapshot(/*bInReset*/ true);
+		Mesh->SetColor(Red);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([this, Stage, Centre, Mesh]()
+	{
+		using DreamUIRenderStats::ECounter;
+		const auto Counted = DreamUIRenderStats::TakeSnapshot(/*bInReset*/ true);
+		TestEqual(TEXT("an ignored tint sends no vertices"), Counted.Counters[static_cast<int32>(ECounter::SectionPatches)], int64(0));
+		CheckPixel(Stage, Centre, FColor::White, TEXT("the cache colour ignores the new tint"));
+		Stage->GetCanvas()->SetRenderTargetUpdateMode(EDreamCanvasRenderTargetUpdateMode::Automatic);
+		Mesh->SetVertexColorType(EDreamStaticMeshVertexColorType::ReplaceByUIColor);
+	});
+	// Let both frames of the mode change drain before waking the target with just a tint.
+	EnqueueSettledFrames(Stage, 5);
+	EnqueueDo([Stage, Centre, Mesh]()
+	{
+		CheckPixel(Stage, Centre, Red, TEXT("switching back applies the current tint"));
+		Mesh->SetColor(Blue);
+	});
+	EnqueueSettledFrames(Stage);
+	EnqueueDo([Stage, Centre]()
+	{
+		CheckPixel(Stage, Centre, Blue, TEXT("a tint wakes an idle automatic target"));
+	});
+	EnqueueTearDown(Stage);
+	return true;
+}
+
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FDreamRhiHiddenStaticMeshStopsDrawingTest,
 	"DreamGUI.RHI.AStaticMeshThatIsHiddenStopsDrawingAndStaysGoneOnceDestroyed",
 	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter | EAutomationTestFlags::NonNullRHI)
