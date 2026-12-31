@@ -7,6 +7,8 @@ The `DreamGUITests` module runs in the editor; test names look like `DreamGUI.Bu
 
 The full pre-release check is broader than the test suite: on Win64 it runs BuildPlugin and the packaged Development text smoke test; Android and Quest smoke tests are recorded separately. For platform scope see [Packaging, platforms and known limits](../troubleshooting/platforms.md).
 
+The Niagara compatibility test uses `NS_DreamUITest_Unsupported` to check that DreamGUI reports the GPU sprite and draws only the CPU sprite. Keep the GPU emitter's local fixed bounds at the system's extent of 200 cm on each side of the origin. After rebuilding the fixture from `DreamSource/FX/Tests/`, run `DreamGUI.GeneratedAssets.ForgetFullPaths /DreamGUI/Tests/Niagara` in the editor console before committing the package.
+
 <a id="quickest-run"></a>
 
 ## The quickest way to run
