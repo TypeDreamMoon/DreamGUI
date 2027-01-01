@@ -282,6 +282,8 @@ Runtime Inspector（菜单里的 **DreamUI Inspector** 窗口）在实时控件�
 | `DreamUI.ExportSymbols` | 重写 `Intermediate/DreamSource/ui.db` 中的符号，供 VS Code 扩展读取 |
 | `dreamgui.LayoutTrace 1` / `dreamgui.ScrollBoxTrace 1` / `dreamgui.DumpMaterialDraws 1` | 分别把每次面板排列与提交的矩形、滚动框拖动增量与物理 tick、屏幕空间材质绘制尝试所走分支写进日志 |
 
+对于带缓冲的设计器视口，`UDreamUICaptureLibrary::ReadViewportPixels` 会读取整个图像，`ReadViewportPixel` 会从左上角起按零基位置采样一个像素。两者都返回不透明颜色，并使视口处于可供 Slate 重绘的就绪状态，即使场景尚未绘制另一帧。对于直接绘制到其后缓冲区的窗口，请使用引擎截图请求。
+
 `DreamUI.OpenWorkspace` 和 `DreamUI.RebuildAll` 不是控制台命令，而是工具栏与 Tools 菜单上的命令 id；它们各有 tools 变体（`DreamUI.OpenWorkspaceTools`、`DreamUI.RebuildAllTools`）。在 Unreal Insights 中，每个阶段也是以 `DreamUI_` 开头的具名作用域（`DreamUI_LayoutPass`、`DreamUI_UpdateRootCanvases`、`DreamUI_TextLayout`、`DreamUI_RecordScreenSpace`、`DreamUI_WorldSpaceRaycast` 等），细粒度的逐画布/逐控件作用域在单独的 `DreamUIDetail` 通道上，默认关闭，需要时用 `-trace=default,DreamUIDetail` 或 `Trace.Enable DreamUIDetail`。测试宿主在 `Config/DefaultEngine.ini` 的 `[ConsoleVariables]` 里打开两个校验开关，所以整套测试都在它们下面跑；基准测试会在测量会话里关闭它们。
 
 <a id="recording-off-screen"></a>
