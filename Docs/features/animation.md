@@ -151,6 +151,44 @@ Assign a material, select the widget in Sequencer and choose **Add Track → Mat
 
 Playback creates a dynamic material instance or reuses the one the visual draws with. With **Restore State** enabled, stopping restores the previous material and parameter values. A mesh with no explicit override follows its cache again. For post-process visuals, leave the [capture texture and transform parameters](rendering.md#post-process-material) to the visual.
 
+<a id="material-slot-registry"></a>
+
+### Register material slots for your own components
+
+`FDreamUIMaterialSlots` exposes material slots to Sequencer material tracks. It is C++-only, declared in `Animation/DreamUIMaterialSlots.h` in the `DreamGUI` module, and must be used on the game thread. Built-in slots register themselves on first use; an extension module registers a slot for its own class in `StartupModule` and removes it with `FDreamUIMaterialSlots::Unregister` in `ShutdownModule`.
+
+A slot has a stable `FName` id, the display name shown in **Add Track → Materials**, a getter, a setter and an optional inherited-state predicate. `UMyVisual` in the example is a stand-in for your own visual or behaviour class. The getter returns the material currently used by the object, and the setter writes it through the component's own accessor so the component can dirty its geometry and refresh its sections.
+
+```cpp
+#include "Animation/DreamUIMaterialSlots.h"
+#include "Materials/MaterialInterface.h"
+
+FDreamUIMaterialSlots::Register(
+    UMyVisual::StaticClass(), TEXT("MyMaterial"),
+    FText::FromString(TEXT("My material")),
+    [](UObject* Object) -> UMaterialInterface*
+    {
+        return CastChecked<UMyVisual>(Object)->GetMyMaterial();
+    },
+    [](UObject* Object, UMaterialInterface* Material)
+    {
+        CastChecked<UMyVisual>(Object)->SetMyMaterial(Material);
+    },
+    [](UObject* Object)
+    {
+        return CastChecked<UMyVisual>(Object)->UsesDefaultMaterial();
+    });
+```
+
+- `Register` ignores a null class, an empty slot id, or a missing getter or setter. Registering the same class and slot id again replaces that registration, and a subclass registration with the same slot id wins for instances of the subclass.
+- `Unregister(Class)` removes every slot registered on exactly that class; registrations on subclasses remain.
+- `GetSlots(Object, OutSlots)` lists each slot available on the object's class once, with the most-derived registration winning.
+- The optional inherited predicate tells Sequencer that the slot currently falls back to another material. When it returns `true`, stopping playback clears the slot instead of restoring a cached material; this is what a mesh with an empty `ReplaceMaterial` needs.
+- `HasSlot`, `GetMaterial`, `SetMaterial` and `IsInherited` query or drive the registry directly from C++.
+- A material track stores the slot id. Renaming a slot or unregistering its class leaves existing tracks bound to a missing slot; they warn when evaluated.
+
+Keep the slot id stable, and register and unregister it symmetrically in the module that owns the component class.
+
 <a id="motion"></a>
 
 ## Motion: layout transitions and page orchestration

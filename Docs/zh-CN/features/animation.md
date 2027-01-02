@@ -151,6 +151,44 @@ timeline Celebrate external
 
 播放时会创建一个动态材质实例，或复用 visual 绘制所用的那个实例。启用 **Restore State** 后，停止播放会恢复之前的材质和参数值。没有显式覆盖的网格会重新跟随其缓存。对于后处理 visual，请将 [捕获纹理与变换参数](rendering.md#post-process-material) 留给 visual 处理。
 
+<a id="material-slot-registry"></a>
+
+### 为自定义组件注册材质槽
+
+`FDreamUIMaterialSlots` 把材质槽暴露给 Sequencer 的材质轨道。它只供 C++ 使用，声明在 `DreamGUI` 模块的 `Animation/DreamUIMaterialSlots.h` 中，并且必须在游戏线程调用。内置槽位在首次使用时自动注册；扩展模块在 `StartupModule` 中为自己的类注册槽位，并在 `ShutdownModule` 中用 `FDreamUIMaterialSlots::Unregister` 注销。
+
+一个槽位包含稳定的 `FName` 标识、**Add Track → Materials** 菜单里显示的名称、读取器、写入器，以及一个可选的“当前是否继承材质”判断。示例里的 `UMyVisual` 代表你自己的 visual 或 behaviour 类。读取器返回对象当前正在使用的材质；写入器通过组件自己的访问器赋值，这样组件才能把几何标脏并刷新渲染段。
+
+```cpp
+#include "Animation/DreamUIMaterialSlots.h"
+#include "Materials/MaterialInterface.h"
+
+FDreamUIMaterialSlots::Register(
+    UMyVisual::StaticClass(), TEXT("MyMaterial"),
+    FText::FromString(TEXT("My material")),
+    [](UObject* Object) -> UMaterialInterface*
+    {
+        return CastChecked<UMyVisual>(Object)->GetMyMaterial();
+    },
+    [](UObject* Object, UMaterialInterface* Material)
+    {
+        CastChecked<UMyVisual>(Object)->SetMyMaterial(Material);
+    },
+    [](UObject* Object)
+    {
+        return CastChecked<UMyVisual>(Object)->UsesDefaultMaterial();
+    });
+```
+
+- `Register` 会忽略空类、空槽位 id，以及缺少读取器或写入器的调用。对同一个类和槽位 id 再次注册会替换原注册；子类用同一槽位 id 注册时，子类实例使用子类的注册。
+- `Unregister(Class)` 只移除注册在该类本身上的槽位；子类上的注册保留。
+- `GetSlots(Object, OutSlots)` 按对象类列出每个可用槽位一次，最派生的注册优先。
+- 可选的继承判断告诉 Sequencer 该槽位当前是否回退到另一个材质。它返回 `true` 时，停止播放会清空槽位而不是恢复缓存的材质；`ReplaceMaterial` 为空的网格就属于这种情况。
+- `HasSlot`、`GetMaterial`、`SetMaterial` 和 `IsInherited` 可以直接在 C++ 里查询或驱动注册表。
+- 材质轨道保存的是槽位 id。重命名槽位或注销对应的类后，已有轨道会指向不存在的槽位，并在求解时发出警告。
+
+保持槽位 id 稳定，并在拥有组件类的模块中成对注册和注销。
+
 <a id="motion"></a>
 
 ## Motion：布局过渡与页面编排
