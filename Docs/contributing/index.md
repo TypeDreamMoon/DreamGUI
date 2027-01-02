@@ -7,6 +7,8 @@ DreamGUI takes bug reports, proposals, docs fixes and pull requests on
 [GitHub](https://github.com/TypeDreamMoon/DreamGUI). This page is the overview. The checklist a pull request is held
 to is [CONTRIBUTING.md](../../CONTRIBUTING.md) in the repository. An AI agent starts at [AGENTS.md](../../AGENTS.md).
 
+> **Community QQ group**: [点击链接加入群聊【AI UNREAL GIRLS CRY】](https://qm.qq.com/q/YeKeYLeEIQ)
+
 ## Reporting a problem
 
 Issues are opened through forms; a blank issue is not offered.
@@ -105,3 +107,22 @@ Contributions are licensed under the plugin's [MIT license](../../LICENSE); ther
 [code of conduct](https://github.com/TypeDreamMoon/.github/blob/main/CODE_OF_CONDUCT.md) and the
 [security policy](https://github.com/TypeDreamMoon/.github/blob/main/SECURITY.md) apply to every repository of the
 project.
+
+<a id="contributors"></a>
+
+## Contributors
+
+| Role | GitHub |
+| --- | --- |
+| Creator | [![TypeDreamMoon](https://avatars.githubusercontent.com/u/124054662?s=64&v=4)](https://github.com/TypeDreamMoon) [TypeDreamMoon](https://github.com/TypeDreamMoon) |
+| Documentation site maintainer | [![kirito0000001](https://avatars.githubusercontent.com/u/110447277?s=64&v=4)](https://github.com/kirito0000001) [kirito0000001](https://github.com/kirito0000001) |
+| Upstream author (LGUI / LexUI) | [![liufei2008](https://avatars.githubusercontent.com/u/2921085?s=64&v=4)](https://github.com/liufei2008) [liufei2008](https://github.com/liufei2008) |
+
+### Other contributors
+
+- [![kisspread](https://avatars.githubusercontent.com/u/171492080?s=64&v=4)](https://github.com/kisspread) [kisspread](https://github.com/kisspread)
+- [![bestzachma](https://avatars.githubusercontent.com/u/16895063?s=64&v=4)](https://github.com/bestzachma) [bestzachma](https://github.com/bestzachma)
+- [![99-bbat](https://avatars.githubusercontent.com/u/56826239?s=64&v=4)](https://github.com/99-bbat) [99-bbat](https://github.com/99-bbat)
+- [![youli42](https://avatars.githubusercontent.com/u/142669632?s=64&v=4)](https://github.com/youli42) [youli42](https://github.com/youli42)
+
+Thanks also to everyone who reported problems, proposed changes and improved the translations.
